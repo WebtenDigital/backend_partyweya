@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SOURCE_NAMES, confirms, nearVenues, parseAmount, parseCsv, parseDate, parseImport, parsePrices, parseSource, parseTime, sameVenue } from './import.ts';
+import { SOURCE_NAMES, confirms, nameWords, nearVenues, parseAmount, parseCsv, parseDate, parseImport, parsePrices, parseSource, parseTime, sameVenue } from './import.ts';
 import { PROVENANCE } from './add.ts';
 
 const HEADER =
@@ -287,5 +287,26 @@ test('a blank register warns but never makes a ticketing row a lead', () => {
 	assert.equal(lead(r), false);
 	const w = r.warnings.find((x) => x.includes('Register not set'))!;
 	assert.ok(!/lead/.test(w), w);
+});
+
+test('near venues: the register name’s telling words, all in the sheet’s — offered, never matched', () => {
+	const register = [{ name: '1420' }, { name: 'Guvnor' }, { name: 'National Theatre' }, { name: 'Protea Skyz Hotel' }, { name: '1421 Bar' }, { name: 'Theatre Labonita' }];
+	const near = (n: string) => nearVenues(n, register).map((v) => v.name);
+	assert.deepEqual(near('Fourteen Twenty'), ['1420']); //                     number words are digits
+	assert.deepEqual(near('Club Guvnor'), ['Guvnor']); //                       "club" is filler
+	assert.deepEqual(near('Uganda National Theatre'), ['National Theatre']);
+	assert.deepEqual(near('Protea Hotel Kampala Skyz, Naguru'), ['Protea Skyz Hotel']); // read up to the comma
+	// None of these is an exact match, so each is a question on the preview, not a link.
+	for (const n of ['Fourteen Twenty', 'Club Guvnor', 'Uganda National Theatre', 'Protea Hotel Kampala Skyz, Naguru']) assert.equal(sameVenue(n, register), undefined, n);
+	// And not too wide: a different number, a word missing, the part after the comma.
+	assert.deepEqual(near('Fourteen Twenty One'), []);
+	assert.deepEqual(near('Theatre Royal'), []);
+	assert.deepEqual(near('Kampala, National Theatre grounds'), []);
+});
+
+test('name words: filler and punctuation dropped; runs of number words read as a name says them', () => {
+	assert.deepEqual(nameWords('The Fourteen Twenty Lounge & Bar'), ['1420', 'bar']);
+	assert.deepEqual(nameWords('Twenty One Club'), ['21']);
+	assert.deepEqual(nameWords('Protea Hotel Kampala Skyz'), ['protea', 'kampala', 'skyz']);
 });
 

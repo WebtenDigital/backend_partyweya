@@ -426,18 +426,59 @@ export function parseImport(csv: string, today: string): ParsedFile {
 /** /add's name key, with "&" read as "and": flyers spell it both ways. */
 export const venueKey = (name: string) => nameKey(name.replace(/&/g, ' and '));
 
+// Words that don't tell two venues apart, in a name as a flyer writes it.
+const FILLER = new Set(['the', 'hotel', 'club', 'lounge', 'and']);
+const UNITS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+const TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+
 /**
- * Venues in the register that might be this one. Wider than /add's warning on
- * purpose: research copies names from flyers, so "Kickoff Sports Bar & Grill"
- * should find "Kickoff Sports Bar" — one name starting with the other counts.
+ * A name's telling words: lowercased, punctuation and "&" gone, the filler
+ * words dropped, and number words written as digits — a run of them read the
+ * way a name says it ("fourteen twenty" → 1420, "twenty one" → 21), so
+ * "Fourteen Twenty" and "1420" are the same word.
+ */
+export function nameWords(name: string): string[] {
+	const words = name.toLowerCase().replace(/&/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
+	const out: string[] = [];
+	let run: string[] = []; // the digits of a run of number words, segment by segment
+	const flush = () => (run.length && out.push(run.join('')), (run = []));
+	for (let i = 0; i < words.length; i++) {
+		const w = words[i];
+		const u = UNITS.indexOf(w);
+		const t = TENS.indexOf(w);
+		if (t >= 2) {
+			const next = UNITS.indexOf(words[i + 1] ?? '');
+			// "twenty one" is 21; "twenty" alone is 20
+			if (next >= 1 && next <= 9) run.push(String(t * 10 + next)), i++;
+			else run.push(String(t * 10));
+		} else if (u >= 0) run.push(String(u));
+		else {
+			flush();
+			if (!FILLER.has(w)) out.push(w);
+		}
+	}
+	flush();
+	return out;
+}
+
+/**
+ * Venues in the register that might be this one — offered as a question,
+ * never matched by themselves. Wider than /add's warning on purpose: research
+ * copies names from flyers and listings. Near when:
+ *  - one name starts with the other ("Kickoff Sports Bar & Grill"), or
+ *  - every telling word of the register's name is in the sheet's, read up to
+ *    its first comma ("Protea Hotel Kampala Skyz, Naguru" holds "Protea Skyz
+ *    Hotel"; "Club Guvnor" holds "Guvnor"; "Fourteen Twenty" holds "1420").
  */
 export function nearVenues<V extends { name: string }>(name: string, venues: V[]): V[] {
 	const k = venueKey(name);
-	if (k.length < 4) return similarVenues(name, venues);
 	const near = new Set(similarVenues(name, venues));
+	const sheet = new Set(nameWords(name.split(',')[0]));
 	for (const v of venues) {
 		const vk = venueKey(v.name);
-		if (vk.length >= 4 && (k.startsWith(vk) || vk.startsWith(k))) near.add(v);
+		if (k.length >= 4 && vk.length >= 4 && (k.startsWith(vk) || vk.startsWith(k))) near.add(v);
+		const theirs = nameWords(v.name);
+		if (theirs.length && theirs.every((w) => sheet.has(w))) near.add(v);
 	}
 	return [...near];
 }

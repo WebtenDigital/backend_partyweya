@@ -2,6 +2,7 @@ import { fail } from '@sveltejs/kit';
 import { CALLER_NAME } from '$app/env/private';
 import { commitImport, planImport, type Choices } from '#lib/server/import.js';
 import { failureMessage } from '#lib/server/forms.js';
+import { errorDetail } from '#lib/server/errors.js';
 import { mondayOf } from '#lib/build/add.js';
 import { kampalaToday } from '#lib/build/week.js';
 import type { Actions } from './$types';
@@ -46,11 +47,12 @@ export const actions: Actions = {
 			return { result, week: first ? mondayOf(first) : mondayOf(today) };
 		} catch (e) {
 			const message = failureMessage(e);
-			// Keep the preview on screen, so the answer can be fixed and saved again.
-			const plan = await planImport(csv, today);
+			// Keep the preview on screen, so the answer can be fixed and saved again — if it can still be read.
+			const plan = await planImport(csv, today).catch(() => null);
 			if (message) return fail(400, { error: message, csv, plan });
 			console.error(e);
-			return fail(500, { error: 'The import failed. Nothing was written.', csv, plan });
+			// The real reason, on the page: "The import failed. Nothing was written." alone sent us to the logs.
+			return fail(500, { error: `The import failed. Nothing was written. ${errorDetail(e)}`, csv, plan });
 		}
 	}
 };

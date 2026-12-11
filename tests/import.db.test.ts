@@ -85,7 +85,8 @@ test('preview reads only, and says what each row would do', () =>
 		assert.deepEqual(fresh.errors, []);
 		assert.ok(noZone.errors.some((e) => e.includes('give it a zone')));
 		assert.equal(near.plan.kind, 'new');
-		assert.deepEqual(near.plan.kind === 'new' && near.plan.near.map((v) => v.id), ['zz-imp-kickoff']);
+		// Among the choices — the live register may offer more (it has a real Kickoff).
+		assert.ok(near.plan.kind === 'new' && near.plan.near.some((v) => v.id === 'zz-imp-kickoff'));
 		assert.deepEqual(near.errors, [], 'a near match is a question, not an error');
 		// No zone and no type: if it turns out to be new, it's an event host with no zone — nothing blocks it.
 		assert.equal(near.newVenueNeeds.length, 0);
