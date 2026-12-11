@@ -12,9 +12,9 @@
 
 import { prisma } from './prisma.js';
 import type { Tx } from './db.js';
-import { createVenue } from './venues.js';
-import { savePrices } from './price.js';
-import { lineupTransfers } from './provenance.js';
+import type { Prisma } from '../../generated/prisma/client';
+import { venueIdFor, venueRow } from './venues.js';
+import { transferringNames } from './provenance.js';
 import { Invalid, slug } from './forms.js';
 import { asDate, isoDate } from './register.js';
 import { claimFor } from '#lib/provenance.js';
@@ -144,120 +144,151 @@ const venueNote = (source: string | null) =>
 
 /**
  * Write every importable row, in one transaction. A row with errors, or one
- * already in the register, is passed over and counted — not a reason to stop
+ * already in the register, is passed over and reported — not a reason to stop
  * the rest. A row whose venue has near matches needs an answer in `choices`.
+ *
+ * Every read happens first, outside the transaction: the plan (venues, nights
+ * on file, standing nights), the ids already taken, and whether each billed
+ * act transfers — one query each. The claim for every row is then worked out
+ * in memory, and the transaction holds only batched inserts: venues, nights,
+ * prices. (Asking the database once per row inside it ran a 29-row file past
+ * the transaction's 5-second limit.) Something that changed in the moment
+ * between the reads and the writes — an id taken meanwhile — fails the whole
+ * import, and nothing is written.
  */
 export async function commitImport(csv: string, choices: Choices, opts: { today: string; caller: string; now?: Date }) {
 	const now = opts.now ?? new Date();
-	return prisma.$transaction(async (tx) => {
-		const plan = await planImport(csv, opts.today, tx);
-		if (plan.problem) throw new Invalid(plan.problem);
+	const db = prisma;
 
-		// Answer every question before writing anything.
-		for (const r of plan.rows) {
-			if (r.errors.length || r.plan.kind !== 'new' || !r.plan.near.length) continue;
+	// ── Reads ────────────────────────────────────────────────────────────
+	const plan = await planImport(csv, opts.today, db);
+	if (plan.problem) throw new Invalid(plan.problem);
+
+	// Answer every question before anything else.
+	for (const r of plan.rows) {
+		if (r.errors.length || r.plan.kind !== 'new' || !r.plan.near.length) continue;
+		const c = choices.get(r.line);
+		if (!c) throw new Invalid(`Line ${r.line}: say whether ${r.venue} is ${r.plan.near.map((v) => v.name).join(' or ')}, or a new venue.`);
+		if (c !== 'new' && !r.plan.near.some((v) => v.id === c)) throw new Invalid(`Line ${r.line}: that venue isn’t one of the matches — preview the file again.`);
+		if (c === 'new' && r.newVenueNeeds.length) throw new Invalid(`Line ${r.line}: ${r.newVenueNeeds.join(' ')}`);
+	}
+
+	const dates = [...new Set(plan.rows.filter((r) => r.date).map((r) => asDate(r.date!)))];
+	const [venueIds, onThoseDates, transfer] = await Promise.all([
+		db.venue.findMany({ select: { id: true } }),
+		// Every night on the file's dates: a row linked to a near-match venue may find its night here.
+		dates.length ? db.occurrence.findMany({ where: { date: { in: dates } }, select: { id: true, venueId: true, date: true, eventName: true } }) : [],
+		transferringNames(plan.rows.flatMap((r) => r.lineup), db)
+	]);
+	const takenVenue = new Set(venueIds.map((v) => v.id));
+	// Night ids already taken: those on the file's dates, and any the plain id would collide with.
+	const candidates = plan.rows.filter((r) => r.date).map((r) => `${slug(r.eventName)}-${r.date}`);
+	const takenNight = new Set([
+		...onThoseDates.map((o) => o.id),
+		...(await db.occurrence.findMany({ where: { id: { in: candidates } }, select: { id: true } })).map((o) => o.id)
+	]);
+
+	// ── In memory ────────────────────────────────────────────────────────
+	type VenueData = ReturnType<typeof venueRow> & { notes: string | null };
+	const newVenues: VenueData[] = [];
+	const nights: Prisma.OccurrenceCreateManyInput[] = [];
+	const prices: { occurrenceId: string; label: string; amount: number; timing: 'GATE' | 'ADVANCE' | null; perTable: boolean; sortOrder: number }[] = [];
+	const created: { id: string; eventName: string; date: string; venue: string }[] = [];
+	const venuesCreated: { id: string; name: string; eventHost: boolean; zoneNeeded: boolean }[] = [];
+	const newByKey = new Map<string, string>(); // two rows at one new venue create it once
+	const lines: ImportLine[] = [];
+	const refuse = (r: PlannedRow, reason: string) => lines.push({ line: r.line, eventName: r.eventName, date: r.date, outcome: 'refused', status: null, reason });
+	// (The same night twice in one file is already refused by the parser.)
+	const sameNight = (venueId: string, r: PlannedRow) =>
+		onThoseDates.find((o) => o.venueId === venueId && isoDate(o.date) === r.date && o.eventName.toLowerCase() === r.eventName.toLowerCase());
+
+	for (const r of plan.rows) {
+		if (r.errors.length) {
+			refuse(r, r.errors.join(' '));
+			continue;
+		}
+		let venueId: string;
+		let venueName = r.venue;
+		if (r.plan.kind === 'existing') venueId = r.plan.venue.id;
+		else {
 			const c = choices.get(r.line);
-			if (!c) throw new Invalid(`Line ${r.line}: say whether ${r.venue} is ${r.plan.near.map((v) => v.name).join(' or ')}, or a new venue.`);
-			if (c !== 'new' && !r.plan.near.some((v) => v.id === c)) throw new Invalid(`Line ${r.line}: that venue isn’t one of the matches — preview the file again.`);
-			if (c === 'new' && r.newVenueNeeds.length) throw new Invalid(`Line ${r.line}: ${r.newVenueNeeds.join(' ')}`);
+			const chosen = c && c !== 'new' ? r.plan.near.find((v) => v.id === c) : undefined;
+			if (chosen) {
+				venueId = chosen.id;
+				venueName = chosen.name;
+			} else if (newByKey.has(venueKey(r.venue))) venueId = newByKey.get(venueKey(r.venue))!;
+			else if (r.newVenueNeeds.length) {
+				// "New" was chosen, but the row lacks what a new venue needs.
+				refuse(r, r.newVenueNeeds.join(' '));
+				continue;
+			} else {
+				// The zone was checked against the register in planImport, as createVenue would.
+				venueId = venueIdFor(r.venue, takenVenue);
+				takenVenue.add(venueId);
+				const eventHost = r.venueType === 'EVENT_HOST' || r.zoneNeeded;
+				newVenues.push({
+					...venueRow(venueId, { name: r.venue, location: r.venueAddress, zoneName: r.zone, phones: splitPhones(r.venuePhone).map((p) => tidyPhone(p)!) }),
+					notes: eventHost ? venueNote(r.source) : null
+				});
+				newByKey.set(venueKey(r.venue), venueId);
+				venuesCreated.push({ id: venueId, name: r.venue.trim(), eventHost, zoneNeeded: r.zoneNeeded });
+			}
 		}
 
-		const created: { id: string; eventName: string; date: string; venue: string }[] = [];
-		const venuesCreated: { id: string; name: string; eventHost: boolean; zoneNeeded: boolean }[] = [];
-		const newByKey = new Map<string, string>(); // two rows at one new venue create it once
-		// One entry per line read, so the sweep can mark exactly those rows IMPORTED in the sheet.
-		const lines: ImportLine[] = [];
-		const refuse = (r: PlannedRow, reason: string) => lines.push({ line: r.line, eventName: r.eventName, date: r.date, outcome: 'refused', status: null, reason });
-
-		for (const r of plan.rows) {
-			if (r.errors.length) {
-				refuse(r, r.errors.join(' '));
-				continue;
-			}
-			let venueId: string;
-			let venueName = r.venue;
-			if (r.plan.kind === 'existing') venueId = r.plan.venue.id;
-			else {
-				const c = choices.get(r.line);
-				const chosen = c && c !== 'new' ? r.plan.near.find((v) => v.id === c) : undefined;
-				if (chosen) {
-					venueId = chosen.id;
-					venueName = chosen.name;
-				} else if (newByKey.has(venueKey(r.venue))) venueId = newByKey.get(venueKey(r.venue))!;
-				else if (r.newVenueNeeds.length) {
-					// "New" was chosen, but the row lacks what a new venue needs.
-					refuse(r, r.newVenueNeeds.join(' '));
-					continue;
-				} else {
-					const v = await createVenue(tx, {
-						name: r.venue,
-						location: r.venueAddress,
-						zoneName: r.zone, // null for a zone-needed event host: placed later
-						phones: splitPhones(r.venuePhone).map((p) => tidyPhone(p)!)
-					});
-					const eventHost = r.venueType === 'EVENT_HOST' || r.zoneNeeded;
-					if (eventHost) await tx.venue.update({ where: { id: v.id }, data: { notes: venueNote(r.source) } });
-					venueId = v.id;
-					newByKey.set(venueKey(r.venue), v.id);
-					venuesCreated.push({ id: v.id, name: v.name, eventHost, zoneNeeded: r.zoneNeeded });
-				}
-			}
-
-			// Chosen as an existing venue: it may already have this night.
-			const existing =
-				r.exists ??
-				(await tx.occurrence.findFirst({
-					where: { venueId, date: asDate(r.date!), eventName: { equals: r.eventName, mode: 'insensitive' } },
-					select: { id: true }
-				}));
-			if (existing) {
-				lines.push({ line: r.line, eventName: r.eventName, date: r.date, outcome: 'already_on_file', status: null, reason: null });
-				continue;
-			}
-
-			const confirmed = r.status === 'CONFIRMED';
-			let id = `${slug(r.eventName)}-${r.date}`;
-			if (await tx.occurrence.findUnique({ where: { id } })) id = `${venueId}-${id}`;
-			for (let n = 2; await tx.occurrence.findUnique({ where: { id } }); n++) id = `${venueId}-${slug(r.eventName)}-${r.date}-${n}`;
-
-			await tx.occurrence.create({
-				data: {
-					id,
-					venueId,
-					date: asDate(r.date!),
-					eventName: r.eventName,
-					category: r.category!,
-					startTime: r.startTime,
-					endTime: r.endTime,
-					register: r.register,
-					lineup: r.lineup,
-					source: r.source,
-					// The claim, from the source and the billed lineup — never from the sheet.
-					claimType: claimFor(r.source, await lineupTransfers(r.lineup, tx)),
-					status: confirmed ? 'CONFIRMED' : 'LEAD',
-					confirmedOn: confirmed ? now : null,
-					confirmedBy: confirmed ? opts.caller : null,
-					priceNote: r.priceNote, // the price cell as advertised, kept whether or not it parsed
-					callNote: r.callNote,
-					...(r.bookingPhone && { bookingPhone: tidyPhone(r.bookingPhone) })
-				}
-			});
-			await savePrices(
-				tx,
-				{ occurrenceId: id },
-				r.prices.map((p, sortOrder) => ({ id: null, label: p.label, amount: p.amount, timing: p.timing, availableUntil: null, perTable: p.perTable, seats: null, sortOrder }))
-			);
-			created.push({ id, eventName: r.eventName, date: r.date!, venue: venueName });
-			lines.push({ line: r.line, eventName: r.eventName, date: r.date, outcome: 'created', status: r.status, reason: null });
+		// Chosen as an existing venue: it may already have this night.
+		if (r.exists ?? sameNight(venueId, r)) {
+			lines.push({ line: r.line, eventName: r.eventName, date: r.date, outcome: 'already_on_file', status: null, reason: null });
+			continue;
 		}
-		lines.sort((a, b) => a.line - b.line);
-		return {
-			created,
-			venuesCreated,
-			lines,
-			alreadyOnFile: lines.filter((l) => l.outcome === 'already_on_file').length,
-			refused: lines.filter((l) => l.outcome === 'refused').length,
-			skipped: plan.skipped
-		};
-	});
+
+		const confirmed = r.status === 'CONFIRMED';
+		let id = `${slug(r.eventName)}-${r.date}`;
+		if (takenNight.has(id)) id = `${venueId}-${id}`;
+		for (let n = 2; takenNight.has(id); n++) id = `${venueId}-${slug(r.eventName)}-${r.date}-${n}`;
+		takenNight.add(id);
+
+		nights.push({
+			id,
+			venueId,
+			date: asDate(r.date!),
+			eventName: r.eventName,
+			category: r.category!,
+			startTime: r.startTime,
+			endTime: r.endTime,
+			register: r.register,
+			lineup: r.lineup,
+			source: r.source,
+			// The claim, from the source and the billed lineup — never from the sheet.
+			claimType: claimFor(r.source, r.lineup.some((n) => transfer.has(n))),
+			status: confirmed ? 'CONFIRMED' : 'LEAD',
+			confirmedOn: confirmed ? now : null,
+			confirmedBy: confirmed ? opts.caller : null,
+			priceNote: r.priceNote, // the price cell as advertised, kept whether or not it parsed
+			callNote: r.callNote,
+			...(r.bookingPhone && { bookingPhone: tidyPhone(r.bookingPhone) })
+		});
+		r.prices.forEach((p, sortOrder) => prices.push({ occurrenceId: id, label: p.label, amount: p.amount, timing: p.timing, perTable: p.perTable, sortOrder }));
+		created.push({ id, eventName: r.eventName, date: r.date!, venue: venueName });
+		lines.push({ line: r.line, eventName: r.eventName, date: r.date, outcome: 'created', status: r.status, reason: null });
+	}
+
+	// ── Writes only: three batched inserts, all or nothing ───────────────
+	await prisma.$transaction(async (tx) => {
+		if (newVenues.length) await tx.venue.createMany({ data: newVenues });
+		if (nights.length) await tx.occurrence.createMany({ data: nights });
+		if (prices.length) await tx.price.createMany({ data: prices });
+	}, WRITE_TX);
+
+	lines.sort((a, b) => a.line - b.line);
+	return {
+		created,
+		venuesCreated,
+		lines,
+		alreadyOnFile: lines.filter((l) => l.outcome === 'already_on_file').length,
+		refused: lines.filter((l) => l.outcome === 'refused').length,
+		skipped: plan.skipped
+	};
 }
+
+/** Sized for a ~60-row file: three inserts, each a single statement — well inside it. */
+const WRITE_TX = { timeout: 20_000, maxWait: 10_000 };

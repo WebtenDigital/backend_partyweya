@@ -268,3 +268,37 @@ test('sweep: a ticketing row with a blank register imports CONFIRMED, register n
 		assert.notEqual(row?.state, 'publishable');
 	}));
 
+test('sweep: a 30-row file commits with every read done first — and how long it takes', () =>
+	rolledBack(async (tx) => {
+		// 30 nights across 10 new venues, a third with a lineup, as a Tuesday sweep might give.
+		const rows = Array.from({ length: 30 }, (_, i) =>
+			tabLine({
+				EVENT: `ZZ Batch Night ${i + 1}`,
+				'VENUE AS ANNOUNCED': `ZZ Batch Venue ${(i % 10) + 1}`,
+				DATE: shown(addDays(inWindow, i % 3)),
+				SOURCE: i % 2 ? 'Instagram' : 'Quicket',
+				'ACT(S)': i % 3 ? '' : 'ZZ Batch Act, ZZ Other Act',
+				'ADVERTISED PRICE': i % 4 ? 'Ordinary 30K; VIP 80K' : 'UGX 20,000-600,000'
+			})
+		);
+		const started = performance.now();
+		const out = await commitImport(tabFile(...rows), new Map(), { today, caller: 'TEST' });
+		const ms = Math.round(performance.now() - started);
+		console.log(`# 30-row commit: ${ms} ms (reads ${'first'}, then 3 batched inserts)`);
+		assert.equal(out.created.length, 30);
+		assert.equal(out.venuesCreated.length, 10);
+		assert.deepEqual(new Set(out.lines.map((l) => l.outcome)), new Set(['created']));
+		const made = await tx.occurrence.findMany({ where: { eventName: { startsWith: 'ZZ Batch Night' } }, include: { prices: true } });
+		assert.equal(made.length, 30);
+		assert.ok(made.every((o) => o.claimType === 'FACTUAL')); // no act on file transfers
+		assert.equal(made.filter((o) => o.status === 'CONFIRMED').length, 15);
+		assert.equal(made.reduce((n, o) => n + o.prices.length, 0), 8 * 1 + 22 * 2);
+	}));
+
+test('sweep: a transferring act billed on a row makes its claim TRANSFERRED — from the one up-front query', () =>
+	rolledBack(async (tx) => {
+		await tx.act.create({ data: { id: 'zz-imp-star', name: 'ZZ Imp Star', transfers: true, transfersNote: 'test' } });
+		await commitImport(tabFile(tabLine({ EVENT: 'ZZ Star Night', 'VENUE AS ANNOUNCED': 'ZZ Star Hall', 'ACT(S)': 'ZZ Imp Star, ZZ Support' })), new Map(), { today, caller: 'TEST' });
+		assert.equal((await tx.occurrence.findFirstOrThrow({ where: { eventName: 'ZZ Star Night' } })).claimType, 'TRANSFERRED');
+	}));
+

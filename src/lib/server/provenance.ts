@@ -23,3 +23,17 @@ export async function lineupTransfers(lineup: string[], db: Tx = prisma): Promis
 		SELECT EXISTS (SELECT 1 FROM unnest(${lineup}::text[]) n WHERE (act_for(n))."transfers") AS t`;
 	return row.t;
 }
+
+/**
+ * Of these names, the ones whose act transfers — every name in one query, by
+ * the same act_for() resolver. For a batch (the sheet import) that must not
+ * ask once per row inside a transaction.
+ */
+export async function transferringNames(names: string[], db: Tx = prisma): Promise<Set<string>> {
+	const unique = [...new Set(names.filter(Boolean))];
+	if (!unique.length) return new Set();
+	const rows = await db.$queryRaw<{ n: string }[]>`
+		SELECT n FROM unnest(${unique}::text[]) n WHERE (act_for(n))."transfers"`;
+	return new Set(rows.map((r) => r.n));
+}
+

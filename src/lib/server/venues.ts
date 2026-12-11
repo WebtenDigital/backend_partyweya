@@ -39,6 +39,30 @@ export interface NewVenue {
  * claim — a venue existing is not a claim that any night is happening — and no
  * areas, which are surroundings an address doesn't tell you.
  */
+/**
+ * What a new venue row holds — the one shape, for createVenue and for a batch
+ * insert (the sheet import) that has already checked the zone and picked the id.
+ */
+export const venueRow = (id: string, v: NewVenue) => ({
+	id,
+	name: v.name.trim(),
+	location: v.location?.trim() || null,
+	zoneName: v.zoneName ?? null,
+	phones: v.phones ?? [], // typed is not answered: none starts verified
+	whatsapp: v.whatsapp ?? false,
+	tier: 'C' as const,
+	nextContactDue: new Date(`${kampalaToday()}T00:00:00+03:00`)
+});
+
+/** The id createVenue would give a name, against ids already taken — for building a batch in memory. */
+export function venueIdFor(name: string, taken: Set<string>) {
+	const base = slug(name.trim());
+	if (!base) throw new Invalid('The venue needs a name with letters in it.');
+	let id = base;
+	for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+	return id;
+}
+
 export async function createVenue(db: Tx, v: NewVenue) {
 	const name = v.name.trim();
 	if (!name) throw new Invalid('The venue needs a name.');
@@ -53,18 +77,7 @@ export async function createVenue(db: Tx, v: NewVenue) {
 		id = base;
 		for (let n = 2; await db.venue.findUnique({ where: { id } }); n++) id = `${base}-${n}`;
 	}
-	return db.venue.create({
-		data: {
-			id,
-			name,
-			location: v.location?.trim() || null,
-			zoneName: await checkZone(db, v.zoneName ?? null),
-			phones: v.phones ?? [], // typed is not answered: none starts verified
-			whatsapp: v.whatsapp ?? false,
-			tier: 'C',
-			nextContactDue: new Date(`${kampalaToday()}T00:00:00+03:00`)
-		}
-	});
+	return db.venue.create({ data: { ...venueRow(id, { ...v, name }), zoneName: await checkZone(db, v.zoneName ?? null) } });
 }
 
 /** createVenue from the venue list's blank row. */
