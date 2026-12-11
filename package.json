@@ -9,7 +9,7 @@
 		"preview": "vite preview",
 		"prepare": "svelte-kit sync || echo ''",
 		"test": "node --import ./scripts/test-resolve.mjs --test src/lib/*.test.ts src/lib/build/*.test.ts src/lib/server/*.test.ts",
-		"test:db": "node --import ./scripts/test-db.mjs --test tests/*.db.test.ts",
+		"test:db": "node --import ./scripts/test-db.mjs --test --test-concurrency=1 tests/*.db.test.ts",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
 		"import:register": "node scripts/import-register.mjs"
