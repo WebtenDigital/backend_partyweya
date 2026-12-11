@@ -288,7 +288,7 @@
 											{REGISTER_LABEL[r.register]}
 										</span>
 									{:else}
-										<span class="font-mono text-[10px] text-dim">no register</span>
+										<span class="font-mono text-[10px] text-social">register not set</span>
 									{/if}
 								</div>
 

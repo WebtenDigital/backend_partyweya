@@ -395,6 +395,15 @@
 							{/if}
 						</p>
 					{/if}
+					{#if occurrence?.callNote}
+						<!-- Why this night is on the list: the sweep's own words. Cleared when this call confirms it. -->
+						<p class="rounded-md border border-l-4 border-social/60 border-l-social bg-social/5 px-3 py-2 text-sm">
+							<span class="font-mono text-[10px] tracking-wider text-social">NEEDS A CALL</span><br />{occurrence.callNote}
+						</p>
+					{/if}
+					{#if occurrence?.priceNote && !occurrence.prices.length}
+						<p class="text-xs text-dim">Price as advertised: <span class="font-mono text-fg">{occurrence.priceNote}</span> — ask, and enter it below.</p>
+					{/if}
 					{#key occurrenceId}
 						<div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
 							<label class="field"><span>Date</span><input name="d_date" type="date" class="input" value={occurrence?.date ?? ''} min={data.today} /></label>
@@ -594,7 +603,9 @@
 					<h3 class="panel-title mb-3">Coming up</h3>
 					<ul class="space-y-1 font-mono text-[11px]">
 						{#each data.occurrences as o (o.id)}
-							<li class={o.status === 'CONFIRMED' ? '' : 'text-dim'}>{shortDate(o.date)} · {o.eventName} · {o.status.toLowerCase()}</li>
+							<li class={o.status === 'CONFIRMED' ? '' : 'text-dim'}>
+								{shortDate(o.date)} · {o.eventName} · {o.status.toLowerCase()}{#if o.callNote}<span class="block text-social">needs a call: {o.callNote}</span>{/if}
+							</li>
 						{/each}
 					</ul>
 				</section>

@@ -80,7 +80,7 @@
 							<p>{r.startTime}{r.endTime ? `–${r.endTime}` : ''} · {r.price.entry ?? 'no price'}</p>
 							{#if r.price.tables.length}<p class="text-dim">{r.price.tables.join(' · ')}</p>{/if}
 							<p>
-								<span class={REGISTER_TONE[r.register ?? ''] ?? 'text-dim'}>{r.register ? REGISTER_LABEL[r.register] : 'no register'}</span>
+								<span class={REGISTER_TONE[r.register ?? ''] ?? 'text-dim'}>{r.register ? REGISTER_LABEL[r.register] : 'register not set'}</span>
 								· {r.claimType ?? 'no claim'}{r.source ? ` (${r.source.toLowerCase()})` : ''} · <span class="text-dim">{KIND[r.kind]}</span>
 							</p>
 						</div>

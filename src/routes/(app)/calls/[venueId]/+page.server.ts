@@ -144,6 +144,8 @@ export const load: PageServerLoad = async ({ params, url }) => {
 			endTime: o.endTime,
 			prices: o.prices.map(priceRow),
 			offersAskedAt: kampalaDate(o.offersAskedAt),
+			callNote: o.callNote, //   why it's on the call list — the sweep's NEEDS A CALL
+			priceNote: o.priceNote, // the price as advertised, when the sheet's couldn't be read
 			lineup: o.lineup,
 			register: o.register,
 			status: o.status,
@@ -406,6 +408,7 @@ export const actions: Actions = {
 						status: 'CONFIRMED' as const,
 						confirmedOn: now,
 						confirmedBy: CALLER_NAME,
+						callNote: null, // the call answered whatever put it on the list
 						...answered,
 						...routed,
 						...(await provenance(billedLineup(lineup, stored?.residency), stored?.source ?? null)) // a rotating night's empty date bills nobody

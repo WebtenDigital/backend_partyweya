@@ -60,6 +60,7 @@ export interface QueueOccurrence {
 	eventName: string;
 	startTime: string | null;
 	priced: boolean; // any price row, its own or its standing night's — none reads "no price", never free
+	callNote?: string | null; // why the sweep flagged it: shown on the call list, in its own words
 	register: string | null;
 	status: string;
 }
@@ -112,7 +113,8 @@ function blockers(o: QueueOccurrence) {
 		o.status === 'CHANGED' && 'changed — re-verify',
 		!o.startTime && 'no time',
 		!o.priced && 'no price',
-		!o.register && 'no register'
+		!o.register && 'register not set',
+		o.callNote && `needs a call: ${o.callNote}`
 	].filter(Boolean);
 	return parts.length ? parts.join(', ') : null;
 }

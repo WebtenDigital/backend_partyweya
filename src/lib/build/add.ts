@@ -18,7 +18,7 @@ export const REPEATS: { key: Repeat; label: (day: string, ordinal?: string) => s
 	{ key: 'cancelled', label: () => 'It’s off this week', writes: 'OCCURRENCE · CANCELLED' }
 ];
 
-export type Provenance = 'venue' | 'promoter' | 'act' | 'listing' | 'suggested' | 'attended';
+export type Provenance = 'venue' | 'promoter' | 'act' | 'ticketing' | 'listing' | 'suggested' | 'attended';
 
 /** What each answer to "where did this come from?" writes. No default, on purpose. */
 export const PROVENANCE: {
@@ -36,8 +36,12 @@ export const PROVENANCE: {
 	// rarely know the door time, so it often lands as "blocks this week" for a venue call.
 	{ key: 'act', label: 'The act told me', effect: 'FACTUAL · confirmed · time often unknown', confirms: true,
 		sources: [{ key: 'ACT', label: 'the act themselves' }] },
+	// A ticket platform selling the night is the organiser's own commitment, with
+	// money behind it: confirmed. The claim is still FACTUAL (or TRANSFERRED), via claimFor.
+	{ key: 'ticketing', label: 'A ticket platform is selling it', effect: 'FACTUAL · confirmed', confirms: true,
+		sources: [{ key: 'TICKETING', label: 'a ticketing listing' }] },
 	{ key: 'listing', label: 'I saw a listing or a flyer', effect: 'FACTUAL · stays a LEAD', confirms: false,
-		sources: [{ key: 'TICKETING', label: 'a ticketing listing' }, { key: 'SOCIAL_MEDIA', label: 'their social post' }, { key: 'FLYER', label: 'a flyer or poster' }, { key: 'PRESS', label: 'the press' }] },
+		sources: [{ key: 'SOCIAL_MEDIA', label: 'their social post' }, { key: 'FLYER', label: 'a flyer or poster' }, { key: 'PRESS', label: 'the press' }] },
 	{ key: 'suggested', label: 'Someone suggested it', effect: 'no claim · needs a call', confirms: false,
 		sources: [{ key: 'AUDIENCE', label: 'a reader' }] },
 	{ key: 'attended', label: 'I was there', effect: 'VETTED · confirmed · logs attendance', confirms: true,

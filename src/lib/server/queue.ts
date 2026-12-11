@@ -172,6 +172,7 @@ export async function loadOwed(week: string, today: string, db: Tx = prisma) {
 			eventName: o.eventName,
 			startTime: o.startTime,
 			priced: o.prices.length > 0 || (o.residency?.prices.length ?? 0) > 0,
+			callNote: o.callNote,
 			register: o.register,
 			status: o.status
 		})),

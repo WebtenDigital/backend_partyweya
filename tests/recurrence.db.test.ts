@@ -34,17 +34,20 @@ async function rolledBack(fn: (tx: Tx) => Promise<void>) {
 		});
 }
 
-test('after the migration every existing residency is WEEKLY and expands exactly as before', async () => {
-	const all = await db.residency.findMany({ select: { id: true, recurrence: true, anchorDate: true, monthlyOrdinal: true, active: true } });
-	assert.ok(all.length > 0);
-	for (const r of all) assert.deepEqual([r.recurrence, r.anchorDate, r.monthlyOrdinal], ['WEEKLY', null, null], r.id);
+test('the nights that existed at the migration are WEEKLY, and every weekly night expands exactly as before', async () => {
+	// The nights that existed when the migration ran — later ones may be fortnightly or monthly, rightly.
+	const [{ at }] = await db.$queryRaw<{ at: Date }[]>`SELECT finished_at AS at FROM _prisma_migrations WHERE migration_name = '20261125120000_fortnightly_monthly'`;
+	const before = await db.residency.findMany({ where: { createdAt: { lt: at } }, select: { id: true, recurrence: true, anchorDate: true, monthlyOrdinal: true } });
+	assert.ok(before.length > 0);
+	for (const r of before) assert.deepEqual([r.recurrence, r.anchorDate, r.monthlyOrdinal], ['WEEKLY', null, null], r.id);
+	const all = await db.residency.findMany({ where: { recurrence: 'WEEKLY' }, select: { id: true, active: true } });
 	const week = nextMonday(kampalaToday());
 	const { rows } = await loadWeek(week, db);
 	const cancelled = new Set(
 		(await db.occurrence.findMany({ where: { status: 'CANCELLED', residencyId: { not: null }, date: { gte: new Date(`${week}T00:00:00Z`), lte: new Date(`${addDays(week, 6)}T00:00:00Z`) } }, select: { residencyId: true } })).map((o) => o.residencyId)
 	);
 	for (const r of all.filter((r) => r.active)) assert.equal(rows.filter((x) => x.residencyId === r.id).length, cancelled.has(r.id) ? 0 : 1, r.id);
-	assert.equal(rows.filter((r) => r.state === 'held').length, 0); // nothing held: nothing changed
+	assert.equal(rows.filter((r) => r.state === 'held' && all.some((w) => w.id === r.residencyId)).length, 0); // no weekly night held
 });
 
 const form = (o: Record<string, string>) => {
