@@ -125,8 +125,8 @@ const SOURCES: Record<string, Source> = {
  */
 export const SOURCE_NAMES: Record<'TICKETING' | 'PRESS' | 'SOCIAL_MEDIA', string[]> = {
 	TICKETING: ['Quicket', 'Karitickets', 'Momoticketing', 'Tkt', 'Pinnket', 'Oazis'],
-	PRESS: ['Evento Ug', 'All Events Kampala'],
-	SOCIAL_MEDIA: ['Instagram', 'TikTok', 'Yeffe Party', 'OBO', 'Free Guy', 'NRG Radio']
+	PRESS: ['Evento Ug', 'Evento', 'All Events Kampala'],
+	SOCIAL_MEDIA: ['Instagram', 'TikTok', 'Yeffe Party', 'OBO', 'OBO Entertainment', 'Free Guy', 'NRG Radio']
 };
 const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
 const BY_NAME = new Map<string, Source>(
@@ -134,12 +134,12 @@ const BY_NAME = new Map<string, Source>(
 );
 
 /**
- * A SOURCE cell → a Source. Several names ("Quicket, Instagram" or "Instagram /
- * Evento Ug"): TICKETING when any is a ticket platform, else the first one
+ * A SOURCE cell → a Source. Several names ("Quicket; Evento", "Quicket, Instagram"
+ * or "Instagram / Evento Ug"): TICKETING when any is a ticket platform, else the first one
  * recognised. The old enum words still read. An unknown name is named back.
  */
 export function parseSource(cell: string): { source: Source | null; error: string | null } {
-	const parts = cell.split(/[,/]/).map((p) => p.trim()).filter(Boolean);
+	const parts = cell.split(/[,;/]/).map((p) => p.trim()).filter(Boolean);
 	const found: Source[] = [];
 	for (const p of parts) {
 		const s = BY_NAME.get(squash(p)) ?? SOURCES[key(p)] ?? SOURCES[key(p).replace(/ /g, '')];

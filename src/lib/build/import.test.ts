@@ -207,6 +207,10 @@ test('source names: any ticket platform in a list wins; otherwise the first; an 
 	assert.equal(parseSource('nrg radio').source, 'SOCIAL_MEDIA');
 	assert.equal(parseSource('Social media').source, 'SOCIAL_MEDIA'); // the old enum words still read
 	assert.match(parseSource('Instagram, Blog Ug').error!, /Unknown source: “Blog Ug”/);
+	// The sheet separates with semicolons: a ticket platform anywhere in the list still wins.
+	assert.deepEqual(parseSource('Evento; Quicket; All Events Kampala'), { source: 'TICKETING', error: null });
+	assert.deepEqual(parseSource('Evento'), { source: 'PRESS', error: null });
+	assert.equal(parseSource('OBO Entertainment').source, 'SOCIAL_MEDIA');
 	assert.ok(SOURCE_NAMES.TICKETING.includes('Quicket'));
 });
 
