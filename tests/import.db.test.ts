@@ -255,3 +255,16 @@ test('sweep: a call that confirms the night clears its NEEDS A CALL note', () =>
 		assert.deepEqual([after.status, after.callNote], ['CONFIRMED', null]);
 	}));
 
+test('sweep: a ticketing row with a blank register imports CONFIRMED, register null, and is not due a call', () =>
+	rolledBack(async (tx) => {
+		const out = await commitImport(tabFile(tabLine({ EVENT: 'ZZ No Register Yet', 'VENUE AS ANNOUNCED': 'ZZ Register Hall', 'START TIME': '12:00' })), new Map(), { today, caller: 'TEST' });
+		assert.deepEqual(out.lines.map((l) => [l.outcome, l.status]), [['created', 'CONFIRMED']]);
+		const o = await tx.occurrence.findFirstOrThrow({ where: { eventName: 'ZZ No Register Yet' } });
+		assert.deepEqual([o.status, o.register, o.source], ['CONFIRMED', null, 'TICKETING']);
+		const page: any = await (buildLoad as any)({ url: new URL(`http://x/build?week=${week}`) });
+		assert.equal(page.calls.find((c: any) => c.venue === 'ZZ Register Hall'), undefined);
+		// …and the gate still holds it out of a round-up until a register is set.
+		const row = page.rows.find((r: any) => r.key === o.id);
+		assert.notEqual(row?.state, 'publishable');
+	}));
+

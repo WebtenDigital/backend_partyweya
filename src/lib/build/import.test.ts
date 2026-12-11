@@ -263,3 +263,29 @@ test('/add: “A ticket platform is selling it” confirms; a listing or flyer s
 	assert.deepEqual(listing.sources.map((s) => s.key), ['SOCIAL_MEDIA', 'FLYER', 'PRESS']);
 });
 
+test('a price range is never a tier: one "From" row at the low end', () => {
+	const rows = (v: string) => parsePrices(v).prices.map((p) => [p.label, p.amount, p.perTable]);
+	assert.deepEqual(rows('UGX 300,000-5,000,000'), [['From', 300000, false]]);
+	assert.deepEqual(rows('UGX 20,000-600,000; table UGX 1,000,000'), [['From', 20000, false], ['Table', 1000000, true]]);
+	assert.deepEqual(rows('From UGX 60,000'), [['From', 60000, false]]);
+	assert.deepEqual(rows('20K – 50K'), [['From', 20000, false]]);
+	assert.deepEqual(parsePrices('UGX 300,000-5,000,000').bad, []);
+});
+
+test('no number may hide in a label: such a part is unreadable, so the cell is kept as text', () => {
+	assert.deepEqual(parsePrices('2 for 50K').bad, ['2 for 50K']);
+	assert.deepEqual(parsePrices('Entry 10K, 20K after 9').bad, ['Entry 10K, 20K after 9']);
+	const r = one({ 'ADVERTISED PRICE': 'Ordinary 30K; 5 people 100K' });
+	assert.deepEqual(r.prices, []); // a partial list would publish the wrong "from" price
+	assert.equal(r.priceNote, 'Ordinary 30K; 5 people 100K');
+	assert.ok(r.warnings.some((w) => w.includes('no price saved')));
+});
+
+test('a blank register warns but never makes a ticketing row a lead', () => {
+	const r = one({ REGISTER: '' });
+	assert.equal(r.register, null);
+	assert.equal(lead(r), false);
+	const w = r.warnings.find((x) => x.includes('Register not set'))!;
+	assert.ok(!/lead/.test(w), w);
+});
+

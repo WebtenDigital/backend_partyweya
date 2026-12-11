@@ -209,23 +209,38 @@ export interface ImportPrice {
 /**
  * A night's tiers, one per ";" or line: "Regular 100K; VIP 200K; Table 2M per table".
  * The label is everything before the amount ("Entry" when there's none). "Gate"
- * or "door" in a label marks a gate price, "advance" or "early" an advance one.
+ * or "door" in a label marks a gate price, "advance" or "early" an advance one;
+ * a label naming a table is per table, so it never sets the "from" price.
+ *
+ * A range ("UGX 300,000-5,000,000", "20K–600K") is never a tier: it is one row,
+ * "From" its lower end. And no number may hide in a label — a part whose label
+ * has a digit in it is unreadable, so the whole cell is kept as text instead.
  */
 export function parsePrices(v: string): { prices: ImportPrice[]; bad: string[] } {
 	const prices: ImportPrice[] = [];
 	const bad: string[] = [];
+	const AMOUNT = String.raw`(?:ugx\s*)?\d[\d,.]*\s*[km]?`;
 	for (const raw of v.split(/[;\n]/).map((p) => p.trim()).filter(Boolean)) {
-		const perTable = /\bper table\b/i.test(raw);
+		const perTableSaid = /\bper table\b/i.test(raw);
 		const text = raw.replace(/\bper table\b/i, '').trim();
-		const m = text.match(/^(.*?)\s*((?:ugx\s*)?\d[\d,.]*\s*[kKmM]?|free)$/i);
+		const range = text.match(new RegExp(String.raw`^(.*?)\s*(${AMOUNT})\s*[-–—]\s*(${AMOUNT})$`, 'i'));
+		if (range) {
+			const low = parseAmount(range[2]);
+			const high = parseAmount(range[3]);
+			if (low == null || high == null || /\d/.test(range[1])) bad.push(raw);
+			else prices.push({ label: 'From', amount: low, timing: null, perTable: false });
+			continue;
+		}
+		const m = text.match(new RegExp(String.raw`^(.*?)\s*(${AMOUNT}|free)$`, 'i'));
 		const amount = m ? parseAmount(m[2]) : null;
-		if (!m || amount == null) {
+		const label = m ? m[1].replace(/[:\-–]+$/, '').trim() : '';
+		if (!m || amount == null || /\d/.test(label)) {
 			bad.push(raw);
 			continue;
 		}
-		const label = m[1].replace(/[:\-–]+$/, '').trim() || 'Entry';
-		const timing = /\b(gate|door)\b/i.test(label) ? 'GATE' : /\b(advance|early)\b/i.test(label) ? 'ADVANCE' : null;
-		prices.push({ label, amount, timing, perTable });
+		const name = label ? label[0].toUpperCase() + label.slice(1) : 'Entry';
+		const timing = /\b(gate|door)\b/i.test(name) ? 'GATE' : /\b(advance|early)\b/i.test(name) ? 'ADVANCE' : null;
+		prices.push({ label: name, amount, timing, perTable: perTableSaid || /\btables?\b/i.test(name) });
 	}
 	return { prices, bad };
 }
@@ -328,8 +343,10 @@ export function parseImport(csv: string, today: string): ParsedFile {
 			return found ?? null;
 		};
 		// Blank register and category are set by hand later; an unknown word is still an error.
+		// A blank register does NOT make the row a lead — status is source, start time and NEEDS
+		// A CALL only. The publishable gate needs a register, so it can't reach a round-up without one.
 		const register = pick('register', REGISTERS, 'register', false);
-		if (!get('register')) warnings.push('Register not set — it imports as a lead; set it by hand before Friday’s selection.');
+		if (!get('register')) warnings.push('Register not set — set it by hand before Friday’s selection; it can’t go in a round-up until it has one.');
 		const category = pick('category', CATEGORIES, 'category', false) ?? (get('category') ? null : 'OTHER');
 		if (!get('category')) warnings.push('No category: it imports as Other, to be sorted on the Unclassified list.');
 		const rawSource = get('source');
