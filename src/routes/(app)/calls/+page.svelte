@@ -1,6 +1,7 @@
 <script lang="ts">
 	import HomeLogo from '#lib/components/HomeLogo.svelte';
 	import Visits from '#lib/components/Visits.svelte';
+	import Inbox from '#lib/components/Inbox.svelte';
 	import NewActsPrompt from '#lib/components/NewActsPrompt.svelte';
 	import Reminders from '#lib/components/Reminders.svelte';
 	import { enhance } from '$app/forms';
@@ -143,6 +144,7 @@
 			</div>
 			<a href="/venues" class="btn">Venues</a>
 			<Visits />
+			<Inbox />
 			<a href="/add" class="btn" title="Add to the register">+ Add</a>
 			<a href="/build?week={data.week}" class="btn">Sunday Build →</a>
 		</nav>

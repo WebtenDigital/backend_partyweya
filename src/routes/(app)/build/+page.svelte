@@ -3,6 +3,7 @@
 	import HomeLogo from '#lib/components/HomeLogo.svelte';
 	import ThisWeek from '#lib/components/ThisWeek.svelte';
 	import Visits from '#lib/components/Visits.svelte';
+	import Inbox from '#lib/components/Inbox.svelte';
 	import NewActsPrompt from '#lib/components/NewActsPrompt.svelte';
 	import {
 		REGISTERS,
@@ -123,6 +124,7 @@
 			<a href="/venues" class="btn">Venues</a>
 			<a href="/acts" class="btn">Acts</a>
 			<Visits />
+			<Inbox />
 			<a href="/add" class="btn" title="Add to the register">+ Add</a>
 			<!-- The gate is not advisory: no pass, no button. Building writes nothing — publishing is a later step. -->
 			{#if data.gate.publishable}

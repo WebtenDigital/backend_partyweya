@@ -3,6 +3,7 @@
 	import HomeLogo from '#lib/components/HomeLogo.svelte';
 	import ThisWeek from '#lib/components/ThisWeek.svelte';
 	import Visits from '#lib/components/Visits.svelte';
+	import Inbox from '#lib/components/Inbox.svelte';
 	import { ROLES, ROLE_LABEL } from '#lib/build/acts.js';
 	import { shortDate } from '#lib/build/week.js';
 	import type { PageProps } from './$types';
@@ -57,6 +58,7 @@
 				<a href="#role-NONE" class="btn h-11 border-social/60 leading-7 text-social">{unroled} with no role yet →</a>
 			{/if}
 			<Visits />
+			<Inbox />
 			<ThisWeek />
 		</nav>
 	</header>

@@ -1,7 +1,7 @@
 // node --test src/lib/phones.test.ts — no database needed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { answeredOn, dialNumber, showPhones, splitPhones, withPhones } from './phones.ts';
+import { answeredOn, dialNumber, showPhones, splitPhones, toE164, withPhones } from './phones.ts';
 
 test('a bio’s two numbers paste straight in, by slash or comma', () => {
 	assert.deepEqual(splitPhones('0773814441 / 0703944142'), ['0773814441', '0703944142']);
@@ -30,4 +30,20 @@ test('reached on the second number: it becomes verified and moves to the front',
 		phones: ['0703944142', '0773814441'],
 		verifiedPhone: '0703944142'
 	});
+});
+
+
+test('toE164: Ugandan numbers in every way they are written', () => {
+	for (const raw of ['0772 123 456', '0772-123-456', '(0772) 123456', '256772123456', '+256772123456', '+256 772 123 456', '772123456', '00256772123456'])
+		assert.equal(toE164(raw), '+256772123456', raw);
+	assert.equal(toE164('0414 123 456'), '+256414123456'); // a landline
+});
+
+test('toE164: a foreign number keeps its country; nonsense is null', () => {
+	assert.equal(toE164('+44 20 7946 0958'), '+442079460958');
+	assert.equal(toE164('+1 (415) 555-0100'), '+14155550100');
+	assert.equal(toE164('0044 20 7946 0958'), '+442079460958');
+	assert.equal(toE164('12345'), null);
+	assert.equal(toE164('call the manager'), null);
+	assert.equal(toE164(null), null);
 });

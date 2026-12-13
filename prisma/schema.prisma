@@ -262,6 +262,7 @@ model Venue {
   @@index([zoneName])
   @@index([nextContactDue])
   @@index([areas], type: Gin) // "which venues are in Bukoto"
+  inboxContacts InboxContact[] // a WhatsApp number attached by hand on /inbox
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -295,6 +296,7 @@ model Organiser {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
+  inboxContacts InboxContact[]
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -643,6 +645,7 @@ model Act {
   updatedAt       DateTime  @default(now()) @updatedAt
 
   @@index([aliases], type: Gin)
+  inboxContacts InboxContact[]
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -678,4 +681,93 @@ model Reminder {
   @@index([organiserId])
   @@index([residencyId])
   @@index([occurrenceId])
+}
+
+// ─────────────────────────────────────────────────────────────────────
+//  WHATSAPP INBOX — stage 1, receive-only. Telnyx mirrors every message on
+//  our WhatsApp Business number to /api/webhooks/telnyx; each is stored here
+//  with its raw JSON and shown on /inbox for review. Nothing is sent and
+//  nothing in the register changes by itself — changes are applied by hand.
+//  Who a number is gets worked out at read time (lib/inbox/match.ts).
+// ─────────────────────────────────────────────────────────────────────
+
+enum InboxDirection {
+  IN //       someone wrote to us (message.received)
+  OUT_ECHO // we wrote from the phone app (message.echo) — never fed to any reply logic
+}
+
+enum InboxKind {
+  TEXT
+  IMAGE
+  VIDEO
+  AUDIO
+  VOICE
+  DOCUMENT
+  STICKER
+  LOCATION
+  CONTACT
+  REACTION
+  EDIT
+  REVOKE
+  UNPARSED // kept with its raw JSON, never dropped
+}
+
+model InboxMessage {
+  id            String         @id @default(cuid())
+  telnyxEventId String         @unique // data.id — a retried delivery is a duplicate
+  messageId     String?        @unique // payload.id — the same message under two event ids is a duplicate
+  wamid         String? //              Meta's id (body.foreign_id); dedupe and edit/revoke links read it too
+  direction     InboxDirection
+  contactPhone  String //               E.164: the sender, or for an echo the recipient
+  eventType     String
+  kind          InboxKind
+  text          String?
+  caption       String?
+  mediaMeta     Json? //                whatever id / url / mime Telnyx gave — nothing downloaded in stage 1
+  refersTo      String? //              an edit's / revoke's original, as given (Telnyx UUID or wamid) —
+  //                                    kept so one that arrives before its original is linked when it lands
+  editsMessage     InboxMessage?  @relation("InboxEdits", fields: [editsMessageId], references: [id], onDelete: SetNull)
+  editsMessageId   String?
+  edits            InboxMessage[] @relation("InboxEdits")
+  revokesMessage   InboxMessage?  @relation("InboxRevokes", fields: [revokesMessageId], references: [id], onDelete: SetNull)
+  revokesMessageId String?
+  revokes          InboxMessage[] @relation("InboxRevokes")
+  sentAt        DateTime //             the message's own time: threads are ordered by it, not by arrival
+  receivedAt    DateTime
+  raw           Json //                 the whole event, as Telnyx sent it
+  reviewedAt    DateTime?
+  reviewNote    String?
+  createdAt     DateTime       @default(now())
+
+  @@index([contactPhone, sentAt])
+  @@index([wamid])
+  @@index([refersTo])
+  @@index([reviewedAt])
+}
+
+// A number we've said who it is, by hand. Attaching never edits the venue, act
+// or organiser itself. At most one of the three (a CHECK in SQL).
+model InboxContact {
+  phone       String     @id // E.164
+  label       String?
+  venue       Venue?     @relation(fields: [venueId], references: [id], onDelete: SetNull)
+  venueId     String?
+  act         Act?       @relation(fields: [actId], references: [id], onDelete: SetNull)
+  actId       String?
+  organiser   Organiser? @relation(fields: [organiserId], references: [id], onDelete: SetNull)
+  organiserId String?
+  ignored     Boolean    @default(false) // a personal number: hidden from the inbox
+  createdAt   DateTime   @default(now())
+}
+
+model InboxAccountEvent {
+  id            String   @id @default(cuid())
+  telnyxEventId String   @unique
+  wabaId        String?
+  event         String //   ACCOUNT_OFFBOARDED | ACCOUNT_RECONNECTED | PARTNER_REMOVED — kept as given
+  occurredAt    DateTime
+  raw           Json
+  createdAt     DateTime @default(now())
+
+  @@index([occurredAt])
 }

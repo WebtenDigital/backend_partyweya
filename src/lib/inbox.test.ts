@@ -1,0 +1,179 @@
+// node --test src/lib/inbox.test.ts — the WhatsApp inbox's logic, in memory.
+// No database: the store is a Map standing in for InboxMessage.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { parseEvent, type ParsedMessage } from './inbox/parse.ts';
+import { ingestAccount, ingestMessage, type InboxStore } from './inbox/ingest.ts';
+import { indexRegister, matchSender, type Register } from './inbox/match.ts';
+import { threadOf, type Row } from './inbox/thread.ts';
+
+const NOW = new Date('2026-12-13T10:00:00Z');
+const US = '+256704398395';
+
+// Fixtures in the shapes the coexistence docs show.
+const received = (id: string, o: { msgId?: string; wamid?: string; from?: string; body?: object; ts?: string } = {}) => ({
+	data: {
+		id,
+		event_type: 'message.received',
+		occurred_at: '2026-12-13T09:00:00.000Z',
+		payload: {
+			id: o.msgId ?? `msg-${id}`,
+			direction: 'inbound',
+			from: { phone_number: o.from ?? '+256772123456' },
+			to: US,
+			received_at: '2026-12-13T09:00:01.000Z',
+			body: { foreign_id: o.wamid ?? `wamid.${id}`, timestamp: o.ts ?? '1797152400', ...(o.body ?? { type: 'text', text: { body: 'Are you still listing us?' } }) }
+		}
+	}
+});
+const echo = (id: string, to: unknown = '+256772123456') => ({
+	data: {
+		id,
+		event_type: 'message.echo',
+		occurred_at: '2026-12-13T09:05:00.000Z',
+		payload: { id: `msg-${id}`, direction: 'outbound', origin: 'whatsapp_business_app', from: { phone_number: US }, to, body: { foreign_id: `wamid.${id}`, timestamp: '1797152700', type: 'text', text: { body: 'Yes — what changed?' } } }
+	}
+});
+const msg = (json: unknown) => parseEvent(json, NOW) as ParsedMessage;
+
+/** InboxStore over memory, behaving as the database store does. */
+function memoryStore() {
+	const rows: (ParsedMessage & { id: string; editsMessageId: string | null; revokesMessageId: string | null })[] = [];
+	const accounts: string[] = [];
+	const store: InboxStore = {
+		hasEvent: async (e) => rows.some((r) => r.eventId === e) || accounts.includes(e),
+		findByRef: async (ref) => rows.find((r) => r.messageId === ref || r.wamid === ref) ?? null,
+		insertMessage: async (m) => {
+			const row = { ...m, id: `row-${rows.length + 1}` };
+			rows.push(row);
+			return row;
+		},
+		linkWaiting: async (id, refs) => {
+			for (const r of rows) {
+				if (r.kind === 'EDIT' && !r.editsMessageId && r.refersTo && refs.includes(r.refersTo)) r.editsMessageId = id;
+				if (r.kind === 'REVOKE' && !r.revokesMessageId && r.refersTo && refs.includes(r.refersTo)) r.revokesMessageId = id;
+			}
+		},
+		insertAccountEvent: async (a) => void accounts.push(a.eventId)
+	};
+	return { store, rows, accounts };
+}
+
+test('a received text: the contact is the sender; its own timestamp orders it', () => {
+	const m = msg(received('e1', { from: '0772 123 456' }));
+	assert.equal(m.type, 'message');
+	assert.deepEqual([m.direction, m.contactPhone, m.kind, m.text], ['IN', '+256772123456', 'TEXT', 'Are you still listing us?']);
+	assert.deepEqual([m.messageId, m.wamid], ['msg-e1', 'wamid.e1']);
+	assert.equal(m.sentAt.toISOString(), '2026-12-13T09:00:00.000Z'); // body.timestamp, not arrival
+});
+
+test('an echo: the contact is the recipient, in whichever shape `to` comes', () => {
+	for (const to of ['+256772123456', { phone_number: '+256772123456' }, [{ phone_number: '+256772123456', status: 'sent' }]]) {
+		const m = msg(echo('e2', to));
+		assert.deepEqual([m.direction, m.contactPhone], ['OUT_ECHO', '+256772123456']);
+	}
+});
+
+test('media, voice notes and the general messaging shape are read; nothing is downloaded', () => {
+	const img = msg(received('e3', { body: { type: 'image', image: { id: 'media-1', mime_type: 'image/jpeg', caption: 'New flyer' } } }));
+	assert.deepEqual([img.kind, img.caption, img.mediaMeta], ['IMAGE', 'New flyer', { id: 'media-1', mime_type: 'image/jpeg', caption: 'New flyer' }]);
+	assert.equal(msg(received('e4', { body: { type: 'audio', audio: { id: 'a', voice: true } } })).kind, 'VOICE');
+	const mms = msg({ data: { id: 'e5', event_type: 'message.received', payload: { id: 'm5', from: { phone_number: '+256772123456' }, text: 'see pic', media: [{ url: 'https://x', content_type: 'image/png' }] } } });
+	assert.deepEqual([mms.kind, mms.caption], ['IMAGE', 'see pic']);
+});
+
+test('what can’t be read is kept as UNPARSED — never dropped; other events are ignored, not stored', () => {
+	assert.equal(msg(received('e6', { body: { type: 'interactive', interactive: { foo: 1 } } })).kind, 'UNPARSED');
+	assert.equal(msg(received('e7', { from: 'not a number' })).kind, 'UNPARSED');
+	assert.deepEqual(parseEvent({ data: { id: 'e8', event_type: 'message.delivered', payload: {} } }, NOW), { type: 'ignore', eventId: 'e8', eventType: 'message.delivered' });
+	assert.equal(parseEvent({ data: { id: 'e8b', event_type: 'whatsapp.messages', payload: {} } }, NOW).type, 'ignore'); // the WABA webhook's copy
+	assert.equal(parseEvent({ nope: true }, NOW).type, 'invalid');
+	const acct = parseEvent({ data: { id: 'e9', event_type: 'whatsapp.account.update', occurred_at: '2026-12-13T08:00:00Z', payload: { waba_id: '1065', event: 'PARTNER_REMOVED' } } }, NOW);
+	assert.deepEqual(acct.type === 'account' && [acct.wabaId, acct.event], ['1065', 'PARTNER_REMOVED']);
+});
+
+test('dedupe: the same event twice, and the same message under two event ids, store once', async () => {
+	const { store, rows } = memoryStore();
+	const first = received('evt-A', { msgId: 'msg-1', wamid: 'wamid.1' });
+	assert.equal(await ingestMessage(store, msg(first), first), 'stored');
+	assert.equal(await ingestMessage(store, msg(first), first), 'duplicate_event'); // Telnyx retried
+	const again = received('evt-B', { msgId: 'msg-1', wamid: 'wamid.1' });
+	assert.equal(await ingestMessage(store, msg(again), again), 'duplicate_message'); // the second webhook's copy
+	const wamidOnly = received('evt-C', { msgId: 'msg-other', wamid: 'wamid.1' });
+	assert.equal(await ingestMessage(store, msg(wamidOnly), wamidOnly), 'duplicate_message');
+	assert.equal(rows.length, 1);
+	const { store: s2, accounts } = memoryStore();
+	const acct = { data: { id: 'acc-1', event_type: 'whatsapp.account.update', payload: { event: 'ACCOUNT_RECONNECTED' } } };
+	const parsed = parseEvent(acct, NOW);
+	assert.ok(parsed.type === 'account');
+	assert.equal(await ingestAccount(s2, parsed, acct), 'stored');
+	assert.equal(await ingestAccount(s2, parsed, acct), 'duplicate_event');
+	assert.equal(accounts.length, 1);
+});
+
+test('an edit and a revoke link to their original — by Telnyx id or wamid — and in either order', async () => {
+	const { store, rows } = memoryStore();
+	const original = received('o', { msgId: 'msg-orig', wamid: 'wamid.orig' });
+	await ingestMessage(store, msg(original), original);
+	const edit = received('ed', { body: { type: 'edit', edit: { original_message_id: 'msg-orig', message: { type: 'text', text: { body: 'Actually 9pm, not 8' } } } } });
+	await ingestMessage(store, msg(edit), edit);
+	const e = rows.find((r) => r.eventId === 'ed')!;
+	assert.deepEqual([e.kind, e.text, e.editsMessageId], ['EDIT', 'Actually 9pm, not 8', rows[0].id]);
+
+	// A revoke naming the wamid, arriving BEFORE its original.
+	const { store: s2, rows: r2 } = memoryStore();
+	const revoke = received('rv', { body: { type: 'revoke', revoke: { original_message_id: 'wamid.late' } } });
+	await ingestMessage(s2, msg(revoke), revoke);
+	assert.equal(r2[0].revokesMessageId, null); // waiting
+	const late = received('lt', { msgId: 'msg-late', wamid: 'wamid.late' });
+	await ingestMessage(s2, msg(late), late);
+	assert.equal(r2[0].revokesMessageId, r2[1].id); // linked when the original landed
+});
+
+test('the thread reads in message time: an edit replaces the text, a revoke reads as deleted, neither is a fresh message', () => {
+	const row = (o: Partial<Row> & { id: string; sentAt: string }): Row => ({ kind: 'TEXT', direction: 'IN', text: null, caption: null, editsMessageId: null, revokesMessageId: null, reviewedAt: null, reviewNote: null, ...o });
+	const shown = threadOf([
+		row({ id: 'edit', kind: 'EDIT', text: 'Actually 9pm', editsMessageId: 'a', sentAt: '2026-12-13T09:02:00Z' }),
+		row({ id: 'b', text: 'second', sentAt: '2026-12-13T09:01:00Z' }),
+		row({ id: 'a', text: 'Starts 8pm', sentAt: '2026-12-13T09:00:00Z' }),
+		row({ id: 'gone', kind: 'REVOKE', revokesMessageId: 'b', sentAt: '2026-12-13T09:03:00Z' }),
+		row({ id: 'lonely', kind: 'REVOKE', sentAt: '2026-12-13T09:04:00Z' })
+	]);
+	assert.deepEqual(shown.map((s) => s.row.id), ['a', 'b', 'lonely']);
+	assert.deepEqual([shown[0].text, shown[0].edited, shown[0].originalText], ['Actually 9pm', true, 'Starts 8pm']);
+	assert.equal(shown[1].deleted, true);
+	assert.equal(shown[2].orphan, true); // its original never came: still shown, as itself
+});
+
+test('matching: explicit contact wins; register numbers in any format; two matches are ambiguous; ignored hides', () => {
+	const register: Register = {
+		contacts: [
+			{ phone: '+256700000001', label: null, ignored: false, act: { id: 'clan', name: 'The Clan Band' }, venue: null, organiser: null },
+			{ phone: '+256700000009', label: 'Mum', ignored: true, act: null, venue: null, organiser: null }
+		],
+		acts: [{ id: 'azawi', name: 'Azawi', phone: '0772 111 222' }],
+		venues: [
+			{ id: 'villa', name: 'The Villa', phones: ['0700 000 001', '256 772 333 444'], verifiedPhone: null },
+			{ id: 'nex', name: 'Nexperie', phones: ['0772-555-666'], verifiedPhone: '0772555666' }
+		],
+		organisers: [{ id: 'yp', name: 'Yeffe Party', phone: '+256772333444' }],
+		bookingLines: [{ phone: '0788 999 000', venueId: 'silo', venueName: 'Silo 15' }]
+	};
+	const ix = indexRegister(register);
+	const m = (p: string) => matchSender(p, ix);
+	const r1 = m('+256700000001'); // on The Villa too, but the explicit contact wins
+	assert.deepEqual(r1.status === 'matched' && [r1.via, r1.candidate.name], ['contact', 'The Clan Band']);
+	const r2 = m('+256772111222');
+	assert.deepEqual(r2.status === 'matched' && [r2.candidate.type, r2.candidate.name], ['act', 'Azawi']);
+	const r3 = m('+256772555666'); // verified and listed: one venue, once
+	assert.deepEqual(r3.status === 'matched' && r3.candidate.name, 'Nexperie');
+	const r4 = m('+256772333444');
+	assert.deepEqual(r4.status === 'ambiguous' && r4.candidates.map((c) => c.name).sort(), ['The Villa', 'Yeffe Party']);
+	const r5 = m('+256788999000');
+	assert.deepEqual(r5.status === 'matched' && r5.candidate.label, 'booking line for Silo 15');
+	assert.deepEqual(m('+256700000009'), { status: 'ignored', label: 'Mum' });
+	assert.deepEqual(m('+256799999999'), { status: 'unknown', label: null });
+	// Read-time: a phone added to an act later re-labels old messages.
+	const later = indexRegister({ ...register, acts: [...register.acts, { id: 'new', name: 'New Act', phone: '0799 999 999' }] });
+	assert.equal((matchSender('+256799999999', later) as { candidate: { name: string } }).candidate.name, 'New Act');
+});
