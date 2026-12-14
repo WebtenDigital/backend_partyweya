@@ -57,6 +57,28 @@
 	--color-dated: #a98bf0;
 }
 
+/* Tailwind 4 dropped the pointer cursor on buttons: everything clickable gets it
+   back, and anything disabled says so. Base layer, so a utility class still wins. */
+@layer base {
+	button:not(:disabled),
+	[role='button'],
+	a[href],
+	summary,
+	select,
+	label:has(input[type='checkbox']),
+	label:has(input[type='radio']),
+	input[type='checkbox'],
+	input[type='radio'] {
+		cursor: pointer;
+	}
+	button:disabled,
+	input:disabled,
+	select:disabled,
+	[aria-disabled='true'] {
+		cursor: not-allowed;
+	}
+}
+
 @layer components {
 	.btn {
 		@apply rounded-md border border-line px-3 py-2 hover:border-dim;
