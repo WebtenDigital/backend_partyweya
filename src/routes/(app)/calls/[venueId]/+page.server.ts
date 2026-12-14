@@ -8,21 +8,19 @@ import {
 	Register,
 	Source
 } from '#lib/server/prisma.js';
-import type { ClaimType } from '#lib/server/prisma.js';
-import type { Tx } from '#lib/server/db.js';
 import { asDate, isWeek, isoDate, kampalaDate } from '#lib/server/register.js';
 import { Q6 } from '#lib/build/calls.js';
 import { addPerks, offersAnswered, parsePerks, savePerks } from '#lib/server/perks.js';
 import { PRICE_ORDER, parsePrices, priceRow, savePrices } from '#lib/server/price.js';
 import { lineupFrom, lineupSuggestions, newActsParam, unclassified } from '#lib/server/acts.js';
-import { Invalid, failureMessage, oneOf, phoneList, slug, text, time } from '#lib/server/forms.js';
+import { Invalid, failureMessage, oneOf, phoneList, text, time } from '#lib/server/forms.js';
 import { answeredOn, dialNumber, samePhone, withPhones } from '#lib/phones.js';
 import { addDays, kampalaToday, nextMonday } from '#lib/build/week.js';
 import { reminders } from '#lib/server/reminders.js';
 import { describeVenueTier, type Night } from '#lib/server/tier.js';
 import { organiserFrom, organiserOptions } from '#lib/server/organisers.js';
-import { claimFor, sourceAfter } from '#lib/provenance.js';
-import { billedLineup, lineupTransfers, ruleBills } from '#lib/server/provenance.js';
+import { billedLineup, ruleBills } from '#lib/server/provenance.js';
+import { confirmStanding, dateRow, provenance as provenanceOf, saveDated } from '#lib/server/settle.js';
 import { whoToCall, type NightContact, type Who } from '#lib/build/who.js';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -323,10 +321,7 @@ export const actions: Actions = {
 
 				// What the row will bill decides TRANSFERRED: doubt an act, leave them off the lineup.
 				// A call never overwrites attendance (sourceAfter): it moves lastConfirmed, not the vouch.
-				const provenance = async (billed: string[], stored: Source | null) => {
-					const kept = sourceAfter(stored, source);
-					return { source: kept, claimType: claimFor(kept, await lineupTransfers(billed, tx)) };
-				};
+				const provenance = (billed: string[], stored: Source | null) => provenanceOf(tx, billed, stored, source);
 
 				if (mode === 'standing') {
 					const id = text(f, 'residencyId');
@@ -345,8 +340,12 @@ export const actions: Actions = {
 					const thisWeek = addDays(isWeek(week) ? week : nextMonday(today), rule.dayOfWeek - 1);
 					// Question 5, asked only while the category is still an inference.
 					const category = oneOf(Category, text(f, 's_category'), 'category');
-					await tx.residency.update({
-						where: { id, venueId: venue.id },
+					// The standing confirmation (settle.ts): lastConfirmed now and its provenance, with the call's changes.
+					await confirmStanding(tx, { id, venueId: venue.id }, {
+						reported: source,
+						stored: rule.source,
+						billed: ruleBills({ lineup: resident, rotatingAct }),
+						now,
 						data: {
 							// Only what the call supplied; a blank field leaves the rule's value alone.
 							...(text(f, 's_start') && { startTime: time(f, 's_start', 'Start') }),
@@ -357,16 +356,13 @@ export const actions: Actions = {
 							rotatingAct,
 							// Question 4: how long has it been running? Skippable; the month, as discovery takes it.
 							...(/^\d{4}-\d{2}$/.test(text(f, 's_since') ?? '') && { runningSince: new Date(`${text(f, 's_since')}-01T00:00:00+03:00`) }),
-							// firstConfirmedAt is set by the database the first time this is written, never after.
-							lastConfirmed: now,
-							...routed,
-							...(await provenance(ruleBills({ lineup: resident, rotatingAct }), rule.source))
+							...routed
 						}
 					});
 					if (guest.length) {
 						// The guest headlines that date; a house band beside them is billed after.
 						const after = await tx.residency.findUniqueOrThrow({ where: { id }, select: { source: true, claimType: true } });
-						const occurrenceId = await thisDate(tx, { residencyId: id, venueId: venue.id, date: thisWeek, eventName: rule.eventName, category: category ?? rule.category, ...after }, now);
+						const occurrenceId = await dateRow(tx, { residencyId: id, venueId: venue.id, date: thisWeek, eventName: rule.eventName, category: category ?? rule.category, ...after }, now);
 						const lineup = [...guest, ...resident.filter((n) => !guest.includes(n))];
 						const o = await tx.occurrence.findUniqueOrThrow({ where: { id: occurrenceId }, select: { source: true } });
 						await tx.occurrence.update({ where: { id: occurrenceId }, data: { lineup, ...(await provenance(lineup, o.source)) } });
@@ -380,7 +376,7 @@ export const actions: Actions = {
 						const once = offers.filter((p) => p.scope === 'once');
 						if (once.length) {
 							const after = await tx.residency.findUniqueOrThrow({ where: { id }, select: { source: true, claimType: true } });
-							const occurrenceId = await thisDate(tx, { residencyId: id, venueId: venue.id, date: thisWeek, eventName: rule.eventName, category: category ?? rule.category, ...after }, now);
+							const occurrenceId = await dateRow(tx, { residencyId: id, venueId: venue.id, date: thisWeek, eventName: rule.eventName, category: category ?? rule.category, ...after }, now);
 							await addPerks(tx, { occurrenceId }, once, heard);
 						}
 					}
@@ -413,20 +409,17 @@ export const actions: Actions = {
 						...routed,
 						...(await provenance(billedLineup(lineup, stored?.residency), stored?.source ?? null)) // a rotating night's empty date bills nobody
 					};
+					// Write the dated night (settle.ts): the row it is, or a new one under a readable id.
+					const o = await saveDated(tx, { existingId: existing && existing !== 'new' ? existing : null, venueId: venue.id, data: fields });
 					if (existing && existing !== 'new') {
-						const o = await tx.occurrence.update({ where: { id: existing, venueId: venue.id }, data: fields, select: { residencyId: true } });
 						await savePrices(tx, { occurrenceId: existing }, parsePrices(f));
 						// On a standing night's date, an offer can be every week's — then it's the rule's.
 						const weekly = o.residencyId ? (offers ?? []).filter((p) => p.scope === 'weekly') : [];
 						await savePerks(tx, { occurrenceId: existing }, offers && offers.filter((p) => !weekly.includes(p)), heard);
 						if (weekly.length) await addPerks(tx, { residencyId: o.residencyId! }, weekly, heard);
 					} else {
-						// Readable ids, like the sheet's: the-silo-daycation-2026-10-25
-						let id = `${slug(eventName)}-${date}`;
-						if (await tx.occurrence.findUnique({ where: { id } })) id = `${venue.id}-${id}`;
-						await tx.occurrence.create({ data: { id, venueId: venue.id, ...fields } });
-						await savePrices(tx, { occurrenceId: id }, parsePrices(f));
-						await savePerks(tx, { occurrenceId: id }, offers, heard);
+						await savePrices(tx, { occurrenceId: o.id }, parsePrices(f));
+						await savePerks(tx, { occurrenceId: o.id }, offers, heard);
 					}
 				}
 			});
@@ -441,37 +434,3 @@ export const actions: Actions = {
 		redirect(303, `/calls?week=${isWeek(week) ? week : nextMonday(today)}${newActsParam(await unclassified(billed))}`);
 	}
 };
-
-/**
- * The dated row for one date of a standing night, for an offer that holds that
- * date only. Usually it already exists; otherwise an override carrying nothing
- * of its own — every blank field falls through to the rule (buildWeek) — and
- * confirmed by this call, as the rule just was, so the date doesn't drop to
- * unconfirmed for want of a row.
- */
-async function thisDate(
-	tx: Tx,
-	n: { residencyId: string; venueId: string; date: string; eventName: string; category: Category; source: Source | null; claimType: ClaimType | null },
-	now: Date
-) {
-	const found = await tx.occurrence.findFirst({ where: { residencyId: n.residencyId, date: asDate(n.date) }, select: { id: true } });
-	if (found) return found.id;
-	let id = `${n.residencyId}-${n.date}`;
-	if (await tx.occurrence.findUnique({ where: { id } })) id = `${id}-offer`;
-	await tx.occurrence.create({
-		data: {
-			id,
-			venueId: n.venueId,
-			residencyId: n.residencyId,
-			date: asDate(n.date),
-			eventName: n.eventName,
-			category: n.category,
-			source: n.source,
-			claimType: n.claimType,
-			status: 'CONFIRMED',
-			confirmedOn: now,
-			confirmedBy: CALLER_NAME
-		}
-	});
-	return id;
-}

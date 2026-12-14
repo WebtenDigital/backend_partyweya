@@ -6,8 +6,8 @@ import { parsePrices, savePrices } from '#lib/server/price.js';
 import { lineupFrom, lineupSuggestions, newActsParam, unclassified } from '#lib/server/acts.js';
 import { Invalid, failureMessage, oneOf, phone, slug, text, time } from '#lib/server/forms.js';
 import { organiserFrom, organiserOptions } from '#lib/server/organisers.js';
-import { claimFor, sourceAfter } from '#lib/provenance.js';
-import { billedLineup, lineupTransfers, ruleBills } from '#lib/server/provenance.js';
+import { billedLineup, ruleBills } from '#lib/server/provenance.js';
+import { provenance as provenanceOf, saveDated } from '#lib/server/settle.js';
 import { createVenue } from '#lib/server/venues.js';
 import type { Source } from '#lib/server/prisma.js';
 import { asDate, kampalaDate } from '#lib/server/register.js';
@@ -104,10 +104,7 @@ export const actions: Actions = {
 
 				// Derived from the source and the lineup the row will actually bill, in this transaction.
 				// Merging into a night already attended keeps the attendance (sourceAfter).
-				const provenance = async (billed: string[], stored: Source | null = null) => {
-					const kept = sourceAfter(stored, source as Source);
-					return { source: kept, claimType: claimFor(kept, await lineupTransfers(billed, tx)) };
-				};
+				const provenance = (billed: string[], stored: Source | null = null) => provenanceOf(tx, billed, stored, source as Source);
 				const startTime = time(f, 'start', 'Start');
 				const endTime = time(f, 'end', 'Wrap');
 				// Prices from the flyer replace the night's when any are given; none given keeps them.
@@ -233,17 +230,8 @@ export const actions: Actions = {
 					confirmedOn: confirmed ? now : null,
 					confirmedBy: confirmed ? CALLER_NAME : null
 				};
-				let id: string;
-				if (existing) {
-					id = existing.id;
-					await tx.occurrence.update({ where: { id }, data: fields });
-				} else {
-					id = `${slug(eventName)}-${date}`;
-					if (await tx.occurrence.findUnique({ where: { id } })) id = `${venueId}-${id}`;
-					await tx.occurrence.create({
-						data: { id, venueId, date: asDate(date), eventName, category, ...fields }
-					});
-				}
+				// Write the dated night (settle.ts): the row on file, or a new one under a readable id.
+				const { id } = await saveDated(tx, { existingId: existing?.id ?? null, venueId, data: { date: asDate(date), eventName, ...fields }, createOnly: { category } });
 				// A cancellation publishes nothing, so it carries no act or offers.
 				if (repeat !== 'cancelled') {
 					await putPrices({ occurrenceId: id });
