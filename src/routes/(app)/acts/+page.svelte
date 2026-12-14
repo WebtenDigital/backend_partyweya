@@ -33,6 +33,8 @@
 	// svelte-ignore state_referenced_locally — opens the panel the landing prompt asked for.
 	let classifying = $state<string | null>(data.classify ?? form?.billed ?? null);
 	let saving = $state(false);
+	// Whether the name transfers can be settled while classifying; 'yes' needs its reason.
+	let classifyTransfers = $state('');
 	$effect(() => {
 		if (classifying) document.getElementById(`classify-${classifying.toLowerCase()}`)?.scrollIntoView({ block: 'center' });
 	});
@@ -90,14 +92,14 @@
 								{#if e.act}
 									<a href="/acts/{e.act.id}" class="grid w-full grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 px-4 py-3 text-left text-sm hover:bg-line/20 sm:grid-cols-[minmax(0,1fr)_70px_90px_100px] sm:items-center">{@render row()}</a>
 								{:else}
-									<button type="button" class="grid w-full grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 px-4 py-3 text-left text-sm hover:bg-line/20 sm:grid-cols-[minmax(0,1fr)_70px_90px_100px] sm:items-center" aria-expanded={classifying === e.name} onclick={() => (classifying = classifying === e.name ? null : e.name)}>{@render row()}</button>
+									<button type="button" class="grid w-full grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 px-4 py-3 text-left text-sm hover:bg-line/20 sm:grid-cols-[minmax(0,1fr)_70px_90px_100px] sm:items-center" aria-expanded={classifying === e.name} onclick={() => { classifying = classifying === e.name ? null : e.name; classifyTransfers = ''; }}>{@render row()}</button>
 								{/if}
 
 								{#if !e.act && classifying === e.name}
 									<form
 										method="POST"
 										action="?/classify"
-										class="grid gap-3 border-t border-line px-4 py-3 sm:grid-cols-[minmax(0,1fr)_170px_minmax(0,1fr)_auto] sm:items-end"
+										class="grid gap-3 border-t border-line px-4 py-3 sm:grid-cols-[minmax(0,1fr)_170px_150px_minmax(0,1fr)_auto] sm:items-end"
 										use:enhance={() => {
 											saving = true;
 											return async ({ update }) => {
@@ -114,9 +116,21 @@
 												{#each ROLES as r (r)}<option value={r}>{r.replace('_', ' ')}</option>{/each}
 											</select>
 										</label>
+										<label class="field"><span>Name transfers?</span>
+											<select name="transfers" class="input h-11" bind:value={classifyTransfers}>
+												<option value="">not decided</option>
+												<option value="yes">yes</option>
+												<option value="no">no</option>
+											</select>
+										</label>
 										<label class="field"><span>Other spellings, comma-separated</span><input name="aliases" class="input h-11" placeholder="Clan Band, The Clan" /></label>
 										<button class="btn-primary h-11" disabled={saving}>{saving ? 'Saving…' : 'Create the act'}</button>
-										{#if form?.error && form.billed === e.name}<p class="text-xs text-energy sm:col-span-4">{form.error}</p>{/if}
+										{#if classifyTransfers === 'yes'}
+											<label class="field sm:col-span-5"><span>Why their name transfers — required</span>
+												<input name="transfersNote" class="input h-11" placeholder="Fills a room on their own name — sold out Kololo in June" required />
+											</label>
+										{/if}
+										{#if form?.error && form.billed === e.name}<p class="text-xs text-energy sm:col-span-5">{form.error}</p>{/if}
 									</form>
 								{/if}
 							</div>

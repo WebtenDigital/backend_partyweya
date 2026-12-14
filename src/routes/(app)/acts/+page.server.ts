@@ -101,6 +101,10 @@ export const actions: Actions = {
 			const name = text(f, 'name') ?? billed;
 			if (!name) throw new Invalid('The act needs its name, as it bills itself.');
 			const role = oneOf(ActRole, text(f, 'role'), 'role');
+			const t = text(f, 'transfers');
+			const transfers = t === 'yes' ? true : t === 'no' ? false : null;
+			const transfersNote = transfers === true ? text(f, 'transfersNote') : null;
+			if (transfers === true && !transfersNote) throw new Invalid('Say why their own name is the reason to go — a transfers “yes” needs a note.');
 			const aliases = [
 				...new Set(
 					[billed, ...(text(f, 'aliases') ?? '').split(',')]
@@ -115,7 +119,7 @@ export const actions: Actions = {
 			if (taken.length) throw new Invalid(`${taken[0].name} already answers to that name — merge into it from its record instead.`);
 			id = slug(name) || `act-${Date.now().toString(36)}`;
 			if (await prisma.act.findUnique({ where: { id } })) id = `${id}-${Date.now().toString(36)}`;
-			await prisma.act.create({ data: { id, name, role, aliases } });
+			await prisma.act.create({ data: { id, name, role, aliases, transfers, transfersNote } });
 		} catch (e) {
 			const message = failureMessage(e);
 			if (message) return fail(400, { error: message, billed: text(f, 'billed') });
