@@ -1,13 +1,15 @@
-// One WhatsApp thread: read, review, say who it is. Attaching a number writes
-// only InboxContact — never the venue, act or organiser — except the one
-// explicit "also save this number on the act", offered only when the act has
-// no number, which sets the act's phone and whatsapp.
+// One WhatsApp thread: read, review, say who it is — the record, and the person
+// on the number. Attaching and naming write only InboxContact, never the
+// venue, act or organiser — except the explicit "also save this number on the
+// act / venue / organiser", which copies the number and the person into the
+// record's contact fields only where those are still empty.
 
 import { error, fail } from '@sveltejs/kit';
 import { prisma } from '#lib/server/prisma.js';
 import { loadRegister } from '#lib/server/inbox.js';
 import { matchSender } from '#lib/inbox/match.js';
 import { threadOf } from '#lib/inbox/thread.js';
+import { PERSON_ROLES, actFill, organiserFill, venueFill, venueWithNumber, type PersonRole } from '#lib/inbox/who.js';
 import { toE164 } from '#lib/phones.js';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -29,8 +31,13 @@ export const load: PageServerLoad = async ({ params, url }) => {
 	]);
 	if (!rows.length && !contact) error(404, 'No messages from that number');
 	const match = matchSender(phone, index);
-	// "Also save this number on the act": only for an attached act with no number of its own.
-	const act = match.status === 'matched' && match.candidate.type === 'act' ? await prisma.act.findUnique({ where: { id: match.candidate.id }, select: { id: true, name: true, phone: true } }) : null;
+	// "Also save this number on …": an act or organiser with no number of its own; a venue that doesn't list it.
+	const on = match.status === 'matched' ? match.candidate : null;
+	const [act, venue, organiser] = await Promise.all([
+		on?.type === 'act' ? prisma.act.findUnique({ where: { id: on.id }, select: { id: true, name: true, phone: true } }) : null,
+		on?.type === 'venue' ? prisma.venue.findUnique({ where: { id: on.id }, select: { id: true, name: true, phones: true } }) : null,
+		on?.type === 'organiser' ? prisma.organiser.findUnique({ where: { id: on.id }, select: { id: true, name: true, phone: true } }) : null
+	]);
 
 	// "Who is this?": a name search across the register.
 	const q = url.searchParams.get('q')?.trim() ?? '';
@@ -47,8 +54,13 @@ export const load: PageServerLoad = async ({ params, url }) => {
 		phone,
 		match,
 		label: contact?.label ?? null,
+		person: contact?.person ?? null,
+		personRole: contact?.personRole ?? null,
+		roles: PERSON_ROLES,
 		ignored: contact?.ignored ?? false,
-		saveOnAct: act && !act.phone ? { id: act.id, name: act.name } : null,
+		saveOnAct: act && !act.phone?.trim() ? { id: act.id, name: act.name } : null,
+		saveOnVenue: venue && venueWithNumber(venue, phone) ? { id: venue.id, name: venue.name } : null,
+		saveOnOrganiser: organiser && !organiser.phone?.trim() ? { id: organiser.id, name: organiser.name } : null,
 		q,
 		found: found && { venues: found[0], acts: found[1], organisers: found[2] },
 		messages: threadOf(rows).map((s) => ({
@@ -66,6 +78,20 @@ export const load: PageServerLoad = async ({ params, url }) => {
 };
 
 const contactOf = (phone: string) => prisma.inboxContact.findUnique({ where: { phone } });
+
+/** The person fields from a form: a name, and a role from the list or none — never guessed. */
+function personFrom(f: FormData) {
+	const person = String(f.get('person') ?? '').trim() || null;
+	const raw = String(f.get('personRole') ?? '');
+	if (raw && !(PERSON_ROLES as readonly string[]).includes(raw)) return { error: `Unknown role: ${raw}` } as const;
+	return { person, personRole: (raw || null) as PersonRole | null };
+}
+
+/** The person on this number, for copying into a record's empty contact fields. */
+const whoOn = async (phone: string) => {
+	const c = await contactOf(phone);
+	return { person: c?.person ?? null, personRole: c?.personRole ?? null };
+};
 
 export const actions: Actions = {
 	reviewAll: async ({ params }) => {
@@ -86,8 +112,17 @@ export const actions: Actions = {
 		const type = String(f.get('type'));
 		const id = String(f.get('id') ?? '');
 		if (!['venue', 'act', 'organiser'].includes(type) || !id) return fail(400, { error: 'Pick a venue, an act or an organiser.' });
-		const link = { venueId: type === 'venue' ? id : null, actId: type === 'act' ? id : null, organiserId: type === 'organiser' ? id : null, ignored: false };
+		const who = personFrom(f);
+		if ('error' in who) return fail(400, { error: who.error });
+		const link = { venueId: type === 'venue' ? id : null, actId: type === 'act' ? id : null, organiserId: type === 'organiser' ? id : null, ignored: false, ...who };
 		await prisma.inboxContact.upsert({ where: { phone }, create: { phone, ...link }, update: link });
+	},
+	// Who on this number: the person and their role. InboxContact only.
+	who: async ({ params, request }) => {
+		const phone = phoneOf(params.phone);
+		const who = personFrom(await request.formData());
+		if ('error' in who) return fail(400, { error: who.error });
+		await prisma.inboxContact.upsert({ where: { phone }, create: { phone, ...who }, update: who });
 	},
 	detach: async ({ params }) => {
 		const phone = phoneOf(params.phone);
@@ -103,11 +138,28 @@ export const actions: Actions = {
 		const label = String((await request.formData()).get('label') ?? '').trim() || null;
 		await prisma.inboxContact.upsert({ where: { phone }, create: { phone, label }, update: { label } });
 	},
-	// The one write to the register: explicit, and only onto an act with no number yet.
+	// The writes to the register: explicit, one button each, and never over a filled field.
+	// The number goes on; the person fills the record's contact fields only where empty.
 	saveOnAct: async ({ params, request }) => {
 		const phone = phoneOf(params.phone);
 		const id = String((await request.formData()).get('actId') ?? '');
-		const { count } = await prisma.act.updateMany({ where: { id, OR: [{ phone: null }, { phone: '' }] }, data: { phone, whatsapp: true, phoneVerifiedAt: null } });
-		if (!count) return fail(400, { error: 'That act already has a number — change it on the act’s page.' });
+		const act = await prisma.act.findUnique({ where: { id }, select: { phone: true, contactName: true } });
+		if (!act || act.phone?.trim()) return fail(400, { error: 'That act already has a number — change it on the act’s page.' });
+		await prisma.act.update({ where: { id }, data: { phone, whatsapp: true, phoneVerifiedAt: null, ...actFill(act, await whoOn(phone)) } });
+	},
+	saveOnVenue: async ({ params, request }) => {
+		const phone = phoneOf(params.phone);
+		const id = String((await request.formData()).get('venueId') ?? '');
+		const venue = await prisma.venue.findUnique({ where: { id }, select: { phones: true, contactName: true, contactRole: true } });
+		const numbers = venue && venueWithNumber(venue, phone);
+		if (!venue || !numbers) return fail(400, { error: 'That venue already has this number.' });
+		await prisma.venue.update({ where: { id }, data: { ...numbers, ...venueFill(venue, await whoOn(phone)) } });
+	},
+	saveOnOrganiser: async ({ params, request }) => {
+		const phone = phoneOf(params.phone);
+		const id = String((await request.formData()).get('organiserId') ?? '');
+		const o = await prisma.organiser.findUnique({ where: { id }, select: { phone: true, contactName: true, role: true } });
+		if (!o || o.phone?.trim()) return fail(400, { error: 'That organiser already has a number — change it on their page.' });
+		await prisma.organiser.update({ where: { id }, data: { phone, whatsapp: true, phoneVerifiedAt: null, ...organiserFill(o, await whoOn(phone)) } });
 	}
 };

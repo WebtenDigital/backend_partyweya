@@ -6,6 +6,7 @@ import { parseEvent, type ParsedMessage } from './inbox/parse.ts';
 import { ingestAccount, ingestMessage, type InboxStore } from './inbox/ingest.ts';
 import { indexRegister, matchSender, type Register } from './inbox/match.ts';
 import { threadOf, type Row } from './inbox/thread.ts';
+import { actFill, asContactRole, organiserFill, PERSON_ROLES, roleWord, venueFill, venueWithNumber, whoLabel } from './inbox/who.ts';
 
 const NOW = new Date('2026-12-13T10:00:00Z');
 const US = '+256704398395';
@@ -148,7 +149,7 @@ test('the thread reads in message time: an edit replaces the text, a revoke read
 test('matching: explicit contact wins; register numbers in any format; two matches are ambiguous; ignored hides', () => {
 	const register: Register = {
 		contacts: [
-			{ phone: '+256700000001', label: null, ignored: false, act: { id: 'clan', name: 'The Clan Band' }, venue: null, organiser: null },
+			{ phone: '+256700000001', label: null, person: 'Moses', personRole: 'BAND_LEADER', ignored: false, act: { id: 'clan', name: 'The Clan Band' }, venue: null, organiser: null },
 			{ phone: '+256700000009', label: 'Mum', ignored: true, act: null, venue: null, organiser: null }
 		],
 		acts: [{ id: 'azawi', name: 'Azawi', phone: '0772 111 222' }],
@@ -163,6 +164,7 @@ test('matching: explicit contact wins; register numbers in any format; two match
 	const m = (p: string) => matchSender(p, ix);
 	const r1 = m('+256700000001'); // on The Villa too, but the explicit contact wins
 	assert.deepEqual(r1.status === 'matched' && [r1.via, r1.candidate.name], ['contact', 'The Clan Band']);
+	assert.deepEqual([r1.person, r1.personRole], ['Moses', 'BAND_LEADER']); // display only — the match is the same without it
 	const r2 = m('+256772111222');
 	assert.deepEqual(r2.status === 'matched' && [r2.candidate.type, r2.candidate.name], ['act', 'Azawi']);
 	const r3 = m('+256772555666'); // verified and listed: one venue, once
@@ -171,9 +173,52 @@ test('matching: explicit contact wins; register numbers in any format; two match
 	assert.deepEqual(r4.status === 'ambiguous' && r4.candidates.map((c) => c.name).sort(), ['The Villa', 'Yeffe Party']);
 	const r5 = m('+256788999000');
 	assert.deepEqual(r5.status === 'matched' && r5.candidate.label, 'booking line for Silo 15');
-	assert.deepEqual(m('+256700000009'), { status: 'ignored', label: 'Mum' });
-	assert.deepEqual(m('+256799999999'), { status: 'unknown', label: null });
+	assert.deepEqual(m('+256700000009'), { status: 'ignored', label: 'Mum', person: null, personRole: null });
+	assert.deepEqual(m('+256799999999'), { status: 'unknown', label: null, person: null, personRole: null });
 	// Read-time: a phone added to an act later re-labels old messages.
 	const later = indexRegister({ ...register, acts: [...register.acts, { id: 'new', name: 'New Act', phone: '0799 999 999' }] });
 	assert.equal((matchSender('+256799999999', later) as { candidate: { name: string } }).candidate.name, 'New Act');
 });
+
+// ─── Who on the number ─────────────────────────────────────────────────────
+
+test('the label: TYPE · PERSON, ROLE — or less, as much as we know', () => {
+	assert.equal(whoLabel('Act', 'Moses', 'MANAGER'), 'ACT · MOSES, MANAGER');
+	assert.equal(whoLabel('Venue', 'Sarah', 'OWNER'), 'VENUE · SARAH, OWNER');
+	assert.equal(whoLabel('Act', 'Peter', null), 'ACT · PETER');
+	assert.equal(whoLabel('Act', null, null), 'ACT'); //  unchanged from before
+	assert.equal(whoLabel('Act', '  ', null), 'ACT');
+	assert.equal(whoLabel('Act', 'Moses', 'BAND_LEADER'), 'ACT · MOSES, BAND LEADER');
+	assert.deepEqual(PERSON_ROLES.map(roleWord), ['manager', 'owner', 'marketing', 'promoter', 'host', 'band leader', 'member', 'agent']);
+});
+
+test('saving onto an act copies the person only where the act’s contact is empty', () => {
+	const moses = { person: 'Moses', personRole: 'BAND_LEADER' };
+	assert.deepEqual(actFill({ contactName: null }, moses), { contactName: 'Moses' });
+	assert.deepEqual(actFill({ contactName: '' }, moses), { contactName: 'Moses' });
+	assert.deepEqual(actFill({ contactName: 'Jude' }, moses), {}); // never over a filled field
+	assert.deepEqual(actFill({ contactName: null }, { person: null, personRole: 'MANAGER' }), {});
+});
+
+test('onto a venue or organiser: name and role each only if empty — and only a role the record can hold', () => {
+	const sarah = { person: 'Sarah', personRole: 'OWNER' };
+	assert.deepEqual(venueFill({ contactName: null, contactRole: null }, sarah), { contactName: 'Sarah', contactRole: 'OWNER' });
+	assert.deepEqual(venueFill({ contactName: 'Ann', contactRole: null }, sarah), { contactRole: 'OWNER' });
+	assert.deepEqual(venueFill({ contactName: null, contactRole: 'MANAGER' }, sarah), { contactName: 'Sarah' });
+	assert.deepEqual(venueFill({ contactName: 'Ann', contactRole: 'MANAGER' }, sarah), {});
+	// A band leader, member or agent is never written into a venue's (or organiser's) contactRole.
+	for (const role of ['BAND_LEADER', 'MEMBER', 'AGENT']) {
+		assert.equal(asContactRole(role), null);
+		assert.deepEqual(venueFill({ contactName: null, contactRole: null }, { person: 'Moses', personRole: role }), { contactName: 'Moses' });
+		assert.deepEqual(organiserFill({ contactName: null, role: null }, { person: 'Moses', personRole: role }), { contactName: 'Moses' });
+	}
+	assert.deepEqual(organiserFill({ contactName: null, role: null }, { person: 'Eve', personRole: 'PROMOTER' }), { contactName: 'Eve', role: 'PROMOTER' });
+	assert.deepEqual(organiserFill({ contactName: 'Eve', role: 'HOST' }, { person: 'Zed', personRole: 'PROMOTER' }), {});
+});
+
+test('a venue gains the number only if it isn’t listed; whatsapp only when it had none', () => {
+	assert.deepEqual(venueWithNumber({ phones: [] }, '+256772123456'), { phones: ['+256772123456'], whatsapp: true });
+	assert.deepEqual(venueWithNumber({ phones: ['0700 111 222'] }, '+256772123456'), { phones: ['0700 111 222', '+256772123456'] });
+	assert.equal(venueWithNumber({ phones: ['0772 123 456'] }, '+256772123456'), null); // already there, in another format
+});
+

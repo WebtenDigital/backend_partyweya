@@ -4,6 +4,7 @@
 	import HomeLogo from '#lib/components/HomeLogo.svelte';
 	import ThisWeek from '#lib/components/ThisWeek.svelte';
 	import { shortDate } from '#lib/build/week.js';
+	import { whoLabel } from '#lib/inbox/who.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -15,7 +16,8 @@
 	] as const;
 	const who = (m: (typeof data.threads)[number]['match']) =>
 		m.status === 'matched'
-			? { name: m.candidate.name, type: m.candidate.label }
+			? // "ACT · MOSES, MANAGER"; a booking line keeps its own label
+				{ name: m.candidate.name, type: m.candidate.type === 'booking' ? m.candidate.label : whoLabel(m.candidate.label, m.person, m.personRole) }
 			: m.status === 'ambiguous'
 				? { name: m.candidates.map((c) => c.name).join(' or '), type: 'ambiguous' }
 				: m.status === 'ignored'

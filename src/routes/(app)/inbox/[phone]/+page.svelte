@@ -1,12 +1,14 @@
 <script lang="ts">
 	// One WhatsApp thread, in the messages' own time order. Ours (sent from the phone
 	// app) on the right. An edit shows its new text, a delete says so; media is named,
-	// not stored. Nothing here sends — or changes the register, but for the one
-	// explicit "save this number on the act".
+	// not stored. Nothing here sends — or changes the register, but for the
+	// explicit "save this number on the act / venue / organiser" buttons. Who we're
+	// speaking to (the person on the number) is the inbox's own record.
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
 	import HomeLogo from '#lib/components/HomeLogo.svelte';
 	import { shortDate } from '#lib/build/week.js';
+	import { roleWord, whoLabel } from '#lib/inbox/who.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -33,6 +35,16 @@
 			goto(url, { keepFocus: true, noScroll: true, replaceState: true });
 		}, 250);
 	}
+	// The person on the number: edited in place, and carried by every "This is them".
+	// svelte-ignore state_referenced_locally
+	let person = $state(data.person ?? '');
+	// svelte-ignore state_referenced_locally
+	let personRole = $state(data.personRole ?? '');
+	let editingWho = $state(false);
+	// "ACT · MOSES, MANAGER" — a booking line or an unknown number keeps its own label.
+	const typeLabel = $derived(
+		m.status === 'matched' && m.candidate.type !== 'booking' ? whoLabel(m.candidate.label, data.person, data.personRole) : m.status === 'matched' ? m.candidate.label : null
+	);
 	const unreviewed = $derived(data.messages.filter((x) => x.row.direction === 'IN' && !x.row.reviewedAt).length);
 	const MEDIA: Record<string, string> = { IMAGE: 'image', VIDEO: 'video', DOCUMENT: 'document', STICKER: 'sticker' };
 </script>
@@ -50,7 +62,11 @@
 				</h1>
 				<p class="font-mono text-xs text-dim">
 					{data.phone}
-					{#if m.status === 'matched'}· {m.candidate.label}{m.via === 'contact' ? ' (attached by hand)' : ''} · <a href={m.candidate.href} class="text-chill underline">open {m.candidate.type === 'booking' ? 'the venue' : m.candidate.label.toLowerCase()} →</a>{#if m.via !== 'contact' && !changing && !data.found} · <button type="button" class="text-chill underline" onclick={() => (changing = true)}>not them? change</button>{/if}{/if}
+					{#if m.status === 'matched'}·
+						<span class="text-[10px] tracking-wider {m.candidate.type === 'booking' ? '' : 'uppercase'}">{typeLabel}</span>
+						{#if m.via === 'contact'}<span class="ml-1 rounded border border-line px-1 text-[10px]">attached by hand</span>{/if}
+						· <button type="button" class="text-chill underline" onclick={() => (editingWho = !editingWho)}>edit who</button>
+						· <a href={m.candidate.href} class="text-chill underline">open {m.candidate.type === 'booking' ? 'the venue' : m.candidate.label.toLowerCase()} →</a>{#if m.via !== 'contact' && !changing && !data.found} · <button type="button" class="text-chill underline" onclick={() => (changing = true)}>not them? change</button>{/if}{/if}
 					{#if data.ignored}· <span class="text-social">ignored</span>{/if}
 				</p>
 			</div>
@@ -69,6 +85,27 @@
 			</section>
 		{/if}
 
+		{#snippet whoFields()}
+			<!-- The person on this number — one record can have several numbers, each a different person. Blank role: not told. -->
+			<div class="flex flex-wrap gap-2">
+				<input bind:value={person} class="input h-11 flex-1" placeholder="Person — “Moses”" aria-label="Person" />
+				<select bind:value={personRole} class="input h-11 w-44" aria-label="Their role">
+					<option value="">role not told</option>
+					{#each data.roles as r (r)}<option value={r}>{roleWord(r)}</option>{/each}
+				</select>
+			</div>
+		{/snippet}
+
+		{#if editingWho && m.status === 'matched'}
+			<form method="POST" action="?/who" class="panel space-y-2" use:enhance={() => async ({ update }) => { await update({ reset: false }); editingWho = false; }}>
+				<h2 class="panel-title">Who on this number</h2>
+				{@render whoFields()}
+				<input type="hidden" name="person" value={person} /><input type="hidden" name="personRole" value={personRole} />
+				<button class="btn h-11 text-sm">Save who</button>
+				<p class="text-xs text-dim">Kept on the inbox’s contact for {data.phone}, not on {m.candidate.name}’s record.</p>
+			</form>
+		{/if}
+
 		{#if unknown || data.found || changing}
 			<!-- Who is this? Attaching writes the inbox's own contact, never the record. -->
 			<section class="panel space-y-2">
@@ -77,11 +114,13 @@
 					<input name="q" bind:value={query} oninput={typeahead} autocomplete="off" class="input h-11 flex-1" placeholder="Search venues, acts, organisers" aria-label="Search the register" />
 					<button class="btn h-11">Search</button>
 				</form>
+				{@render whoFields()}
 				{#if data.found}
 					{#each [{ type: 'venue', list: data.found.venues }, { type: 'act', list: data.found.acts }, { type: 'organiser', list: data.found.organisers }] as { type, list } (type)}
 						{#each list as r (r.id)}
 							<form method="POST" action="?/attach" use:enhance class="flex items-center justify-between gap-2 border-b border-line/50 py-1 text-sm">
 								<input type="hidden" name="type" value={type} /><input type="hidden" name="id" value={r.id} />
+								<input type="hidden" name="person" value={person} /><input type="hidden" name="personRole" value={personRole} />
 								<span>{r.name} <span class="font-mono text-[10px] text-dim uppercase">{type}</span></span>
 								<button class="btn h-9 text-xs">This is them</button>
 							</form>
@@ -99,12 +138,27 @@
 			</section>
 		{/if}
 
+		<!-- The writes to the register here: explicit, and never over a filled field. The person
+		     fills the record's contact name (and role, where it's one the record holds) only if empty. -->
 		{#if data.saveOnAct}
-			<!-- The one write to the register here: explicit, and only onto an act with no number. -->
 			<form method="POST" action="?/saveOnAct" use:enhance class="panel flex flex-wrap items-center justify-between gap-2 text-sm">
 				<input type="hidden" name="actId" value={data.saveOnAct.id} />
 				<span>{data.saveOnAct.name} has no phone on file.</span>
 				<button class="btn h-11">Also save this number on the act (WhatsApp)</button>
+			</form>
+		{/if}
+		{#if data.saveOnVenue}
+			<form method="POST" action="?/saveOnVenue" use:enhance class="panel flex flex-wrap items-center justify-between gap-2 text-sm">
+				<input type="hidden" name="venueId" value={data.saveOnVenue.id} />
+				<span>{data.saveOnVenue.name} doesn’t list this number.</span>
+				<button class="btn h-11">Also save this number on the venue</button>
+			</form>
+		{/if}
+		{#if data.saveOnOrganiser}
+			<form method="POST" action="?/saveOnOrganiser" use:enhance class="panel flex flex-wrap items-center justify-between gap-2 text-sm">
+				<input type="hidden" name="organiserId" value={data.saveOnOrganiser.id} />
+				<span>{data.saveOnOrganiser.name} has no phone on file.</span>
+				<button class="btn h-11">Also save this number on the organiser (WhatsApp)</button>
 			</form>
 		{/if}
 

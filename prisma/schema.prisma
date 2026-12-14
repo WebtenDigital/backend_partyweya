@@ -745,11 +745,29 @@ model InboxMessage {
   @@index([reviewedAt])
 }
 
+// The person on a number, as they've been named to us. Wider than ContactRole
+// (a band leader isn't a venue's role); blank means we haven't been told —
+// never inferred.
+enum InboxPersonRole {
+  MANAGER
+  OWNER
+  MARKETING
+  PROMOTER
+  HOST
+  BAND_LEADER
+  MEMBER
+  AGENT
+}
+
 // A number we've said who it is, by hand. Attaching never edits the venue, act
-// or organiser itself. At most one of the three (a CHECK in SQL).
+// or organiser itself. At most one of the three (a CHECK in SQL). The person
+// lives on the number: one act or venue can have several numbers, each a
+// different person — and who said something decides how much it counts.
 model InboxContact {
   phone       String     @id // E.164
   label       String?
+  person      String? //            "Moses" — their name as we know them
+  personRole  InboxPersonRole? //   blank = not told
   venue       Venue?     @relation(fields: [venueId], references: [id], onDelete: SetNull)
   venueId     String?
   act         Act?       @relation(fields: [actId], references: [id], onDelete: SetNull)

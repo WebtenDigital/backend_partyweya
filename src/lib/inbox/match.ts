@@ -6,6 +6,9 @@
 // organiser's; a night's advertised booking line. Register numbers are stored
 // in mixed formats and compared through toE164, never rewritten. More than one
 // match is ambiguous: every candidate is shown and none is picked.
+//
+// The person on the number (who.ts) rides along for display; it never takes
+// part in the match.
 
 import { toE164 } from '../phones.js';
 
@@ -19,18 +22,23 @@ export interface Candidate {
 }
 
 export interface Register {
-	contacts: { phone: string; label: string | null; ignored: boolean; act: { id: string; name: string } | null; venue: { id: string; name: string } | null; organiser: { id: string; name: string } | null }[];
+	contacts: { phone: string; label: string | null; person?: string | null; personRole?: string | null; ignored: boolean; act: { id: string; name: string } | null; venue: { id: string; name: string } | null; organiser: { id: string; name: string } | null }[];
 	acts: { id: string; name: string; phone: string | null }[];
 	venues: { id: string; name: string; phones: string[]; verifiedPhone: string | null }[];
 	organisers: { id: string; name: string; phone: string | null }[];
 	bookingLines: { phone: string; venueId: string; venueName: string }[];
 }
 
-export type Match =
-	| { status: 'ignored'; label: string | null }
-	| { status: 'matched'; via: 'contact' | 'register'; candidate: Candidate; label: string | null }
-	| { status: 'ambiguous'; candidates: Candidate[] }
-	| { status: 'unknown'; label: string | null };
+/** The person on the number, when we've been told — on every kind of match. */
+type Person = { person: string | null; personRole: string | null };
+
+export type Match = Person &
+	(
+		| { status: 'ignored'; label: string | null }
+		| { status: 'matched'; via: 'contact' | 'register'; candidate: Candidate; label: string | null }
+		| { status: 'ambiguous'; candidates: Candidate[] }
+		| { status: 'unknown'; label: string | null }
+	);
 
 const act = (a: { id: string; name: string }): Candidate => ({ type: 'act', id: a.id, name: a.name, label: 'Act', href: `/acts/${a.id}` });
 const venue = (v: { id: string; name: string }): Candidate => ({ type: 'venue', id: v.id, name: v.name, label: 'Venue', href: `/venues/${v.id}` });
@@ -57,11 +65,12 @@ export function indexRegister(r: Register) {
 
 export function matchSender(phone: string, index: ReturnType<typeof indexRegister>): Match {
 	const contact = index.contacts.get(phone);
-	if (contact?.ignored) return { status: 'ignored', label: contact.label };
+	const who: Person = { person: contact?.person ?? null, personRole: contact?.personRole ?? null };
+	if (contact?.ignored) return { status: 'ignored', label: contact.label, ...who };
 	const explicit = contact?.act ? act(contact.act) : contact?.venue ? venue(contact.venue) : contact?.organiser ? organiser(contact.organiser) : null;
-	if (explicit) return { status: 'matched', via: 'contact', candidate: explicit, label: contact!.label };
+	if (explicit) return { status: 'matched', via: 'contact', candidate: explicit, label: contact!.label, ...who };
 	const found = index.byPhone.get(phone) ?? [];
-	if (found.length === 1) return { status: 'matched', via: 'register', candidate: found[0], label: contact?.label ?? null };
-	if (found.length > 1) return { status: 'ambiguous', candidates: found };
-	return { status: 'unknown', label: contact?.label ?? null };
+	if (found.length === 1) return { status: 'matched', via: 'register', candidate: found[0], label: contact?.label ?? null, ...who };
+	if (found.length > 1) return { status: 'ambiguous', candidates: found, ...who };
+	return { status: 'unknown', label: contact?.label ?? null, ...who };
 }
