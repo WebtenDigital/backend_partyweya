@@ -163,6 +163,7 @@ export async function loadReview(week: string, opts: { phone?: string } = {}, db
 	const byPhone = new Map<string, typeof messages>();
 	for (const m of messages) byPhone.set(m.contactPhone, [...(byPhone.get(m.contactPhone) ?? []), m]);
 	const replied = new Set(messages.filter((m) => m.direction === 'IN').map((m) => m.contactPhone));
+	const messaged = new Set(messages.filter((m) => m.direction === 'OUT_ECHO').map((m) => m.contactPhone));
 
 	const senders: Sender[] = [];
 	let unknown = 0;
@@ -196,7 +197,7 @@ export async function loadReview(week: string, opts: { phone?: string } = {}, db
 		const rows = rowsFor(sender, nights).map((r) => ({
 			...r,
 			marker: marker(sender, r, ctx),
-			why: whyUnconfirmed(r, [sender.phone], replied, settlements)
+			why: whyUnconfirmed(r, [sender.phone], replied, messaged, settlements)
 		}));
 		const lastAt = own.reduce((t, m) => (+m.sentAt > +t ? m.sentAt : t), new Date(0)).toISOString();
 		return {
@@ -362,7 +363,8 @@ export async function addNight(
 /**
  * For the call lists: why each venue's unconfirmed nights this week are still
  * leads — left, left out (their block applied, this night skipped) or no
- * reply — the strongest per venue. A reply not yet applied gives no label.
+ * reply (messaged this week, silent) — the strongest per venue. A night nobody
+ * was messaged about, or with a reply not yet applied, gives no label.
  */
 export async function whyByVenue(week: string, db: Tx = prisma): Promise<Map<string, Why>> {
 	const { from, to } = weekWindow(week);
@@ -370,14 +372,16 @@ export async function whyByVenue(week: string, db: Tx = prisma): Promise<Map<str
 		weekNights(week, db),
 		weekSettlements(week, db).catch(() => [] as Settlement[]), // before the migration: no settlements yet
 		numbers(db),
-		db.inboxMessage.findMany({ where: { direction: 'IN', sentAt: { gte: from, lt: to } }, select: { contactPhone: true }, distinct: ['contactPhone'] })
+		db.inboxMessage.findMany({ where: { sentAt: { gte: from, lt: to } }, select: { contactPhone: true, direction: true }, distinct: ['contactPhone', 'direction'] })
 	]);
-	const repliedSet = new Set(replied.map((r) => r.contactPhone));
+	const repliedSet = new Set(replied.filter((m) => m.direction === 'IN').map((m) => m.contactPhone));
+	// What we sent from the phone (echoes): "no reply" only where someone on the night was messaged.
+	const messaged = new Set(replied.filter((m) => m.direction === 'OUT_ECHO').map((m) => m.contactPhone));
 	const byVenue = new Map<string, (Why | null)[]>();
 	for (const n of nights) {
 		const actIds = n.lineup.map((x) => book.actByName.get(x.trim().toLowerCase())).filter((x): x is string => !!x);
 		const phones = [...(book.venuePhones.get(n.venueId) ?? []), ...actIds.flatMap((a) => book.actPhones.get(a) ?? [])];
-		byVenue.set(n.venueId, [...(byVenue.get(n.venueId) ?? []), whyUnconfirmed(n, phones, repliedSet, settlements)]);
+		byVenue.set(n.venueId, [...(byVenue.get(n.venueId) ?? []), whyUnconfirmed(n, phones, repliedSet, messaged, settlements)]);
 	}
 	const out = new Map<string, Why>();
 	for (const [v, whys] of byVenue) {

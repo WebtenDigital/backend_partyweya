@@ -150,18 +150,26 @@ test('markers on an act’s row, once its venue has replied: venue says confirme
 // ─── Why a night is still a lead ─────────────────────────────────────────
 test('why unconfirmed: left, left out, no reply — and nothing once it is settled', () => {
 	const replied = new Set([act.phone]);
-	assert.equal(whyUnconfirmed(fri, [act.phone], replied, [said(act, fri.key, null, 'LEAVE')]), 'left');
-	// Replied, block not applied yet: still to review — nothing left out.
-	assert.equal(whyUnconfirmed(fri, [act.phone], replied, []), null);
-	assert.equal(whyUnconfirmed(fri, [act.phone], replied, [said(act, rows[2].key, null, 'ADD')]), null); // adding a night isn't an Apply
-	// Replied, block applied, this night untouched: left out.
-	assert.equal(whyUnconfirmed(fri, [act.phone], replied, [said(act, rows[2].key, null)]), 'left out');
+	const messaged = new Set([act.phone]);
+	const none = new Set<string>();
+	assert.equal(whyUnconfirmed(fri, [act.phone], replied, messaged, [said(act, fri.key, null, 'LEAVE')]), 'left');
+	// Messaged, nothing back: no reply.
+	assert.equal(whyUnconfirmed(fri, [act.phone], none, messaged, []), 'no reply');
+	// Never messaged this week: just a lead, no label.
+	assert.equal(whyUnconfirmed(fri, [act.phone], none, none, []), null);
+	assert.equal(whyUnconfirmed(fri, [], none, none, []), null); // nobody on file for it at all
+	// Messaged, replied, block applied, this night untouched: left out.
+	assert.equal(whyUnconfirmed(fri, [act.phone], replied, messaged, [said(act, rows[2].key, null)]), 'left out');
+	// Replied, block not applied yet: still to review — nothing left out, and it isn't "no reply".
+	assert.equal(whyUnconfirmed(fri, [act.phone], replied, messaged, []), null);
+	assert.equal(whyUnconfirmed(fri, [act.phone], replied, messaged, [said(act, rows[2].key, null, 'ADD')]), null); // adding a night isn't an Apply
 	// Another sender's Apply doesn't make it this sender's leaving-out.
-	assert.equal(whyUnconfirmed(fri, [act.phone], replied, [said(venue, rows[1].key, null)]), null);
-	// A night with two voices (the call lists): one applied and skipped it → left out, though the other hasn't been reviewed.
-	assert.equal(whyUnconfirmed(fri, [venue.phone, act.phone], new Set([act.phone, venue.phone]), [said(venue, rows[1].key, null)]), 'left out');
-	assert.equal(whyUnconfirmed(fri, [act.phone], new Set(), []), 'no reply');
-	assert.equal(whyUnconfirmed({ ...fri, state: 'confirmed' }, [act.phone], replied, []), null);
+	assert.equal(whyUnconfirmed(fri, [act.phone], replied, messaged, [said(venue, rows[1].key, null)]), null);
+	// Two voices (the call lists): one applied and skipped it → left out, though the other hasn't been reviewed…
+	assert.equal(whyUnconfirmed(fri, [venue.phone, act.phone], new Set([act.phone, venue.phone]), none, [said(venue, rows[1].key, null)]), 'left out');
+	// …and the venue messaged and silent while the act's reply waits: no reply.
+	assert.equal(whyUnconfirmed(fri, [venue.phone, act.phone], replied, new Set([venue.phone, act.phone]), []), 'no reply');
+	assert.equal(whyUnconfirmed({ ...fri, state: 'confirmed' }, [act.phone], none, messaged, []), null);
 	assert.equal(strongestWhy(['no reply', 'left out', null]), 'left out');
 	assert.equal(strongestWhy(['no reply', 'left']), 'left');
 	assert.equal(blockSettled([fri], act.phone, [said(act, fri.key, null, 'LEAVE')]), true); // deliberately left counts

@@ -168,20 +168,28 @@ export type Why = 'left' | 'left out' | 'no reply';
 /**
  * For a night still a lead: "left" (Leave was chosen for it), "left out"
  * (a sender who speaks for it replied, their block has been applied, and this
- * night wasn't touched), or "no reply". A sender who replied but whose block
- * hasn't been applied yet gives no label: the reply is still to review, and
- * nothing was left out. `senders` are the phones that speak for the night;
- * `settlements` are the week's.
+ * night wasn't touched), or "no reply" (we messaged one of them this week and
+ * nothing came back). Otherwise no label — it's just a lead: nobody on it was
+ * messaged, or a reply is still to review. `senders` are the phones that speak
+ * for the night (its billed acts, its venue's numbers); `replied` and
+ * `messaged` the phones with an IN / an outgoing message in the week's window;
+ * `settlements` the week's.
  */
-export function whyUnconfirmed(row: Pick<NightRow, 'key' | 'state'>, senders: string[], replied: Set<string>, settlements: Settlement[]): Why | null {
+export function whyUnconfirmed(
+	row: Pick<NightRow, 'key' | 'state'>,
+	senders: string[],
+	replied: Set<string>,
+	messaged: Set<string>,
+	settlements: Settlement[]
+): Why | null {
 	if (row.state !== 'lead') return null;
 	const here = settlements.filter((s) => s.key === row.key && senders.includes(s.senderPhone));
 	if (here.some((s) => s.action === 'LEAVE')) return 'left';
-	const answered = senders.filter((p) => replied.has(p));
-	if (!answered.length) return 'no reply';
 	// An Apply on the sender's block leaves settlements; Add (a night they named) isn't one.
 	const applied = (p: string) => settlements.some((s) => s.senderPhone === p && s.action !== 'ADD');
-	return answered.some((p) => applied(p) && !here.some((s) => s.senderPhone === p)) ? 'left out' : null;
+	if (senders.some((p) => replied.has(p) && applied(p) && !here.some((s) => s.senderPhone === p))) return 'left out';
+	if (senders.some((p) => messaged.has(p) && !replied.has(p))) return 'no reply';
+	return null;
 }
 
 /** The strongest of several nights' reasons, for one call-list entry: left, then left out, then no reply. */
