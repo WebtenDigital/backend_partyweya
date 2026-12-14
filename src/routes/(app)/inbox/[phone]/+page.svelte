@@ -12,6 +12,9 @@
 	const time = (iso: string) => `${shortDate(iso.slice(0, 10))} ${new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Kampala' })}`;
 	const m = $derived(data.match);
 	const unknown = $derived(m.status === 'unknown' || m.status === 'ambiguous');
+	// A matched number can still be the wrong one (a band's number printed as a venue's
+	// booking line): "Not them? Change" opens the same box, and an attachment wins.
+	let changing = $state(false);
 	const unreviewed = $derived(data.messages.filter((x) => x.row.direction === 'IN' && !x.row.reviewedAt).length);
 	const MEDIA: Record<string, string> = { IMAGE: 'image', VIDEO: 'video', DOCUMENT: 'document', STICKER: 'sticker' };
 </script>
@@ -29,7 +32,7 @@
 				</h1>
 				<p class="font-mono text-xs text-dim">
 					{data.phone}
-					{#if m.status === 'matched'}· {m.candidate.label}{m.via === 'contact' ? ' (attached by hand)' : ''} · <a href={m.candidate.href} class="text-chill underline">open {m.candidate.type === 'booking' ? 'the venue' : m.candidate.label.toLowerCase()} →</a>{/if}
+					{#if m.status === 'matched'}· {m.candidate.label}{m.via === 'contact' ? ' (attached by hand)' : ''} · <a href={m.candidate.href} class="text-chill underline">open {m.candidate.type === 'booking' ? 'the venue' : m.candidate.label.toLowerCase()} →</a>{#if m.via !== 'contact' && !changing && !data.found} · <button type="button" class="text-chill underline" onclick={() => (changing = true)}>not them? change</button>{/if}{/if}
 					{#if data.ignored}· <span class="text-social">ignored</span>{/if}
 				</p>
 			</div>
@@ -48,7 +51,7 @@
 			</section>
 		{/if}
 
-		{#if unknown || data.found}
+		{#if unknown || data.found || changing}
 			<!-- Who is this? Attaching writes the inbox's own contact, never the record. -->
 			<section class="panel space-y-2">
 				<h2 class="panel-title">Who is this?</h2>
@@ -72,7 +75,7 @@
 					<form method="POST" action="?/ignore" use:enhance><input type="hidden" name="ignored" value="true" /><button class="btn h-11 text-sm">Ignore — a personal number</button></form>
 					<form method="POST" action="?/label" use:enhance class="flex gap-2">
 						<input name="label" value={data.label ?? ''} class="input h-11" placeholder="A name for this number" aria-label="Label" />
-						<button class="btn h-11 text-sm">Save name</button>
+						<button class="btn h-11 shrink-0 whitespace-nowrap text-sm">Save name</button>
 					</form>
 				</div>
 			</section>
