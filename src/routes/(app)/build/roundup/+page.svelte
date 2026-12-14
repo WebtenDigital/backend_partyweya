@@ -55,6 +55,7 @@
 		timers[key] = setTimeout(async () => {
 			const ok = await post('line', (f) => (f.set('key', key), f.set('line', lines[key] ?? '')));
 			lineState[key] = ok ? 'saved' : 'error';
+			if (ok) rev[key] = (rev[key] ?? 0) + 1; // the slide now carries the saved line
 		}, 600);
 	}
 
@@ -62,7 +63,12 @@
 	const grouped = $derived(nights(entries));
 	const slide = (key: string) => entries.findIndex((e) => e.key === key) + 1;
 	async function saveOrder() {
-		await post('order', (f) => entries.forEach((e) => f.append('key', e.key)));
+		ordering++;
+		try {
+			await post('order', (f) => entries.forEach((e) => f.append('key', e.key)));
+		} finally {
+			ordering--;
+		}
 	}
 	function moveTo(key: string, beforeKey: string | null, date: string) {
 		const from = entries.findIndex((e) => e.key === key);
@@ -80,6 +86,13 @@
 		saveOrder();
 	}
 	let dragging = $state<string | null>(null);
+
+	// ── Slides: rendered from what is saved, so a thumbnail shows what will export ──
+	let rev = $state<Record<string, number>>({});
+	let ordering = $state(0); // order saves in flight
+	// The zip renders what is saved, so it waits for any order or line still saving.
+	const unsaved = $derived(ordering > 0 || Object.values(lineState).includes('saving'));
+	const slideSrc = (key: string) => `/build/roundup/slide/${encodeURIComponent(key)}.png?week=${data.week}&v=${rev[key] ?? 0}`;
 
 	// ── Copy ──
 	let copied = $state<string | null>(null);
@@ -185,11 +198,24 @@
 			<main class="min-w-0 space-y-6">
 				<!-- Cover: the count that actually cleared, reported after the gate. -->
 				<section class="panel flex items-center justify-between gap-3">
-					<div>
-						<p class="font-mono text-[10px] tracking-wider text-dim uppercase">Cover</p>
-						<p class="text-lg font-semibold">{coverText(entries.length, data.week)}</p>
+					<div class="flex min-w-0 items-center gap-3">
+						<a href={slideSrc('cover')} target="_blank" rel="noopener" class="shrink-0" title="Open the cover slide full size">
+							<img src={slideSrc('cover')} alt="Cover slide" width="108" height="135" loading="lazy" class="h-[135px] w-[108px] rounded border border-line bg-ink" />
+						</a>
+						<div class="min-w-0">
+							<p class="font-mono text-[10px] tracking-wider text-dim uppercase">Cover</p>
+							<p class="text-lg font-semibold">{coverText(entries.length, data.week)}</p>
+						</div>
 					</div>
-					{@render copyButton('cover', coverText(entries.length, data.week))}
+					<div class="flex shrink-0 flex-col items-end gap-2">
+						{@render copyButton('cover', coverText(entries.length, data.week))}
+						{#if unsaved}
+							<span class="btn h-9 cursor-wait px-3 text-xs text-dim">saving…</span>
+						{:else}
+							<!-- Numbered by position: 01-cover, then the slides in the order set here. -->
+							<a class="btn-primary h-9 px-3 text-xs" href="/build/roundup/slides.zip?week={data.week}" download>Download all ({entries.length + 1})</a>
+						{/if}
+					</div>
 				</section>
 
 				{#each grouped as night (night.date)}
@@ -236,9 +262,15 @@
 														{e.startTime}{e.price ? ` · ${e.price}` : ''} · <span class={REGISTER_TONE[e.register]}>{REGISTER_LABEL[e.register]}</span>
 													</p>
 													{#if e.perk}<p class="text-xs text-vetted/90">{e.perk}</p>{/if}
-													{#if e.clearsF2 === false}<p class="font-mono text-[10px] tracking-wider text-energy" title="Judged in the room: doesn’t clear Rule F2">DOESN’T CLEAR · listing only — never a pick</p>{/if}
+												{#if e.clearsF2 === false}<p class="font-mono text-[10px] tracking-wider text-energy" title="Judged in the room: doesn’t clear Rule F2">DOESN’T CLEAR · listing only — never a pick</p>{/if}
 												</div>
-												{@render copyButton(e.key, blockText(e, lines[e.key] ?? ''))}
+												<div class="flex shrink-0 items-start gap-2">
+													{@render copyButton(e.key, blockText(e, lines[e.key] ?? ''))}
+													<!-- What will export: check for a clipped line or name here, not in Canva. -->
+													<a href={slideSrc(e.key)} target="_blank" rel="noopener" title="Open slide {slide(e.key) + 1} full size">
+														<img src={slideSrc(e.key)} alt="Slide for {e.eventName}" width="108" height="135" loading="lazy" class="h-[135px] w-[108px] rounded border border-line bg-ink" />
+													</a>
+												</div>
 											</div>
 											<!-- The only thing typed here. Never suggested, never templated (Rule F2). -->
 											<input

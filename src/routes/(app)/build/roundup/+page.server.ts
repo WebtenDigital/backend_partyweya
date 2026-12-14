@@ -1,25 +1,16 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { prisma } from '#lib/server/prisma.js';
 import { Invalid, failureMessage, text } from '#lib/server/forms.js';
-import { asDate, isWeek, isoDate, loadWeek } from '#lib/server/register.js';
+import { asDate, isWeek, isoDate } from '#lib/server/register.js';
+import { brief } from '#lib/server/roundup.js';
 import { addDays, kampalaToday, nextMonday } from '#lib/build/week.js';
-import { SUGGESTED_TAGS, cleanTag, entryOf, ordered, publicationTarget } from '#lib/build/roundup.js';
+import { SUGGESTED_TAGS, cleanTag, publicationTarget } from '#lib/build/roundup.js';
 import type { Actions, PageServerLoad } from './$types';
 
 // The round-up brief. It reads the register and writes only its own draft
 // (Roundup, RoundupEntry) and, on Published, Publication rows. Never an
 // Occurrence, a Residency or a Venue: a wrong fact is fixed in the register,
 // and this screen re-queries.
-
-/** The week's publishable entries in the decided order, or the checks that failed. */
-async function brief(week: string) {
-	const { rows, gate } = await loadWeek(week);
-	if (!gate.publishable) return { gate, entries: null };
-	const draft = await prisma.roundup.findUnique({ where: { week: asDate(week) }, include: { entries: true } });
-	const positions = new Map(draft?.entries.map((e) => [e.key, e.position]) ?? []);
-	const entries = ordered(rows.filter((r) => r.state === 'publishable').map(entryOf), positions);
-	return { gate, entries, draft };
-}
 
 export const load: PageServerLoad = async ({ url }) => {
 	const week = url.searchParams.get('week');

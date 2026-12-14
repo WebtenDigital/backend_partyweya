@@ -34,6 +34,9 @@
 	},
 	"dependencies": {
 		"@prisma/adapter-pg": "7.10.0",
-		"@prisma/client": "7.10.0"
+		"@prisma/client": "7.10.0",
+		"@resvg/resvg-js": "^2.6.2",
+		"fflate": "^0.8.3",
+		"satori": "^0.63.2"
 	}
 }
