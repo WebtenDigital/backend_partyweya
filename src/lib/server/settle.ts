@@ -14,6 +14,7 @@ import { claimFor, sourceAfter } from '../provenance.js';
 import { lineupTransfers } from './provenance.js';
 import { slug } from './forms.js';
 import { asDate } from './register.js';
+import { savePrices, type ParsedPrice } from './price.js';
 
 /**
  * The provenance a write stores: the source after this report (attendance is
@@ -99,5 +100,96 @@ export async function dateRow(
 			confirmedBy: by
 		}
 	});
+	return id;
+}
+
+// ─── One week of a night: what the week review writes ───────────────────
+// Each takes the night as the week shows it: a standing night's date
+// (residencyId + date) or a dated row (occurrenceId).
+
+export type NightRef = { occurrenceId: string } | { residencyId: string; date: string };
+type Who = { reported: Source; now: Date; by?: string };
+
+/** The dated row this change goes on: the row itself, or the standing night's row for that date (made if need be). */
+async function rowFor(tx: Tx, night: NightRef, who: Who) {
+	if ('occurrenceId' in night) return night.occurrenceId;
+	const r = await tx.residency.findUniqueOrThrow({ where: { id: night.residencyId }, select: { venueId: true, eventName: true, category: true, source: true, claimType: true } });
+	return dateRow(tx, { residencyId: night.residencyId, venueId: r.venueId, date: night.date, eventName: r.eventName, category: r.category, source: r.source, claimType: r.claimType }, who.now, who.by);
+}
+
+/**
+ * Confirm, as is. A standing night: the standing confirmation — no dated row
+ * made for "same"; but a dated row already on file for that date (a change
+ * made earlier) is confirmed too, or the week would still read it as a lead.
+ * A dated row: CONFIRMED now.
+ */
+export async function confirmNight(tx: Tx, night: NightRef, who: Who) {
+	if ('residencyId' in night) {
+		const r = await tx.residency.findUniqueOrThrow({ where: { id: night.residencyId }, select: { venueId: true, source: true, lineup: true, rotatingAct: true } });
+		const rule = await confirmStanding(tx, { id: night.residencyId, venueId: r.venueId }, { reported: who.reported, stored: r.source, billed: r.rotatingAct ? [] : r.lineup, now: who.now });
+		const dated = await tx.occurrence.findFirst({ where: { residencyId: night.residencyId, date: asDate(night.date), status: { not: 'CANCELLED' } }, select: { id: true } });
+		if (dated) await confirmNight(tx, { occurrenceId: dated.id }, who);
+		return rule;
+	}
+	const o = await tx.occurrence.findUniqueOrThrow({ where: { id: night.occurrenceId }, select: { source: true, lineup: true, residency: { select: { lineup: true, rotatingAct: true } } } });
+	const billed = o.lineup.length ? o.lineup : o.residency && !o.residency.rotatingAct ? o.residency.lineup : [];
+	return tx.occurrence.update({
+		where: { id: night.occurrenceId },
+		data: { status: 'CONFIRMED', confirmedOn: who.now, confirmedBy: who.by ?? CALLER_NAME, ...(await provenance(tx, billed, o.source, who.reported)) }
+	});
+}
+
+/** A start time: this date only (a dated row), or the standing night's own (every week). */
+export async function setTime(tx: Tx, night: NightRef, startTime: string, scope: 'date' | 'standing', who: Who) {
+	if (scope === 'standing') {
+		if (!('residencyId' in night)) throw new Error('Only a standing night has a time every week.');
+		return tx.residency.update({ where: { id: night.residencyId }, data: { startTime } });
+	}
+	const id = await rowFor(tx, night, who);
+	return tx.occurrence.update({ where: { id }, data: { startTime } });
+}
+
+/** The entry price for that date only: the dated row's own price rows (savePrices — the model /add uses). */
+export async function setDatePrices(tx: Tx, night: NightRef, prices: ParsedPrice[], who: Who) {
+	const id = await rowFor(tx, night, who);
+	await savePrices(tx, { occurrenceId: id }, prices);
+	return id;
+}
+
+/** That date's lineup ("instead of the usual"); the claim follows what it bills. */
+export async function setDateLineup(tx: Tx, night: NightRef, lineup: string[], who: Who) {
+	const id = await rowFor(tx, night, who);
+	const o = await tx.occurrence.findUniqueOrThrow({ where: { id }, select: { source: true } });
+	return tx.occurrence.update({ where: { id }, data: { lineup, ...(await provenance(tx, lineup, o.source, who.reported)) } });
+}
+
+/** Off that date: the dated row CANCELLED — the standing night drops out that week, every other week untouched. */
+export async function cancelDate(tx: Tx, night: NightRef, who: Who) {
+	const id = await rowFor(tx, night, who);
+	return tx.occurrence.update({ where: { id }, data: { status: 'CANCELLED' } });
+}
+
+/**
+ * An act no longer plays a standing night: their name off its lineup. Not a
+ * confirmation of the night — lastConfirmed and the source stay; the claim is
+ * re-derived from who's still billed (an act that transferred may have gone).
+ */
+export async function removeFromStandingLineup(tx: Tx, residencyId: string, names: string[]) {
+	const r = await tx.residency.findUniqueOrThrow({ where: { id: residencyId }, select: { lineup: true, source: true, rotatingAct: true } });
+	const gone = new Set(names.map((n) => n.trim().toLowerCase()));
+	const lineup = r.lineup.filter((n) => !gone.has(n.trim().toLowerCase()));
+	return tx.residency.update({ where: { id: residencyId }, data: { lineup, claimType: claimFor(r.source, await lineupTransfers(r.rotatingAct ? [] : lineup, tx)) } });
+}
+
+/**
+ * Add to a night's callNote — a new line, never over what's there (the sheet
+ * import's NEEDS A CALL may be in it). A note puts the night on Wednesday's
+ * call list; a call that confirms the night clears it, as today.
+ */
+export async function appendCallNote(tx: Tx, night: NightRef, note: string, who: Who) {
+	const id = await rowFor(tx, night, who);
+	const o = await tx.occurrence.findUniqueOrThrow({ where: { id }, select: { callNote: true } });
+	if (o.callNote?.split('\n').includes(note)) return id;
+	await tx.occurrence.update({ where: { id }, data: { callNote: [o.callNote, note].filter(Boolean).join('\n') } });
 	return id;
 }

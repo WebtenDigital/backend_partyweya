@@ -7,6 +7,7 @@
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
 	import HomeLogo from '#lib/components/HomeLogo.svelte';
+	import WeekPanel from '#lib/components/WeekPanel.svelte';
 	import { shortDate } from '#lib/build/week.js';
 	import { roleWord, whoLabel } from '#lib/inbox/who.js';
 	import type { PageProps } from './$types';
@@ -161,6 +162,17 @@
 				<span>{data.saveOnOrganiser.name} has no phone on file.</span>
 				<button class="btn h-11">Also save this number on the organiser (WhatsApp)</button>
 			</form>
+		{/if}
+
+		{#if data.weekBlocks.length}
+			<!-- This sender's week, settled from the thread — the same panel as the week review. -->
+			<section class="space-y-2">
+				<p class="flex flex-wrap items-baseline justify-between gap-2 text-xs text-dim">
+					<span>Week of {data.week} — settle it from here</span>
+					<a href="/inbox/week?week={data.week}" class="text-chill underline">the whole week’s review →</a>
+				</p>
+				<WeekPanel blocks={data.weekBlocks} week={data.week} venues={data.venues} />
+			</section>
 		{/if}
 
 		<div class="flex flex-wrap items-center justify-between gap-2">

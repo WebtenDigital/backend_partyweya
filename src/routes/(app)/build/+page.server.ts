@@ -11,6 +11,7 @@ import { changeVisit, dismissVisit, planVisit, visitsDue, weekVisit } from '#lib
 import { failureMessage, oneOf, text } from '#lib/server/forms.js';
 import { registerHealth } from '#lib/server/tier.js';
 import { periodOf } from '#lib/build/recurrence.js';
+import { whyByVenue } from '#lib/server/weekreview.js';
 import { kampalaDate } from '#lib/server/register.js';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -44,9 +45,11 @@ export const load: PageServerLoad = async ({ url }) => {
 		B: (d: (typeof due)[number]) => `Tier B · weekly check · last confirmed ${shortDate(d.lastConfirmed!)}`,
 		C: () => 'Tier C · a night never confirmed'
 	};
+	// Why each venue's nights are still leads this week (the WhatsApp week review): left out first.
+	const why = await whyByVenue(week).catch((e) => (console.error('why labels', e), new Map<string, string>()));
 	const calls = due
 		.filter((d) => byId.has(d.venueId))
-		.map((d) => ({ id: d.venueId, venue: byId.get(d.venueId)!.name, phone: dialNumber(byId.get(d.venueId)!), reasons: [REASON[d.tier](d)] }));
+		.map((d) => ({ id: d.venueId, venue: byId.get(d.venueId)!.name, phone: dialNumber(byId.get(d.venueId)!), reasons: [REASON[d.tier](d)], why: why.get(d.venueId) ?? null }));
 
 	const [venueCount, standingVenues, standingNights, chillNights, tested] = stats;
 	const newActs = await unclassified((url.searchParams.get('newacts') ?? '').split('|').filter(Boolean));

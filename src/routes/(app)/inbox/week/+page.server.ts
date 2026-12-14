@@ -1,0 +1,34 @@
+// The WhatsApp week review: every act's and venue's week, settled from their
+// replies on one screen. Every write is a click; nothing is sent.
+
+import { fail, redirect } from '@sveltejs/kit';
+import { prisma } from '#lib/server/prisma.js';
+import { addForm, applyForm, loadReview } from '#lib/server/weekreview.js';
+import { failureMessage } from '#lib/server/forms.js';
+import { defaultWeek } from '#lib/inbox/weekreview.js';
+import { kampalaToday } from '#lib/build/week.js';
+import { isWeek } from '#lib/server/register.js';
+import type { Actions, PageServerLoad } from './$types';
+
+export const load: PageServerLoad = async ({ url }) => {
+	const week = url.searchParams.get('week');
+	if (!isWeek(week)) redirect(307, `/inbox/week?week=${defaultWeek(kampalaToday())}`);
+	const [review, venues] = await Promise.all([loadReview(week), prisma.venue.findMany({ select: { id: true, name: true, zoneName: true }, orderBy: { name: 'asc' } })]);
+	return { ...review, venues };
+};
+
+const run = async (fn: () => Promise<unknown>) => {
+	try {
+		return { done: await fn() };
+	} catch (e) {
+		const message = failureMessage(e);
+		if (message) return fail(400, { error: message });
+		console.error(e);
+		return fail(500, { error: 'The save failed. Nothing was written.' });
+	}
+};
+
+export const actions: Actions = {
+	apply: async ({ request }) => run(async () => applyForm(await request.formData())),
+	add: async ({ request }) => run(async () => addForm(await request.formData()))
+};

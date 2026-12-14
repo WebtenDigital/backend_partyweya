@@ -544,7 +544,7 @@
 						<li class="flex items-start justify-between gap-3 text-xs">
 							<div>
 								<a href="/calls/{c.id}?week={data.week}" class="font-semibold hover:underline">{c.venue}</a>
-								<p class="text-dim">{c.reasons.join(' · ')}</p>
+								<p class="text-dim">{c.reasons.join(' · ')}{#if c.why}<span class="ml-1 font-mono text-[10px] tracking-wider text-social uppercase">· {c.why}</span>{/if}</p>
 							</div>
 							<span class="shrink-0 rounded border border-line px-2 py-1 font-mono text-chill">{maskPhone(c.phone)}</span>
 						</li>

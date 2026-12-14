@@ -37,7 +37,7 @@
 				<h1 class="mt-1 text-2xl font-semibold tracking-tight">Inbox</h1>
 			</div>
 		</div>
-		<nav class="flex flex-wrap gap-2 text-sm"><ThisWeek /></nav>
+		<nav class="flex flex-wrap gap-2 text-sm"><a href="/inbox/week" class="btn">Week review</a><ThisWeek /></nav>
 	</header>
 
 	<main class="mx-auto max-w-3xl space-y-4 px-4 py-5">

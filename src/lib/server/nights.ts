@@ -29,7 +29,7 @@ export type Night = {
 	recurrence: (typeof RECURRENCES)[number]['key'];
 	dayOfWeek: number | null;
 	date: string | null;
-	startTime: string;
+	startTime: string | null; // the forms require one; a night added from a reply may not have it yet
 	endTime: string | null;
 	prices: ParsedPrice[];
 	runningSince: string | null;

@@ -789,3 +789,42 @@ model InboxAccountEvent {
 
   @@index([occurredAt])
 }
+
+// ─────────────────────────────────────────────────────────────────────
+//  WEEK REVIEW — what was settled from a sender's WhatsApp replies, one row
+//  per action on one night. The register holds the result (settle.ts); this
+//  holds the why: which sender, which messages (the evidence), and the
+//  choices that write nothing to the register at all — "Leave". The
+//  cross-check markers (act says / venue says) and why a night is still a
+//  lead (left / left out / no reply) are read from here.
+// ─────────────────────────────────────────────────────────────────────
+
+enum SettleAction {
+  CONFIRM
+  TIME
+  PRICE
+  LINEUP
+  OFF
+  REMOVE
+  LEAVE // chosen, and nothing written to the register
+  ADD
+}
+
+model InboxSettlement {
+  id           String       @id @default(cuid())
+  week         DateTime     @db.Date // the Monday
+  senderPhone  String //                E.164 — the InboxContact
+  senderKind   String //                "act" | "venue"
+  occurrenceId String? //               a dated night
+  residencyId  String? //               a standing night's date (with `date`)
+  date         DateTime     @db.Date // the night
+  action       SettleAction
+  value        Json? //                 the time / price / lineup written, and the row as confirmed
+  messageIds   String[]     @default([]) // the InboxMessages it came from: the evidence
+  appliedAt    DateTime     @default(now())
+  appliedBy    String //                CALLER_NAME
+
+  @@index([week, senderPhone])
+  @@index([occurrenceId])
+  @@index([residencyId, date])
+}

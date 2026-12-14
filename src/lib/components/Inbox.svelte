@@ -12,3 +12,4 @@
 		<span class="rounded-full bg-social px-1.5 py-0.5 font-mono text-[11px] leading-none font-semibold text-ink" aria-label="{n} unreviewed">{n}</span>
 	{/if}
 </a>
+<a href="/inbox/week" class="btn inline-flex items-center" title="Settle each act’s and venue’s week from their replies">Week review</a>

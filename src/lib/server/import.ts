@@ -139,7 +139,8 @@ export interface ImportLine {
 /** For each new-venue row with near matches: an existing venue's id, or "new". Keyed by line. */
 export type Choices = Map<number, string>;
 
-const venueNote = (source: string | null) =>
+/** The note that marks a venue as an event host — the import's, and the week review's "add a night". */
+export const venueNote = (source: string | null) =>
 	`Event host: puts on one-off events rather than a weekly programme. Added by the sheet import${source ? ` (from ${source.toLowerCase().replace('_', ' ')})` : ''}.`;
 
 /**

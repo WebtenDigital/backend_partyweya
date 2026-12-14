@@ -11,6 +11,11 @@ import { matchSender } from '#lib/inbox/match.js';
 import { threadOf } from '#lib/inbox/thread.js';
 import { PERSON_ROLES, actFill, organiserFill, venueFill, venueWithNumber, type PersonRole } from '#lib/inbox/who.js';
 import { toE164 } from '#lib/phones.js';
+import { addForm, applyForm, loadReview } from '#lib/server/weekreview.js';
+import { defaultWeek } from '#lib/inbox/weekreview.js';
+import { kampalaToday } from '#lib/build/week.js';
+import { isWeek } from '#lib/server/register.js';
+import { failureMessage } from '#lib/server/forms.js';
 import type { Actions, PageServerLoad } from './$types';
 
 const phoneOf = (p: string) => {
@@ -50,7 +55,18 @@ export const load: PageServerLoad = async ({ params, url }) => {
 			])
 		: null;
 
+	// This sender's week, to settle from the thread itself — an attached act or venue only.
+	const asked = url.searchParams.get('week');
+	const week = isWeek(asked) ? asked : defaultWeek(kampalaToday());
+	const settleable = match.status === 'matched' && match.candidate.type !== 'organiser';
+	const [review, venues] = settleable
+		? await Promise.all([loadReview(week, { phone }), prisma.venue.findMany({ select: { id: true, name: true, zoneName: true }, orderBy: { name: 'asc' } })])
+		: [null, []];
+
 	return {
+		week,
+		weekBlocks: review?.blocks ?? [],
+		venues,
 		phone,
 		match,
 		label: contact?.label ?? null,
@@ -93,7 +109,21 @@ const whoOn = async (phone: string) => {
 	return { person: c?.person ?? null, personRole: c?.personRole ?? null };
 };
 
+/** The week panel's two actions, the same as /inbox/week's. */
+const run = async (fn: () => Promise<unknown>) => {
+	try {
+		return { done: await fn() };
+	} catch (e) {
+		const message = failureMessage(e);
+		if (message) return fail(400, { error: message });
+		console.error(e);
+		return fail(500, { error: 'The save failed. Nothing was written.' });
+	}
+};
+
 export const actions: Actions = {
+	apply: async ({ request }) => run(async () => applyForm(await request.formData())),
+	add: async ({ request }) => run(async () => addForm(await request.formData())),
 	reviewAll: async ({ params }) => {
 		const phone = phoneOf(params.phone);
 		await prisma.inboxMessage.updateMany({ where: { contactPhone: phone, reviewedAt: null }, data: { reviewedAt: new Date() } });

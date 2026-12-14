@@ -213,6 +213,7 @@
 									{:else}
 										<p class="font-semibold hover:underline">{row.venue.name}</p>
 									{/if}
+									{#if data.why[row.venue.id]}<p class="font-mono text-[10px] tracking-wider text-social uppercase" title="From this week’s WhatsApp replies">{data.why[row.venue.id]}</p>{/if}
 									{#each row.items as item (item.text)}
 										<p class="text-xs text-dim">{item.text}</p>
 									{/each}
