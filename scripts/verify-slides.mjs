@@ -8,6 +8,7 @@
 // fails if any row changed. Rendered PNGs go to a temp folder it prints.
 
 import 'dotenv/config';
+import { refuseProduction } from './not-production.mjs';
 import { createHmac } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
@@ -50,6 +51,7 @@ const expires = String(Math.floor(Date.now() / 1000) + 3600);
 const cookie = `pw_session=${expires}.${createHmac('sha256', process.env.SESSION_SECRET).update(expires).digest('base64url')}`;
 const get = (path) => fetch(BASE + path, { headers: { cookie }, redirect: 'manual' });
 
+refuseProduction(); // read-only, but no script runs against production from here
 const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
 await db.connect();
 await db.query('SET default_transaction_read_only = on'); // belt and braces: this session cannot write

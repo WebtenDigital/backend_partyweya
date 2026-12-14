@@ -3,9 +3,13 @@
 // (actions included) and roll every write back. $transaction inside the app
 // just runs in the test's transaction.
 import { createPrisma, type Tx } from '../../src/lib/server/db.ts';
+// @ts-expect-error — a plain .mjs module, no types
+import { refuseProduction } from '../../scripts/not-production.mjs';
 
 export * from '../../src/generated/prisma/enums.ts';
 
+// Second line of defence (test-db.mjs checks first): never a client on production.
+refuseProduction();
 const real = createPrisma(process.env.DIRECT_URL ?? process.env.DATABASE_URL!);
 export let prisma: any = real;
 

@@ -148,7 +148,7 @@ test('a near match must be answered; "yes" links to that venue and checks it for
 	rolledBack(async (tx) => {
 		await seed(tx);
 		const file = csv(line({ Event: 'ZZ Afrohouse', Venue: 'ZZ Kickoff Sports Bar & Grill' }));
-		await assert.rejects(commitImport(file, new Map(), { today, caller: 'TEST' }), /say whether ZZ Kickoff Sports Bar & Grill is ZZ Kickoff Sports Bar/);
+		await assert.rejects(commitImport(file, new Map(), { today, caller: 'TEST' }), /say whether ZZ Kickoff Sports Bar & Grill is (.+ or )?ZZ Kickoff Sports Bar(,| or)/); // the register may hold other near matches
 		await assert.rejects(commitImport(file, new Map([[2, 'zz-imp-known']]), { today, caller: 'TEST' }), /isn’t one of the matches/);
 
 		const out = await commitImport(file, new Map([[2, 'zz-imp-kickoff']]), { today, caller: 'TEST' });

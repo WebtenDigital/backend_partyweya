@@ -36,7 +36,9 @@ async function rolledBack(fn: (tx: Tx) => Promise<void>) {
 
 test('the nights that existed at the migration are WEEKLY, and every weekly night expands exactly as before', async () => {
 	// The nights that existed when the migration ran — later ones may be fortnightly or monthly, rightly.
-	const [{ at }] = await db.$queryRaw<{ at: Date }[]>`SELECT finished_at AS at FROM _prisma_migrations WHERE migration_name = '20261125120000_fortnightly_monthly'`;
+	// Whichever is earlier: when it finished here, or the time in its name. A copy of production's data
+	// (the dev database) applied it on the day of the copy, after nights that really are fortnightly.
+	const [{ at }] = await db.$queryRaw<{ at: Date }[]>`SELECT LEAST(finished_at, '2026-11-25T12:00:00Z'::timestamptz) AS at FROM _prisma_migrations WHERE migration_name = '20261125120000_fortnightly_monthly'`;
 	const before = await db.residency.findMany({ where: { createdAt: { lt: at } }, select: { id: true, recurrence: true, anchorDate: true, monthlyOrdinal: true } });
 	assert.ok(before.length > 0);
 	for (const r of before) assert.deepEqual([r.recurrence, r.anchorDate, r.monthlyOrdinal], ['WEEKLY', null, null], r.id);

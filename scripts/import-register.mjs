@@ -10,6 +10,7 @@
 // array literal ({"Bukoto","Kisaasi"}).
 
 import 'dotenv/config';
+import { refuseProduction } from './not-production.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
@@ -231,6 +232,7 @@ async function deriveClaims(client, residencyIds, occurrenceIds) {
 	console.log(`Claims derived: ${rows.length} rows, ${changed} changed`);
 }
 
+refuseProduction(process.env.DIRECT_URL); // an import writes: never into production from here
 const client = new pg.Client({ connectionString: process.env.DIRECT_URL });
 await client.connect();
 try {

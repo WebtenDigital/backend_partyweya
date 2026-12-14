@@ -4,8 +4,11 @@
 // imports to their .ts files the way Vite does.
 import { existsSync } from 'node:fs';
 import { registerHooks } from 'node:module';
+import { refuseProduction } from './not-production.mjs';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
+// Database tests never run against production — whatever .env says.
+refuseProduction();
 
 registerHooks({
 	resolve(specifier, context, next) {
