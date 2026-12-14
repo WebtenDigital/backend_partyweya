@@ -13,7 +13,11 @@ import type { ClaimType, Prisma, Source } from '../../generated/prisma/client';
 import { claimFor, sourceAfter } from '../provenance.js';
 import { lineupTransfers } from './provenance.js';
 import { Invalid, slug } from './forms.js';
-import { asDate } from './register.js';
+import { asDate, isoDate } from './register.js';
+import { claimLineupOn, lineupOn } from '../build/actsOn.js';
+
+/** What a standing night's act needs, read for lineupOn / claimLineupOn. */
+export const RULE_ACTS = { lineup: true, rotatingAct: true } as const;
 import { savePrices, type ParsedPrice } from './price.js';
 
 /**
@@ -131,8 +135,8 @@ export async function confirmNight(tx: Tx, night: NightRef, who: Who) {
 		if (dated) await confirmNight(tx, { occurrenceId: dated.id }, who);
 		return rule;
 	}
-	const o = await tx.occurrence.findUniqueOrThrow({ where: { id: night.occurrenceId }, select: { source: true, lineup: true, residency: { select: { lineup: true, rotatingAct: true } } } });
-	const billed = o.lineup.length ? o.lineup : o.residency && !o.residency.rotatingAct ? o.residency.lineup : [];
+	const o = await tx.occurrence.findUniqueOrThrow({ where: { id: night.occurrenceId }, select: { source: true, lineup: true, date: true, residency: { select: RULE_ACTS } } });
+	const billed = claimLineupOn(o.residency, o.lineup, isoDate(o.date));
 	return tx.occurrence.update({
 		where: { id: night.occurrenceId },
 		data: { status: 'CONFIRMED', confirmedOn: who.now, confirmedBy: who.by ?? CALLER_NAME, ...(await provenance(tx, billed, o.source, who.reported)) }
@@ -212,8 +216,8 @@ export async function addActToNight(
 ): Promise<{ occurrenceId: string | null; residencyId: string | null; lineup: string[] }> {
 	const withAct = (lineup: string[]) => (lineup.some((n) => n.trim().toLowerCase() === name.trim().toLowerCase()) ? lineup : [...lineup, name]);
 	const onDated = async (id: string) => {
-		const o = await tx.occurrence.findUniqueOrThrow({ where: { id }, select: { lineup: true, source: true, residencyId: true, residency: { select: { lineup: true } } } });
-		const lineup = withAct(o.lineup.length ? o.lineup : (o.residency?.lineup ?? []));
+		const o = await tx.occurrence.findUniqueOrThrow({ where: { id }, select: { lineup: true, source: true, date: true, residencyId: true, residency: { select: RULE_ACTS } } });
+		const lineup = withAct(lineupOn(o.residency, o.lineup, isoDate(o.date)));
 		await tx.occurrence.update({ where: { id }, data: { lineup, claimType: claimFor(o.source, await lineupTransfers(lineup, tx)) } });
 		return { occurrenceId: id, residencyId: o.residencyId, lineup };
 	};

@@ -407,7 +407,7 @@ export const actions: Actions = {
 						callNote: null, // the call answered whatever put it on the list
 						...answered,
 						...routed,
-						...(await provenance(billedLineup(lineup, stored?.residency), stored?.source ?? null)) // a rotating night's empty date bills nobody
+						...(await provenance(billedLineup(lineup, stored?.residency, date), stored?.source ?? null)) // a rotating night's empty date bills nobody
 					};
 					// Write the dated night (settle.ts): the row it is, or a new one under a readable id.
 					const o = await saveDated(tx, { existingId: existing && existing !== 'new' ? existing : null, venueId: venue.id, data: fields });

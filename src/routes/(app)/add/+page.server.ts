@@ -218,7 +218,7 @@ export const actions: Actions = {
 				});
 				// An empty lineup shows the standing night's, so that's what the claim is judged on —
 				// as the database's TRANSFERRED check judges it.
-				const billed = lineup.length ? lineup : existing?.lineup.length ? existing.lineup : billedLineup([], residency);
+				const billed = lineup.length ? lineup : existing?.lineup.length ? existing.lineup : billedLineup([], residency, date);
 				const fields = {
 					...data,
 					...(await provenance(billed, existing?.source)),

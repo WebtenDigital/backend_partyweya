@@ -6,6 +6,7 @@ import { vouchDay, vouchExpires, vouchExpiry, vouchState } from './vouch.js';
 import { priceLabel, type PriceLabel, type PriceRow } from '../price.js';
 import { freshOn } from '../tier.js';
 import { periodOf, placeOn } from './recurrence.js';
+import { lineupOn, ruleLineupOn } from './actsOn.js';
 
 export type Register = 'CHILL' | 'SOCIAL' | 'HIGH_ENERGY';
 export const REGISTERS: Register[] = ['CHILL', 'SOCIAL', 'HIGH_ENERGY'];
@@ -218,7 +219,7 @@ export function buildWeek(
 				price,
 				usualPrice: usual !== price.entry ? usual : null,
 				register,
-				lineup: o.lineup.length ? o.lineup : r.lineup,
+				lineup: lineupOn(r, o.lineup, date), //  a one-week swap wins; else the rule's on that date
 				billing: null,
 				perks: resolvePerks(date, o.perks, r.perks),
 				claimType: o.claimType,
@@ -256,7 +257,7 @@ export function buildWeek(
 			price: priceLabel(r.prices, date),
 			usualPrice: null,
 			register: r.register,
-			lineup: r.lineup,
+			lineup: ruleLineupOn(r, date),
 			billing: null,
 			perks: resolvePerks(date, null, r.perks),
 			claimType: r.claimType,

@@ -18,6 +18,7 @@ import { matchSender } from '../inbox/match.js';
 import { threadOf } from '../inbox/thread.js';
 import { parsePrices as readPrices } from '../build/import.js';
 import { addDays } from '../build/week.js';
+import { lineupOn } from '../build/actsOn.js';
 import { firstRun, isoDay, mondayOf, standingRule, type StandingRule } from '../build/add.js';
 import { toE164 } from '../phones.js';
 import {
@@ -87,7 +88,7 @@ export async function weekNights(week: string, db: Tx = prisma): Promise<NightRo
 	});
 	for (const o of off) {
 		const date = day(o.date);
-		const lineup = o.lineup.length ? o.lineup : (o.residency?.lineup ?? []);
+		const lineup = lineupOn(o.residency, o.lineup, date);
 		nights.push({
 			key: nightKey({ residencyId: o.residencyId, occurrenceId: o.id, date }),
 			residencyId: o.residencyId,

@@ -4,18 +4,18 @@
 
 import { prisma } from './prisma.js';
 import type { Tx } from './db.js';
+import { claimLineupOn, ruleClaimLineup, type RuleActs } from '../build/actsOn.js';
 
 /**
- * The lineup a claim is judged on — the same rule as the TRANSFERRED trigger.
- * A dated row bills its own lineup; with none, its standing night's — unless
- * that night rotates, when an empty date bills nobody: "a new celebrity every
- * week" is a promise about an unnamed person, and transfers nothing.
+ * The lineup a date's claim is judged on — the same rule as the TRANSFERRED
+ * trigger (lib/build/actsOn.ts): its own lineup; with none, its standing
+ * night's on that date — unless that night rotates, when an empty date bills
+ * nobody: "a new celebrity every week" is a promise about an unnamed person.
  */
-export const billedLineup = (own: string[], rule: { lineup: string[]; rotatingAct: boolean } | null | undefined) =>
-	own.length ? own : rule && !rule.rotatingAct ? rule.lineup : [];
+export const billedLineup = (own: string[], rule: RuleActs | null | undefined, date: string) => claimLineupOn(rule, own, date);
 
 /** A standing night's own claim: a rotating one is never judged on a name. */
-export const ruleBills = (rule: { lineup: string[]; rotatingAct: boolean }) => (rule.rotatingAct ? [] : rule.lineup);
+export const ruleBills = (rule: RuleActs) => ruleClaimLineup(rule);
 
 export async function lineupTransfers(lineup: string[], db: Tx = prisma): Promise<boolean> {
 	if (!lineup.length) return false;

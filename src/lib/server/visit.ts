@@ -20,6 +20,7 @@ import { asDate, isoDate, kampalaDate } from './register.js';
 import { claimFor } from '../provenance.js';
 import { lineupTransfers } from './provenance.js';
 import { isoDay } from '../build/add.js';
+import { lineupOn } from '../build/actsOn.js';
 import { PRICE_ORDER, entryRow } from './price.js';
 
 export interface VisitInput {
@@ -83,7 +84,7 @@ export async function visitNight(db: Tx, ref: string) {
 				start: o.startTime ?? o.residency?.startTime ?? null,
 				end: o.endTime ?? o.residency?.endTime ?? null,
 				price: entryRow(o.prices.length ? o.prices : (o.residency?.prices ?? []))?.amount ?? null,
-				lineup: o.lineup.length ? o.lineup : (o.residency?.lineup ?? [])
+				lineup: lineupOn(o.residency, o.lineup, isoDate(o.date))
 			}
 		};
 	return null;
