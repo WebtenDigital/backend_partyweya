@@ -30,6 +30,7 @@ import {
 	clashLine,
 	clashes,
 	joinDate,
+	confirmsAdded,
 	joinTarget,
 	inRotation,
 	type JoinScope,
@@ -37,7 +38,7 @@ import {
 	type Wanted,
 	blockSettled,
 	differs,
-	leadNight,
+	addedNight,
 	marker,
 	nightKey,
 	refOf,
@@ -454,7 +455,7 @@ export async function addNight(week: string, phone: string, input: AddInput): Pr
 		if ('error' in r) throw new Invalid(r.error);
 		rule = r;
 	}
-	const want: Wanted = rule ? { rule } : { date: input.date! };
+	const want: Wanted = { ...(rule ? { rule } : { date: input.date! }), name: input.eventName };
 	if (!input.venueId && !input.newVenue?.trim()) throw new Invalid('Which venue — pick one, or name a new one.');
 	if (sender.kind === 'venue' && input.venueId !== sender.id) throw new Invalid(`${sender.name} can add nights at ${sender.name} only.`);
 	const inWeek = (d: string) => d >= week && d <= addDays(week, 6);
@@ -515,8 +516,9 @@ export async function addNight(week: string, phone: string, input: AddInput): Pr
 			venueId = v.id;
 			venueName = v.name;
 		}
-		// Always a lead (leadNight): billed with the act when an act named it.
-		const { how, ...lead } = leadNight(sender, { rule, date: input.date, startTime: input.startTime, eventName: input.eventName });
+		// An act's word confirms it (source ACT, FACTUAL), billed with the act — unless the venue is new in
+		// this step; a venue's reply adds a lead (addedNight).
+		const { how, ...lead } = addedNight(sender, { rule, date: input.date, startTime: input.startTime, eventName: input.eventName }, { newVenue: !venue, now, by: CALLER_NAME });
 		const night: Night = {
 			...lead,
 			category: input.category,
@@ -527,7 +529,6 @@ export async function addNight(week: string, phone: string, input: AddInput): Pr
 			prices: [],
 			offersAnswered: false
 		};
-		// confirmed: null → a LEAD (a standing night with no confirmation), whoever's word it is.
 		const [made] = await createNights(tx, venueId, [night], how as Parameters<typeof createNights>[3]);
 		await noteClashes(tx, [start]);
 		await tx.inboxSettlement.create({
@@ -546,7 +547,7 @@ export async function addNight(week: string, phone: string, input: AddInput): Pr
 		});
 	});
 	const eventName = input.eventName?.trim() || (sender.kind === 'act' ? sender.name : 'Night');
-	return { message: addedLine({ kind: 'created', eventName, venueName, rule, start, inWeek: inWeek(start) }) };
+	return { message: addedLine({ kind: 'created', eventName, venueName, rule, start, inWeek: inWeek(start), confirmed: confirmsAdded(sender, !venue) }) };
 }
 
 /**

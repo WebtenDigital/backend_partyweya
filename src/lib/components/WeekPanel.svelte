@@ -98,6 +98,7 @@
 	let addDate = $state('');
 	let anchorDate = $state('');
 	let ordinal = $state('LAST');
+	let addName = $state('');
 	let separate = $state(false); // "Create a new night anyway", past the duplicate guard
 	let joinScope = $state<'date' | 'standing'>('date'); // joining a standing night: this week only, unless "every week"
 	let added = $state<Record<string, string>>({}); // the last save's confirmation, per sender
@@ -108,7 +109,7 @@
 		['monthly', 'monthly']
 	] as const;
 	function resetAdd() {
-		venueQuery = venueId = addDay = addDate = anchorDate = '';
+		venueQuery = venueId = addDay = addDate = anchorDate = addName = '';
 		repeat = 'once';
 		ordinal = 'LAST';
 		separate = false;
@@ -124,9 +125,9 @@
 	const open = $derived(blocks.find((b) => b.sender.phone === addFor));
 	const addVenueId = $derived(open?.sender.kind === 'venue' ? open.sender.id : venueId);
 	const want = $derived.by((): Wanted | null => {
-		if (repeat === 'once') return /^\d{4}-\d{2}-\d{2}$/.test(addDate) ? { date: addDate } : null;
+		if (repeat === 'once') return /^\d{4}-\d{2}-\d{2}$/.test(addDate) ? { date: addDate, name: addName } : null;
 		const r = standingRule(repeat, { day: Number(addDay) || null, anchorDate, monthlyOrdinal: ordinal });
-		return 'error' in r ? null : { rule: r };
+		return 'error' in r ? null : { rule: r, name: addName };
 	});
 	const clash = $derived(addVenueId && want ? clashes(nights, addVenueId, want) : []);
 	const clashVenue = $derived(venues.find((v) => v.id === addVenueId)?.name ?? open?.sender.name ?? '');
@@ -290,7 +291,7 @@
 						</div>
 						<div class="flex flex-wrap gap-2">
 							<input form={f} name="start" class="input h-9 w-20 font-mono" placeholder="21:00" aria-label="Start time (optional)" />
-							<input form={f} name="name" class="input h-9" placeholder="Name (optional)" aria-label="Name" />
+							<input form={f} name="name" class="input h-9" placeholder="Name (optional)" aria-label="Name" bind:value={addName} />
 							<select form={f} name="category" class="input h-9" aria-label="Category">{#each CATEGORIES as k (k)}<option value={k} selected={k === 'OTHER'}>{categoryLabel(k)}</option>{/each}</select>
 							<select form={f} name="register" class="input h-9" aria-label="Register" required>
 								<option value="">register…</option><option value="CHILL">Chill</option><option value="SOCIAL">Social</option><option value="HIGH_ENERGY">High-Energy</option>
@@ -331,9 +332,11 @@
 							</div>
 						{:else}
 							{#if separate && clash.length}<input type="hidden" form={f} name="duplicate" value="separate" /><p class="text-dim">A new night alongside {clash.map((n) => n.eventName).join(', ')}.</p>{/if}
-							<button form={f} class="btn h-9 text-xs" disabled={busy}>Save as a lead</button>
+							<button form={f} class="btn h-9 text-xs" disabled={busy}>{b.sender.kind === 'act' && addVenueId ? 'Save — confirmed' : 'Save as a lead'}</button>
 						{/if}
-						{#if b.sender.kind === 'act'}<p class="text-dim">Billed with {b.sender.name}. A lead until the venue or a call confirms it.</p>{/if}
+						{#if b.sender.kind === 'act'}
+							<p class="text-dim">{addVenueId ? `Billed with ${b.sender.name}. Confirmed — the act told you.` : 'New venue — a lead until a call confirms it.'}</p>
+						{/if}
 					</div>
 				{/if}
 			</div>

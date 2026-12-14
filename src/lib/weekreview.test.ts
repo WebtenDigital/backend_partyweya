@@ -6,7 +6,8 @@ import {
 	blockSettled,
 	defaultWeek,
 	initialChoice,
-	leadNight,
+	addedNight,
+	confirmsAdded,
 	marker,
 	planApply,
 	refusal,
@@ -80,17 +81,30 @@ test('claim rules: an act settles only nights billing it; a venue only its own, 
 	assert.deepEqual([sourceOf(act), sourceOf(venue), sourceOf({ ...venue, personRole: 'MANAGER' }), sourceOf({ ...venue, personRole: null })], ['ACT', 'OWNER', 'MANAGER', 'MANAGER']);
 });
 
-test('a night added from a reply is always a lead; an act’s comes billed with the act', () => {
-	const a = leadNight(act, { rule: null, date: '2026-12-19', startTime: null, eventName: null });
-	assert.deepEqual([a.how.confirmed, a.how.source, a.lineup, a.eventName, a.recurrence], [null, 'ACT', ['Revamp Band'], 'Revamp Band', 'ONE_OFF']);
+const NOW = new Date('2026-12-14T12:00:00+03:00');
+test('a night an act adds is confirmed by its word (ACT, billed with the act) — a lead at a venue new in that step; a venue’s reply adds a lead', () => {
+	const a = addedNight(act, { rule: null, date: '2026-12-19', startTime: null, eventName: null }, { newVenue: false, now: NOW, by: 'Rony' });
+	assert.deepEqual([a.how.confirmed, a.how.source, a.lineup, a.eventName, a.recurrence, a.startTime], [{ at: NOW, by: 'Rony' }, 'ACT', ['Revamp Band'], 'Revamp Band', 'ONE_OFF', null]); // no time: still confirmed ("needs time")
+	assert.equal(addedNight(act, { rule: null, date: '2026-12-19', startTime: null, eventName: null }, { newVenue: true, now: NOW, by: 'Rony' }).how.confirmed, null);
 	const weekly = standingRule('weekly', { day: 5 }) as StandingRule;
-	const v = leadNight(venue, { rule: weekly, date: null, startTime: '20:00', eventName: 'Jazz Fridays' });
+	const v = addedNight(venue, { rule: weekly, date: null, startTime: '20:00', eventName: 'Jazz Fridays' }, { newVenue: false, now: NOW, by: 'Rony' });
 	assert.deepEqual([v.how.confirmed, v.how.source, v.lineup, v.dayOfWeek, v.recurrence, v.date], [null, 'OWNER', [], 5, 'WEEKLY', null]);
+	assert.deepEqual([confirmsAdded(act, false), confirmsAdded(act, true), confirmsAdded(venue, false)], [true, false, false]);
 	// Fortnightly and monthly carry their start date and their week of the month onto the night.
-	const f = leadNight(act, { rule: standingRule('fortnightly', { day: null, anchorDate: '2026-12-25' }) as StandingRule, date: null, startTime: null, eventName: 'Jam' });
+	const f = addedNight(act, { rule: standingRule('fortnightly', { day: null, anchorDate: '2026-12-25' }) as StandingRule, date: null, startTime: null, eventName: 'Jam' }, { newVenue: false, now: NOW, by: null });
 	assert.deepEqual([f.recurrence, f.dayOfWeek, f.anchorDate, f.monthlyOrdinal], ['FORTNIGHTLY', 5, '2026-12-25', null]);
-	const m = leadNight(act, { rule: standingRule('monthly', { day: 6, monthlyOrdinal: 'LAST' }) as StandingRule, date: null, startTime: null, eventName: 'Jam' });
+	const m = addedNight(act, { rule: standingRule('monthly', { day: 6, monthlyOrdinal: 'LAST' }) as StandingRule, date: null, startTime: null, eventName: 'Jam' }, { newVenue: false, now: NOW, by: null });
 	assert.deepEqual([m.recurrence, m.dayOfWeek, m.anchorDate, m.monthlyOrdinal], ['MONTHLY', 6, null, 'LAST']);
+});
+
+test('a Sunday start date is a Sunday night — weekly and fortnightly, in any time zone', () => {
+	const f = standingRule('fortnightly', { day: null, anchorDate: '2026-12-20' }) as StandingRule;
+	assert.deepEqual([f.dayOfWeek, f.anchorDate, firstRun(f, WEEK)], [7, '2026-12-20', '2026-12-20']);
+	const w = standingRule('weekly', { day: 7 }) as StandingRule;
+	assert.deepEqual([w.dayOfWeek, firstRun(w, WEEK)], [7, '2026-12-20']);
+	const n = addedNight(act, { rule: f, date: null, startTime: '20:30', eventName: 'Live Band Sundays' }, { newVenue: false, now: NOW, by: null });
+	assert.deepEqual([n.dayOfWeek, n.anchorDate], [7, '2026-12-20']);
+	assert.equal(patternLine(f), 'every other Sunday');
 });
 
 // ─── Add a night: the recurrence and its start date ─────────────────────
@@ -118,9 +132,10 @@ test('recurrence: the patterns /add offers, a fortnightly night’s weeks set by
 	// How the confirmation says it.
 	assert.deepEqual([patternLine(from25), patternLine(lastFri), patternLine(null, '2026-12-19')], ['every other Friday', 'the last Friday of the month', 'Sat 19 Dec only']);
 	assert.equal(
-		addedLine({ kind: 'created', eventName: 'Jam Nights', venueName: 'The Villa', rule: from25, start: '2026-12-25', inWeek: false }),
-		'Saved Jam Nights at The Villa — every other Friday, starting Fri 25 Dec. A lead until it’s confirmed. Not in this week, so not in the rows below.'
+		addedLine({ kind: 'created', eventName: 'Jam Nights', venueName: 'The Villa', rule: from25, start: '2026-12-25', inWeek: false, confirmed: false }),
+		'Saved Jam Nights at The Villa — every other Friday, starting Fri 25 Dec. A lead until a call confirms it. Not in this week, so not in the rows below.'
 	);
+	assert.match(addedLine({ kind: 'created', eventName: 'Jam Nights', venueName: 'The Villa', rule: from25, start: '2026-12-25', inWeek: false, confirmed: true }), /Confirmed — the act told you\./);
 });
 
 // ─── Add a night: the duplicate guard ────────────────────────────────────
@@ -340,4 +355,23 @@ test('Add a night: an act of the rotation is found by any of its names; such a n
 	assert.equal(inRotation(sundays, act.names), null);
 	assert.equal(asksScope(sundays), false);
 	assert.equal(clashLine(sundays, 'Afro Club Kasangati'), 'Afro Club Kasangati already has Live Band Sundays, Sun, billed DJ Shiru + acts take turns: Quintet Band, Vipi Band');
+});
+
+test('joining a Sunday night "this week only" lands on that Sunday, from a date or a weekday — in any time zone', () => {
+	const sunday = vn({ id: 'afroclub-live-band-sundays', dayOfWeek: 7, lineup: ['Vipi Band'] });
+	assert.equal(joinDate(sunday, { date: '2026-12-20' }, WEEK, firstRun), '2026-12-20');
+	assert.equal(joinDate(sunday, rule(standingRule('weekly', { day: 7 })), WEEK, firstRun), '2026-12-20');
+	assert.equal(joinTarget(sunday, 'date'), 'date');
+	// The date's weekday is read as a calendar date, never through the machine's clock (npm test runs under Kampala and Los Angeles too).
+	assert.deepEqual(clashes([sunday], 'afro', { date: '2026-12-20' }).map((n) => n.id), ['afroclub-live-band-sundays']);
+	assert.deepEqual(clashes([sunday], 'afro', { date: '2026-12-19' }), []);
+});
+
+test('the same name as a standing night of the venue’s is that night, whatever day was picked — joined on its own day', () => {
+	const sunday = vn({ id: 'afroclub-live-band-sundays', eventName: 'Live Band Sundays', dayOfWeek: 7, lineup: [] });
+	const sat19 = standingRule('fortnightly', { day: null, anchorDate: '2026-12-19' }) as StandingRule; // the slip: a Saturday picked
+	assert.deepEqual(clashes([sunday], 'afro', { rule: sat19, name: ' live band sundays' }).map((n) => n.id), ['afroclub-live-band-sundays']);
+	assert.deepEqual(clashes([sunday], 'afro', { rule: sat19, name: 'Quintet Saturdays' }), []);
+	assert.equal(joinDate(sunday, { date: '2026-12-19', name: 'Live Band Sundays' }, WEEK, firstRun), '2026-12-20'); // its own Sunday, not the Saturday
+	assert.equal(joinDate(sunday, { rule: sat19, name: 'Live Band Sundays' }, WEEK, firstRun), '2026-12-20');
 });

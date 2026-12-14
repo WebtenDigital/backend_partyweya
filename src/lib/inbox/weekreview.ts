@@ -342,14 +342,19 @@ export function offTurn(row: Pick<NightRow, 'residencyId' | 'rotation' | 'turn'>
 export const offTurnNote = (who: SenderKind, named: string, turn: string) => `Week review: ${who} names ${named} — by the order it’s ${turn}’s turn`;
 
 /**
- * A night named in a reply that the register doesn't have: always a lead —
- * `confirmed: null`, whoever's word it is — billed with the act when an act
- * added it, stored with the sender's source. `rule` for a standing night
- * (weekly, fortnightly from its start date, monthly by ordinal), else `date`.
+ * A night named in a reply that the register doesn't have, stored with the
+ * sender's source (claim FACTUAL). An act's own word confirms it — as /add's
+ * "The act told me" — billed with the act; a missing time only makes it
+ * "needs time". A lead instead when the venue is new in this same step (an
+ * event host nobody has placed), and always from a venue's reply. `rule` for a
+ * standing night (weekly, fortnightly from its start date, monthly by
+ * ordinal), else `date`.
  */
-export function leadNight(
+export const confirmsAdded = (sender: Pick<Sender, 'kind'>, newVenue: boolean) => sender.kind === 'act' && !newVenue;
+export function addedNight(
 	sender: Pick<Sender, 'kind' | 'name' | 'personRole'>,
-	input: { rule: StandingRule | null; date: string | null; startTime: string | null; eventName: string | null }
+	input: { rule: StandingRule | null; date: string | null; startTime: string | null; eventName: string | null },
+	opts: { newVenue: boolean; now: Date; by: string | null }
 ) {
 	const { rule } = input;
 	return {
@@ -361,7 +366,7 @@ export function leadNight(
 		date: rule ? null : input.date,
 		startTime: input.startTime || null,
 		lineup: sender.kind === 'act' ? [sender.name] : [],
-		how: { source: sourceOf(sender), confirmed: null }
+		how: { source: sourceOf(sender), confirmed: confirmsAdded(sender, opts.newVenue) ? { at: opts.now, by: opts.by } : null }
 	};
 }
 
@@ -389,8 +394,8 @@ export interface VenueNight {
 export const inRotation = (n: Pick<VenueNight, 'rotation'>, names: string[]) =>
 	(n.rotation ?? []).find((a) => names.some((x) => norm(x) === norm(a))) ?? null;
 
-/** What the Add form would write: a standing rule, or one date. */
-export type Wanted = { rule: StandingRule } | { date: string };
+/** What the Add form would write: a standing rule, or one date — and the name, if one was given. */
+export type Wanted = ({ rule: StandingRule } | { date: string }) & { name?: string | null };
 
 /**
  * The venue's nights a new one would duplicate. A standing night: any standing
@@ -401,6 +406,8 @@ export type Wanted = { rule: StandingRule } | { date: string };
 export function clashes(nights: VenueNight[], venueId: string, want: Wanted): VenueNight[] {
 	return nights.filter((n) => {
 		if (n.venueId !== venueId) return false;
+		// The same name as a standing night of theirs, whatever day was picked: "Live Band Sundays" is that night.
+		if (want.name?.trim() && n.kind === 'residency' && norm(n.eventName) === norm(want.name)) return true;
 		if ('rule' in want) return n.kind === 'residency' && n.dayOfWeek === want.rule.dayOfWeek;
 		if (n.kind === 'occurrence') return n.date === want.date;
 		if (n.dayOfWeek !== isoDay(want.date)) return false;
@@ -438,19 +445,22 @@ export const joinTarget = (n: VenueNight, scope: JoinScope): 'one-off' | 'standi
 	n.kind === 'occurrence' ? 'one-off' : asksScope(n) && scope === 'standing' ? 'standing' : 'date';
 
 /** The date a joining act goes on, for one date's row: the chosen date, else the night's first run from the review week. */
-export const joinDate = (n: VenueNight, want: Wanted, from: string, firstRunOf: (r: StandingRule, from: string) => string) =>
-	'date' in want
-		? want.date
-		: firstRunOf({ recurrence: n.recurrence as StandingRule['recurrence'], dayOfWeek: n.dayOfWeek, anchorDate: n.anchorDate, monthlyOrdinal: n.monthlyOrdinal as StandingRule['monthlyOrdinal'] }, from);
+export const joinDate = (n: VenueNight, want: Wanted, from: string, firstRunOf: (r: StandingRule, from: string) => string) => {
+	const rule = { recurrence: n.recurrence as StandingRule['recurrence'], dayOfWeek: n.dayOfWeek, anchorDate: n.anchorDate, monthlyOrdinal: n.monthlyOrdinal as StandingRule['monthlyOrdinal'] };
+	if (!('date' in want)) return firstRunOf(rule, from);
+	// A date the night runs; else (matched by name, another day picked) its first date that week.
+	const p = n.kind === 'residency' ? placeOn(n, want.date) : { on: true };
+	return n.kind === 'occurrence' || (isoDay(want.date) === n.dayOfWeek && (!('on' in p) || p.on)) ? want.date : firstRunOf(rule, mondayOf(want.date));
+};
 
 /** The confirmation after a save. */
 export function addedLine(
 	o:
-		| { kind: 'created'; eventName: string; venueName: string; rule: StandingRule | null; start: string; inWeek: boolean }
+		| { kind: 'created'; eventName: string; venueName: string; rule: StandingRule | null; start: string; inWeek: boolean; confirmed: boolean }
 		| { kind: 'joined'; actName: string; eventName: string; venueName: string; date: string | null; inWeek: boolean }
 ) {
 	const day = (d: string) => `${DAYS[isoDay(d)].slice(0, 3)} ${shortDate(d)}`;
 	const tail = o.inWeek ? '' : ' Not in this week, so not in the rows below.';
 	if (o.kind === 'joined') return `Added ${o.actName} to ${o.eventName} at ${o.venueName}${o.date ? ` for ${day(o.date)}` : ', every week it runs'}.${tail}`;
-	return `Saved ${o.eventName} at ${o.venueName} — ${o.rule ? `${patternLine(o.rule)}, starting ${day(o.start)}` : patternLine(null, o.start)}. A lead until it’s confirmed.${tail}`;
+	return `Saved ${o.eventName} at ${o.venueName} — ${o.rule ? `${patternLine(o.rule)}, starting ${day(o.start)}` : patternLine(null, o.start)}. ${o.confirmed ? 'Confirmed — the act told you.' : 'A lead until a call confirms it.'}${tail}`;
 }

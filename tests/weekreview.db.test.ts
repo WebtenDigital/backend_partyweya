@@ -278,7 +278,7 @@ test('An act adds a night at a new venue: a lead billed with the act; the venue 
 	rolledBack(async (tx) => {
 		const ids = await seed(tx);
 		const { message } = await addNight(week, ACT, add({ newVenue: 'ZZ Review Brand New Garden', date: sat, startTime: '18:00', category: 'LIVE_BAND' }));
-		assert.match(message, /^Saved ZZ Review Band at ZZ Review Brand New Garden — Sat .+ only\. A lead/);
+		assert.match(message, /^Saved ZZ Review Band at ZZ Review Brand New Garden — Sat .+ only\. A lead until a call confirms it\./);
 		const v = await tx.venue.findFirstOrThrow({ where: { name: 'ZZ Review Brand New Garden' } });
 		assert.equal(v.notes, venueNote('ACT'));
 		const o = await tx.occurrence.findFirstOrThrow({ where: { venueId: v.id } });
@@ -334,9 +334,10 @@ test('…or a new night anyway, one more click: fortnightly from its start date'
 		await seed(tx);
 		const start = addDays(sat, 7);
 		const { message } = await addNight(week, ACT, add({ venueId: 'zz-wr-lounge', repeat: 'fortnightly', anchorDate: start, eventName: 'ZZ Other Saturdays', separate: true }));
-		assert.match(message, /^Saved ZZ Other Saturdays at ZZ Review Lounge — every other Saturday, starting Sat .+\. A lead until it’s confirmed\. Not in this week/);
+		assert.match(message, /^Saved ZZ Other Saturdays at ZZ Review Lounge — every other Saturday, starting Sat .+\. Confirmed — the act told you\. Not in this week/);
 		const n = await tx.residency.findFirstOrThrow({ where: { venueId: 'zz-wr-lounge', eventName: 'ZZ Other Saturdays' } });
-		assert.deepEqual([n.recurrence, n.dayOfWeek, n.anchorDate?.toISOString().slice(0, 10), n.lastConfirmed, n.lineup], ['FORTNIGHTLY', 6, start, null, ['ZZ Review Band']]);
+		assert.deepEqual([n.recurrence, n.dayOfWeek, n.anchorDate?.toISOString().slice(0, 10), n.lineup, n.source, n.claimType], ['FORTNIGHTLY', 6, start, ['ZZ Review Band'], 'ACT', 'FACTUAL']);
+		assert.ok(n.lastConfirmed, 'the act’s word confirms it');
 		const s = await tx.inboxSettlement.findFirstOrThrow({ where: { senderPhone: ACT, action: 'ADD' } });
 		assert.equal(s.date.toISOString().slice(0, 10), start, 'its first night, not this week’s off week');
 	}));
@@ -381,4 +382,56 @@ test('A venue’s lineup that leaves the act off is a disagreement too', () =>
 		// Agreeing writes no note.
 		await applyBlock(week, OWNER, [pick(key.sat, 'CONFIRM')]);
 		assert.equal((await dated(tx, R2, sat))?.callNote ?? null, null);
+	}));
+
+test('Add a night → "This week only" on a Sunday night writes that Sunday’s date — by date or by weekday', () =>
+	rolledBack(async (tx) => {
+		await seed(tx);
+		const sun = addDays(week, 6);
+		const S = 'zz-wr-sundays';
+		await tx.residency.create({ data: { id: S, venueId: 'zz-wr-lounge', eventName: 'ZZ Live Band Sundays', category: 'LIVE_BAND', dayOfWeek: 7, register: 'SOCIAL', startTime: '20:30', lineup: ['ZZ Vipi'] } });
+		for (const by of [{ repeat: 'once' as const, date: sun }, { repeat: 'weekly' as const, day: 7 }]) {
+			await addNight(week, ACT, add({ venueId: 'zz-wr-lounge', ...by, join: `residency:${S}`, joinScope: 'date' }));
+			const rows = await tx.occurrence.findMany({ where: { residencyId: S }, select: { id: true, date: true, lineup: true } });
+			assert.deepEqual(rows.map((o) => [o.id, o.date.toISOString().slice(0, 10), o.lineup]), [[`${S}-${sun}`, sun, ['ZZ Vipi', 'ZZ Review Band']]], by.repeat);
+			const [s] = await tx.inboxSettlement.findMany({ where: { senderPhone: ACT, action: 'ADD' } });
+			assert.equal(s.date.toISOString().slice(0, 10), sun);
+			await tx.inboxSettlement.deleteMany({ where: { senderPhone: ACT } });
+			await tx.occurrence.deleteMany({ where: { residencyId: S } });
+		}
+		assert.equal(await tx.residency.count({ where: { venueId: 'zz-wr-lounge', dayOfWeek: 6, eventName: 'ZZ Live Band Sundays' } }), 0, 'no new Saturday night');
+	}));
+
+test('An act adds a night at a venue on file: confirmed on its word — ACT, FACTUAL; no time is "needs time", not a lead', () =>
+	rolledBack(async (tx) => {
+		await seed(tx);
+		await addNight(week, ACT, add({ venueId: 'zz-wr-hall', date: sat, eventName: 'ZZ Hall Gig', category: 'LIVE_BAND' }));
+		const o = await tx.occurrence.findFirstOrThrow({ where: { venueId: 'zz-wr-hall', eventName: 'ZZ Hall Gig' } });
+		assert.deepEqual([o.status, o.source, o.claimType, o.startTime, o.lineup], ['CONFIRMED', 'ACT', 'FACTUAL', null, ['ZZ Review Band']]);
+		assert.ok(o.confirmedOn);
+		const row = (await loadReview(week, { phone: ACT })).blocks[0].rows.find((r) => r.occurrenceId === o.id)!;
+		assert.deepEqual([row.state, row.missing.includes('time')], ['confirmed', true]);
+		// A venue's reply still adds a lead.
+		await addNight(week, OWNER, add({ venueId: 'zz-wr-lounge', date: wed, eventName: 'ZZ Lounge Midweek', category: 'DJ', startTime: '20:00' }));
+		assert.equal((await tx.occurrence.findFirstOrThrow({ where: { eventName: 'ZZ Lounge Midweek' } })).status, 'LEAD');
+	}));
+
+test('A Sunday start date makes a Sunday night — weekly and fortnightly — and a standing night’s name on another day is that night', () =>
+	rolledBack(async (tx) => {
+		await seed(tx);
+		const sun = addDays(week, 6);
+		await addNight(week, ACT, add({ venueId: 'zz-wr-hall', repeat: 'fortnightly', anchorDate: sun, eventName: 'ZZ Hall Sundays', category: 'LIVE_BAND', startTime: '20:30' }));
+		await addNight(week, ACT, add({ venueId: 'zz-wr-lounge', repeat: 'weekly', day: 7, eventName: 'ZZ Lounge Sundays', category: 'LIVE_BAND', startTime: '20:30' }));
+		const f = await tx.residency.findFirstOrThrow({ where: { eventName: 'ZZ Hall Sundays' } });
+		const w = await tx.residency.findFirstOrThrow({ where: { eventName: 'ZZ Lounge Sundays' } });
+		assert.deepEqual([f.dayOfWeek, f.anchorDate?.toISOString().slice(0, 10), f.id], [7, sun, 'zz-wr-hall-zz-hall-sundays']);
+		assert.deepEqual([w.dayOfWeek, w.anchorDate, w.id], [7, null, 'zz-wr-lounge-zz-lounge-sundays']);
+		const made = await tx.inboxSettlement.findMany({ where: { senderPhone: ACT, action: 'ADD' }, orderBy: { appliedAt: 'asc' } });
+		assert.deepEqual(made.map((m) => m.date.toISOString().slice(0, 10)), [sun, sun]);
+		// "ZZ Hall Sundays" again, with a Saturday picked: that's the Sunday night — nothing saved without an answer…
+		await assert.rejects(
+			addNight(week, ACT, add({ venueId: 'zz-wr-hall', repeat: 'fortnightly', anchorDate: addDays(sun, -1), eventName: 'zz hall sundays', category: 'LIVE_BAND' })),
+			/already has ZZ Hall Sundays/
+		);
+		assert.equal(await tx.residency.count({ where: { venueId: 'zz-wr-hall', dayOfWeek: 6 } }), 0, 'no Saturday copy');
 	}));
