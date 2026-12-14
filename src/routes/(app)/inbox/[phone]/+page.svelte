@@ -4,6 +4,7 @@
 	// not stored. Nothing here sends — or changes the register, but for the one
 	// explicit "save this number on the act".
 	import { enhance } from '$app/forms';
+	import { goto } from '$app/navigation';
 	import HomeLogo from '#lib/components/HomeLogo.svelte';
 	import { shortDate } from '#lib/build/week.js';
 	import type { PageProps } from './$types';
@@ -15,6 +16,23 @@
 	// A matched number can still be the wrong one (a band's number printed as a venue's
 	// booking line): "Not them? Change" opens the same box, and an attachment wins.
 	let changing = $state(false);
+	// Search as you type: each pause re-runs the page's search through the URL (?q=),
+	// so results, refresh and the Search button (kept for no-JS) all agree.
+	// The box keeps its own text, so a slower result arriving can't overwrite newer keystrokes.
+	// svelte-ignore state_referenced_locally
+	let query = $state(data.q ?? '');
+	let typing: ReturnType<typeof setTimeout> | undefined;
+	function typeahead(e: Event) {
+		const q = (e.currentTarget as HTMLInputElement).value.trim();
+		changing = true; // keep the box open while the query is short or cleared
+		clearTimeout(typing);
+		typing = setTimeout(() => {
+			const url = new URL(location.href);
+			if (q.length >= 2) url.searchParams.set('q', q);
+			else url.searchParams.delete('q');
+			goto(url, { keepFocus: true, noScroll: true, replaceState: true });
+		}, 250);
+	}
 	const unreviewed = $derived(data.messages.filter((x) => x.row.direction === 'IN' && !x.row.reviewedAt).length);
 	const MEDIA: Record<string, string> = { IMAGE: 'image', VIDEO: 'video', DOCUMENT: 'document', STICKER: 'sticker' };
 </script>
@@ -56,7 +74,7 @@
 			<section class="panel space-y-2">
 				<h2 class="panel-title">Who is this?</h2>
 				<form method="GET" class="flex gap-2">
-					<input name="q" value={data.q} class="input h-11 flex-1" placeholder="Search venues, acts, organisers" aria-label="Search the register" />
+					<input name="q" bind:value={query} oninput={typeahead} autocomplete="off" class="input h-11 flex-1" placeholder="Search venues, acts, organisers" aria-label="Search the register" />
 					<button class="btn h-11">Search</button>
 				</form>
 				{#if data.found}
