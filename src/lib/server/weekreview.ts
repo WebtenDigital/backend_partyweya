@@ -361,8 +361,8 @@ export async function addNight(
 
 /**
  * For the call lists: why each venue's unconfirmed nights this week are still
- * leads — left, left out or no reply — the strongest per venue, so Wednesday
- * can start with "left out".
+ * leads — left, left out (their block applied, this night skipped) or no
+ * reply — the strongest per venue. A reply not yet applied gives no label.
  */
 export async function whyByVenue(week: string, db: Tx = prisma): Promise<Map<string, Why>> {
 	const { from, to } = weekWindow(week);

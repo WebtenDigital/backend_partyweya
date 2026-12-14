@@ -167,15 +167,21 @@ export type Why = 'left' | 'left out' | 'no reply';
 
 /**
  * For a night still a lead: "left" (Leave was chosen for it), "left out"
- * (a sender who speaks for it replied this week, but it wasn't settled),
- * or "no reply". `senders` are the phones that speak for the night.
+ * (a sender who speaks for it replied, their block has been applied, and this
+ * night wasn't touched), or "no reply". A sender who replied but whose block
+ * hasn't been applied yet gives no label: the reply is still to review, and
+ * nothing was left out. `senders` are the phones that speak for the night;
+ * `settlements` are the week's.
  */
 export function whyUnconfirmed(row: Pick<NightRow, 'key' | 'state'>, senders: string[], replied: Set<string>, settlements: Settlement[]): Why | null {
 	if (row.state !== 'lead') return null;
 	const here = settlements.filter((s) => s.key === row.key && senders.includes(s.senderPhone));
 	if (here.some((s) => s.action === 'LEAVE')) return 'left';
-	if (senders.some((p) => replied.has(p))) return 'left out';
-	return 'no reply';
+	const answered = senders.filter((p) => replied.has(p));
+	if (!answered.length) return 'no reply';
+	// An Apply on the sender's block leaves settlements; Add (a night they named) isn't one.
+	const applied = (p: string) => settlements.some((s) => s.senderPhone === p && s.action !== 'ADD');
+	return answered.some((p) => applied(p) && !here.some((s) => s.senderPhone === p)) ? 'left out' : null;
 }
 
 /** The strongest of several nights' reasons, for one call-list entry: left, then left out, then no reply. */
