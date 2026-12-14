@@ -20,7 +20,8 @@ import { asDate, isoDate, kampalaDate } from './register.js';
 import { claimFor } from '../provenance.js';
 import { lineupTransfers } from './provenance.js';
 import { isoDay } from '../build/add.js';
-import { lineupOn } from '../build/actsOn.js';
+import { lineupOn, ruleActs, ruleLineupOn } from '../build/actsOn.js';
+import { RULE_ACTS } from './settle.js';
 import { PRICE_ORDER, entryRow } from './price.js';
 
 export interface VisitInput {
@@ -53,7 +54,8 @@ const money = (n: number | null) => (n == null ? 'nothing' : n.toLocaleString('e
 const sameLineup = (a: string[], b: string[]) => a.map((s) => s.trim().toLowerCase()).join('|') === b.map((s) => s.trim().toLowerCase()).join('|');
 
 /** The night a write-up is about, and what the register says about it. */
-export async function visitNight(db: Tx, ref: string) {
+/** The night a write-up is about. `date`, for a standing night: who the rule bills that date (whose turn it is, when acts take turns). */
+export async function visitNight(db: Tx, ref: string, date?: string) {
 	const venue = { select: { id: true, name: true, zoneName: true, provisionalRegister: true, conversationTest: true, conversationTestAt: true, lastAttended: true } };
 	const prices = { orderBy: PRICE_ORDER };
 	const r = await db.residency.findUnique({ where: { id: ref }, include: { venue, prices } });
@@ -66,11 +68,11 @@ export async function visitNight(db: Tx, ref: string) {
 			eventName: r.eventName,
 			category: r.category,
 			// The price checked is the night's entry row — the one "what did you pay at the gate" means.
-			said: { start: r.startTime, end: r.endTime, price: entryRow(r.prices)?.amount ?? null, lineup: r.lineup }
+			said: { start: r.startTime, end: r.endTime, price: entryRow(r.prices)?.amount ?? null, lineup: date ? ruleLineupOn(ruleActs(r), date) : r.lineup }
 		};
 	const o = await db.occurrence.findUnique({
 		where: { id: ref },
-		include: { venue, prices, residency: { select: { startTime: true, endTime: true, prices, lineup: true } } }
+		include: { venue, prices, residency: { select: { startTime: true, endTime: true, prices, ...RULE_ACTS } } }
 	});
 	if (o)
 		return {
@@ -84,7 +86,7 @@ export async function visitNight(db: Tx, ref: string) {
 				start: o.startTime ?? o.residency?.startTime ?? null,
 				end: o.endTime ?? o.residency?.endTime ?? null,
 				price: entryRow(o.prices.length ? o.prices : (o.residency?.prices ?? []))?.amount ?? null,
-				lineup: lineupOn(o.residency, o.lineup, isoDate(o.date))
+				lineup: lineupOn(o.residency && ruleActs(o.residency), o.lineup, isoDate(o.date))
 			}
 		};
 	return null;
@@ -92,7 +94,7 @@ export async function visitNight(db: Tx, ref: string) {
 
 export async function recordVisit(db: Tx, v: VisitInput) {
 	const now = v.now ?? new Date();
-	const n = await visitNight(db, v.ref);
+	const n = await visitNight(db, v.ref, v.date);
 	if (!n) throw new Invalid('That night is no longer in the register.');
 
 	// Both old checks stand: a real date on the night's own weekday, and who was there.

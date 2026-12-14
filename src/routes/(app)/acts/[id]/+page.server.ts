@@ -15,10 +15,11 @@ export const load: PageServerLoad = async ({ params }) => {
 
 	const [organisers, residencies, occurrences, names, acts] = await Promise.all([
 		prisma.organiser.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true } }),
-		prisma.$queryRaw<{ id: string; event: string; venue: string; day: number; lineup: string[] }[]>`
-			SELECT r."id", r."eventName" || CASE WHEN r."active" THEN '' ELSE ' (stopped — ' || coalesce(r."stoppedReason", 'no reason recorded') || ')' END AS event, v."name" AS venue, r."dayOfWeek" AS day, r."lineup"
+		prisma.$queryRaw<{ id: string; event: string; venue: string; day: number; lineup: string[]; alternating: boolean }[]>`
+			SELECT r."id", r."eventName" || CASE WHEN r."active" THEN '' ELSE ' (stopped — ' || coalesce(r."stoppedReason", 'no reason recorded') || ')' END AS event, v."name" AS venue, r."dayOfWeek" AS day, r."lineup",
+			       EXISTS (SELECT 1 FROM unnest(r."rotation") n WHERE lower(btrim(n)) = ANY (${answersTo}::text[])) AS alternating
 			FROM "Residency" r JOIN "Venue" v ON v."id" = r."venueId"
-			WHERE EXISTS (SELECT 1 FROM unnest(r."lineup") n WHERE lower(btrim(n)) = ANY (${answersTo}::text[]))`,
+			WHERE EXISTS (SELECT 1 FROM unnest(r."lineup" || r."rotation") n WHERE lower(btrim(n)) = ANY (${answersTo}::text[]))`,
 		prisma.$queryRaw<{ id: string; event: string; venue: string; date: Date; lineup: string[] }[]>`
 			SELECT o."id", o."eventName" || CASE WHEN o."status" = 'CANCELLED' THEN ' (cancelled)' ELSE '' END AS event, v."name" AS venue, o."date", o."lineup"
 			FROM "Occurrence" o JOIN "Venue" v ON v."id" = o."venueId"
@@ -56,7 +57,7 @@ export const load: PageServerLoad = async ({ params }) => {
 		},
 		organisers,
 		nights: [
-			...residencies.map((r) => ({ href: `/residencies/${r.id}`, event: r.event, venue: r.venue, when: `every ${['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][r.day]}`, lineup: r.lineup })),
+			...residencies.map((r) => ({ href: `/residencies/${r.id}`, event: r.event, venue: r.venue, when: r.alternating ? `${['', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays', 'Sundays'][r.day]}, alternating` : `every ${['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][r.day]}`, lineup: r.lineup })),
 			...occurrences.map((o) => ({ href: `/occurrences/${o.id}`, event: o.event, venue: o.venue, when: isoDate(o.date), lineup: o.lineup }))
 		],
 		mergeable: [...close, ...loose.filter((n) => !close.includes(n))]

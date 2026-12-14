@@ -19,9 +19,11 @@ import { addDays, kampalaToday, nextMonday } from '#lib/build/week.js';
 import { reminders } from '#lib/server/reminders.js';
 import { describeVenueTier, type Night } from '#lib/server/tier.js';
 import { organiserFrom, organiserOptions } from '#lib/server/organisers.js';
-import { billedLineup, ruleBills } from '#lib/server/provenance.js';
-import { confirmStanding, dateRow, provenance as provenanceOf, saveDated } from '#lib/server/settle.js';
+import { billedLineup } from '#lib/server/provenance.js';
+import { RULE_ACTS, confirmStanding, dateRow, fillTurn, provenance as provenanceOf, reanchor, saveDated, swapTurn } from '#lib/server/settle.js';
+import { ruleActs, turnOn } from '#lib/build/actsOn.js';
 import { whoToCall, type NightContact, type Who } from '#lib/build/who.js';
+import { noteClashes } from '#lib/server/clashes.js';
 import type { Actions, PageServerLoad } from './$types';
 
 const editablePerk = (p: { id: string; kind: string; label: string; condition: string | null; activeUntil: Date | null; confirmedOn: Date | null }) => ({
@@ -127,6 +129,9 @@ export const load: PageServerLoad = async ({ params, url }) => {
 			runningSince: kampalaDate(r.runningSince),
 			lineup: r.lineup,
 			rotatingAct: r.rotatingAct,
+			// Acts that take turns: the order, and whose turn the build week's date is.
+			rotation: r.rotation,
+			turn: turnOn(ruleActs(r), addDays(isWeek(week) ? week : nextMonday(today), r.dayOfWeek - 1)),
 			organiser: r.organiser,
 			organiserId: r.organiserId,
 			bookingPhone: r.bookingPhone,
@@ -328,12 +333,13 @@ export const actions: Actions = {
 					if (!id) throw new Invalid('Pick the standing night you fixed.');
 					const rule = await tx.residency.findFirst({
 						where: { id, venueId: venue.id },
-						select: { lineup: true, source: true, dayOfWeek: true, eventName: true, category: true, rotatingAct: true }
+						select: { source: true, eventName: true, category: true, ...RULE_ACTS }
 					});
 					if (!rule) throw new Invalid('That standing night isn’t at this venue.');
 					const sLineup = lineupFrom(f, 's_lineup');
 					// "Different act every week" — an answer, recorded; it never clears the resident act.
-					const rotatingAct = f.has('s_rotating') ? f.get('s_rotating') === '1' : rule.rotatingAct;
+					// Acts that take turns already say who's on each week: never both (Residency_rotation_check).
+					const rotatingAct = rule.rotation.length ? false : f.has('s_rotating') ? f.get('s_rotating') === '1' : rule.rotatingAct;
 					const resident = sLineup?.length ? sLineup : rule.lineup;
 					// This week's act on a rotating night: that date's, never the rule's.
 					const guest = rotatingAct ? (lineupFrom(f, 's_guest') ?? []) : [];
@@ -344,7 +350,7 @@ export const actions: Actions = {
 					await confirmStanding(tx, { id, venueId: venue.id }, {
 						reported: source,
 						stored: rule.source,
-						billed: ruleBills({ lineup: resident, rotatingAct }),
+						rule: { ...ruleActs(rule), lineup: resident, rotatingAct },
 						now,
 						data: {
 							// Only what the call supplied; a blank field leaves the rule's value alone.
@@ -359,6 +365,17 @@ export const actions: Actions = {
 							...routed
 						}
 					});
+					// Acts that take turns: whose turn this week is, as the venue says. The order's
+					// answer needs nothing; another act is a swap this week only, or the order moved.
+					const said = text(f, 's_turn');
+					const due = turnOn(ruleActs(rule), thisWeek);
+					if (rule.rotation.length && said && due && said.trim().toLowerCase() !== due.trim().toLowerCase()) {
+						const move = text(f, 's_turnMove');
+						const who = { reported: source, now, by: CALLER_NAME };
+						if (move === 'swap') await swapTurn(tx, { residencyId: id, date: thisWeek }, said, who);
+						else if (move === 'reanchor') await reanchor(tx, { residencyId: id, date: thisWeek }, said);
+						else throw new Invalid(`By the order it’s ${due} this week, not ${said} — swap this week only, or has the order moved?`);
+					}
 					if (guest.length) {
 						// The guest headlines that date; a house band beside them is billed after.
 						const after = await tx.residency.findUniqueOrThrow({ where: { id }, select: { source: true, claimType: true } });
@@ -387,7 +404,7 @@ export const actions: Actions = {
 					const existing = text(f, 'occurrenceId');
 					const stored =
 						existing && existing !== 'new'
-							? await tx.occurrence.findFirst({ where: { id: existing, venueId: venue.id }, select: { source: true, residency: { select: { lineup: true, rotatingAct: true } } } })
+							? await tx.occurrence.findFirst({ where: { id: existing, venueId: venue.id }, select: { source: true, residency: { select: RULE_ACTS } } })
 							: null;
 					const date = text(f, 'd_date');
 					const eventName = text(f, 'd_name');
@@ -407,10 +424,11 @@ export const actions: Actions = {
 						callNote: null, // the call answered whatever put it on the list
 						...answered,
 						...routed,
-						...(await provenance(billedLineup(lineup, stored?.residency, date), stored?.source ?? null)) // a rotating night's empty date bills nobody
+						...(await provenance(billedLineup(lineup, stored?.residency && ruleActs(stored.residency), date), stored?.source ?? null)) // a rotating night's empty date bills nobody
 					};
 					// Write the dated night (settle.ts): the row it is, or a new one under a readable id.
 					const o = await saveDated(tx, { existingId: existing && existing !== 'new' ? existing : null, venueId: venue.id, data: fields });
+					await fillTurn(tx, o.id); // confirmed: a rotation night's date carries its turn
 					if (existing && existing !== 'new') {
 						await savePrices(tx, { occurrenceId: existing }, parsePrices(f));
 						// On a standing night's date, an offer can be every week's — then it's the rule's.
@@ -422,6 +440,9 @@ export const actions: Actions = {
 						await savePerks(tx, { occurrenceId: o.id }, offers, heard);
 					}
 				}
+				// One act at two venues the same date: noted on each night (server/clashes.ts), for Wednesday.
+				const callWeek = isWeek(week) ? week! : nextMonday(today);
+				await noteClashes(tx, [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(callWeek, i)));
 			});
 		} catch (e) {
 			const message = failureMessage(e);

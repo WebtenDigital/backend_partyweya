@@ -50,6 +50,9 @@ export interface NightRow {
 	billing: string | null;
 	state: NightState;
 	missing: string[]; //        as the Build screen shows it: time, cover, register
+	rotation: string[]; //       acts that take turns on its standing night (empty: none)
+	turn: string | null; //      whose turn the date is by the order — the billing may differ (a swap)
+	clashes?: string[]; //       "Fauti Band is also on at Jolly Court Hotel this date"
 }
 
 /** The night a settlement or a write is about. */
@@ -70,9 +73,15 @@ export function rowsFor(sender: Pick<Sender, 'kind' | 'id' | 'names'>, rows: Nig
 
 // ─── What a sender may settle ───────────────────────────────────────────
 
-export type Action = 'CONFIRM' | 'TIME' | 'PRICE' | 'LINEUP' | 'OFF' | 'REMOVE' | 'LEAVE';
-export const ACT_ACTIONS: Action[] = ['CONFIRM', 'TIME', 'LINEUP', 'OFF', 'REMOVE', 'LEAVE'];
-export const VENUE_ACTIONS: Action[] = ['CONFIRM', 'TIME', 'PRICE', 'LINEUP', 'OFF', 'LEAVE'];
+export type Action = 'CONFIRM' | 'TIME' | 'PRICE' | 'LINEUP' | 'OFF' | 'REMOVE' | 'LEAVE' | 'SWAP' | 'REANCHOR';
+export const ACT_ACTIONS: Action[] = ['CONFIRM', 'TIME', 'LINEUP', 'OFF', 'REMOVE', 'SWAP', 'REANCHOR', 'LEAVE'];
+export const VENUE_ACTIONS: Action[] = ['CONFIRM', 'TIME', 'PRICE', 'LINEUP', 'OFF', 'SWAP', 'REANCHOR', 'LEAVE'];
+/** Swap and re-anchor: only where acts take turns. */
+export const TURN_ACTIONS: Action[] = ['SWAP', 'REANCHOR'];
+export const takesTurns = (row: Pick<NightRow, 'residencyId' | 'rotation'>) => !!row.residencyId && row.rotation.length >= 2;
+/** The actions a row offers: swap and re-anchor only on a night whose acts take turns. */
+export const actionsFor = (kind: SenderKind, row: Pick<NightRow, 'residencyId' | 'rotation'>) =>
+	(kind === 'act' ? ACT_ACTIONS : VENUE_ACTIONS).filter((a) => !TURN_ACTIONS.includes(a) || takesTurns(row));
 
 /** The source a sender's word is stored as: the act's own, or the venue's — its owner, else its management. */
 export const sourceOf = (s: Pick<Sender, 'kind' | 'personRole'>) => (s.kind === 'act' ? 'ACT' : s.personRole === 'OWNER' ? 'OWNER' : 'MANAGER');
@@ -93,8 +102,10 @@ export function refusal(sender: Sender, row: NightRow, action: Action): string |
 	if (sender.kind === 'act') {
 		if (!bills(row, sender.names)) return `${sender.name} isn’t billed on ${row.eventName} — an act’s word settles only its own nights.`;
 		if (action === 'REMOVE' && !row.residencyId) return 'Only a standing night has a lineup to come off.';
+		if (TURN_ACTIONS.includes(action) && !takesTurns(row)) return 'Only a night whose acts take turns has an order to swap or move.';
 		return null;
 	}
+	if (TURN_ACTIONS.includes(action) && !takesTurns(row)) return 'Only a night whose acts take turns has an order to swap or move.';
 	if (row.venueId !== sender.id) return `${row.eventName} isn’t at ${sender.name}.`;
 	if (sender.via !== 'contact' || !sender.person)
 		return `${sender.name}’s word settles a night only from a number attached by hand with a person on it — this one can only add leads.`;
@@ -222,6 +233,8 @@ const ACTION_WORD: Record<Action, string> = {
 	LINEUP: 'this week’s lineup',
 	OFF: 'off this week',
 	REMOVE: 'no longer plays here',
+	SWAP: 'swap this week only',
+	REANCHOR: 'the order has moved',
 	LEAVE: 'leave'
 };
 export const actionWord = (a: Action) => ACTION_WORD[a];
@@ -263,6 +276,8 @@ export interface Writes<T> {
 	setDateLineup(tx: T, ref: NightRef, lineup: string[]): Promise<unknown>;
 	cancelDate(tx: T, ref: NightRef): Promise<unknown>;
 	removeFromStandingLineup(tx: T, residencyId: string, names: string[]): Promise<unknown>;
+	swapTurn(tx: T, night: { residencyId: string; date: string }, act: string): Promise<unknown>;
+	reanchor(tx: T, night: { residencyId: string; date: string }, act: string): Promise<unknown>;
 }
 
 export const refOf = (row: Pick<NightRow, 'residencyId' | 'occurrenceId' | 'date'>): NightRef =>
@@ -302,10 +317,29 @@ export async function writeAction<T>(
 		case 'REMOVE':
 			await w.removeFromStandingLineup(tx, row.residencyId!, sender.names);
 			return null;
+		case 'SWAP': // another of its acts, this date only — the order untouched
+			await w.swapTurn(tx, { residencyId: row.residencyId!, date: row.date }, p.value);
+			return { startTime: row.startTime, lineup: [p.value, ...row.lineup.filter((n) => !row.rotation.some((a) => norm(a) === norm(n)))] };
+		case 'REANCHOR': // the order has moved: this date is that act's turn, and every later week follows
+			await w.reanchor(tx, { residencyId: row.residencyId!, date: row.date }, p.value);
+			return { startTime: row.startTime, lineup: [p.value, ...row.lineup.filter((n) => !row.rotation.some((a) => norm(a) === norm(n)))] };
 		case 'LEAVE': // nothing to the register — only that it was chosen
 			return null;
 	}
 }
+
+/**
+ * A night whose acts take turns, named for someone whose turn it isn't: the
+ * act (of the rotation) a lineup puts first, when the order says another.
+ * "Week review: venue names Vipi Band — by the order it's Quintet Band's turn".
+ * Null when it agrees, or the night doesn't take turns.
+ */
+export function offTurn(row: Pick<NightRow, 'residencyId' | 'rotation' | 'turn'>, lineup: string[] | null | undefined): string | null {
+	if (!takesTurns(row) || !row.turn || !lineup?.length) return null;
+	const named = lineup.find((n) => row.rotation.some((a) => norm(a) === norm(n)));
+	return named && norm(named) !== norm(row.turn) ? named : null;
+}
+export const offTurnNote = (who: SenderKind, named: string, turn: string) => `Week review: ${who} names ${named} — by the order it’s ${turn}’s turn`;
 
 /**
  * A night named in a reply that the register doesn't have: always a lead —
@@ -347,7 +381,13 @@ export interface VenueNight {
 	recurrence: string; //          a one-off: ONE_OFF
 	anchorDate: string | null;
 	monthlyOrdinal: string | null;
+	rotation?: string[]; //         acts that take turns (a standing night)
+	rotationAnchor?: string | null;
 }
+
+/** Which of a night's turn-taking acts the sender is (by any of their names), or null. */
+export const inRotation = (n: Pick<VenueNight, 'rotation'>, names: string[]) =>
+	(n.rotation ?? []).find((a) => names.some((x) => norm(x) === norm(a))) ?? null;
 
 /** What the Add form would write: a standing rule, or one date. */
 export type Wanted = { rule: StandingRule } | { date: string };
@@ -378,7 +418,8 @@ export function clashLine(n: VenueNight, venueName: string) {
 				? DAYS[n.dayOfWeek].slice(0, 3)
 				: patternLine({ recurrence: n.recurrence as StandingRule['recurrence'], dayOfWeek: n.dayOfWeek, anchorDate: n.anchorDate, monthlyOrdinal: n.monthlyOrdinal as StandingRule['monthlyOrdinal'] });
 	const billed = n.lineup.length ? `billed ${n.lineup.join(', ')}` : 'nobody billed';
-	return `${venueName} already has ${n.eventName}, ${when}${n.startTime ? ` ${n.startTime}` : ''}, ${billed}${n.rotatingAct ? ' + a different act each week' : ''}`;
+	const turns = (n.rotation?.length ?? 0) >= 2 ? ` + acts take turns: ${n.rotation!.join(', ')}` : '';
+	return `${venueName} already has ${n.eventName}, ${when}${n.startTime ? ` ${n.startTime}` : ''}, ${billed}${n.rotatingAct ? ' + a different act each week' : ''}${turns}`;
 }
 
 /** The join button: an act goes into the night's lineup — or, on a rotating night, onto that date as its act. */
@@ -386,7 +427,7 @@ export const joinLabel = (n: VenueNight, actName: string) => `Add ${actName} to 
 
 /** "This week only" (the default) or "Every week" — asked only of a standing night that doesn't rotate. */
 export type JoinScope = 'date' | 'standing';
-export const asksScope = (n: VenueNight) => n.kind === 'residency' && !n.rotatingAct;
+export const asksScope = (n: VenueNight) => n.kind === 'residency' && !n.rotatingAct && !(n.rotation?.length);
 
 /**
  * Where a joining act goes: a one-off's own lineup; a standing night's lineup

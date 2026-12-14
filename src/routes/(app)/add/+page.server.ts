@@ -6,8 +6,10 @@ import { parsePrices, savePrices } from '#lib/server/price.js';
 import { lineupFrom, lineupSuggestions, newActsParam, unclassified } from '#lib/server/acts.js';
 import { Invalid, failureMessage, oneOf, phone, slug, text, time } from '#lib/server/forms.js';
 import { organiserFrom, organiserOptions } from '#lib/server/organisers.js';
-import { billedLineup, ruleBills } from '#lib/server/provenance.js';
-import { provenance as provenanceOf, saveDated } from '#lib/server/settle.js';
+import { billedLineup } from '#lib/server/provenance.js';
+import { actChoice, nextTurns, ruleActs, type ActMode } from '#lib/build/actsOn.js';
+import { noteClashes } from '#lib/server/clashes.js';
+import { ruleProvenance, provenance as provenanceOf, saveDated } from '#lib/server/settle.js';
 import { createVenue } from '#lib/server/venues.js';
 import type { Source } from '#lib/server/prisma.js';
 import { asDate, kampalaDate } from '#lib/server/register.js';
@@ -164,9 +166,29 @@ export const actions: Actions = {
 								})
 							: null;
 					// A merge with no act given keeps the night's existing one — and is judged on it.
-					// "Different act every week" is recorded when said; a merge that doesn't say leaves it as it was.
-					const rotatingAct = f.get('rotating') === '1' || (existing?.rotatingAct ?? false);
-					Object.assign(data, { rotatingAct }, await provenance(ruleBills({ lineup: lineup.length ? lineup : (existing?.lineup ?? []), rotatingAct }), existing?.source));
+					// The act's shape — "different act every week", "acts take turns" — is recorded when said;
+					// a merge that doesn't say leaves it as it was.
+					const billed = lineup.length ? lineup : (existing?.lineup ?? []);
+					const said = text(f, 'actMode') as ActMode | null;
+					const shape = (
+						said === 'rotating' || said === 'turns' || said === 'resident'
+							? actChoice(
+									{ lineup: billed, dayOfWeek: day, recurrence: rule.recurrence, anchorDate: rule.anchorDate, monthlyOrdinal: rule.monthlyOrdinal },
+									said,
+									{ rotation: lineupFrom(f, 'rotation') ?? [], on: text(f, 'rotationOn'), act: text(f, 'rotationAct') }
+								)
+							: existing
+								? { rotatingAct: existing.rotatingAct, rotation: existing.rotation, rotationAnchor: existing.rotationAnchor?.toISOString().slice(0, 10) ?? null }
+								: { rotatingAct: false, rotation: [], rotationAnchor: null }
+					);
+					if ('error' in shape) throw new Invalid(shape.error);
+					// A rotation's claim transfers only if every turn does (ruleProvenance → ruleTransfers).
+					const turns = { ...rule, lineup: billed, ...shape };
+					Object.assign(
+						data,
+						{ rotatingAct: shape.rotatingAct, rotation: shape.rotation, rotationAnchor: shape.rotationAnchor ? asDate(shape.rotationAnchor) : null },
+						await ruleProvenance(tx, turns, existing?.source ?? null, source as Source)
+					);
 					let id: string;
 					if (existing) {
 						id = existing.id;
@@ -181,6 +203,8 @@ export const actions: Actions = {
 					await addPerks(tx, { residencyId: id }, f);
 					// The next date the rule actually runs — an off-week of a fortnightly night isn't it.
 					const date = firstRun(rule, today);
+					// One act at two venues the same date, over its next six dates: noted on each night, for Wednesday.
+					await noteClashes(tx, nextTurns(turns, today, 6).map((t) => t.date));
 					return { week: mondayOf(date), highlight: `${id}|${date}` };
 				}
 
@@ -218,7 +242,7 @@ export const actions: Actions = {
 				});
 				// An empty lineup shows the standing night's, so that's what the claim is judged on —
 				// as the database's TRANSFERRED check judges it.
-				const billed = lineup.length ? lineup : existing?.lineup.length ? existing.lineup : billedLineup([], residency, date);
+				const billed = lineup.length ? lineup : existing?.lineup.length ? existing.lineup : billedLineup([], residency && ruleActs(residency), date);
 				const fields = {
 					...data,
 					...(await provenance(billed, existing?.source)),
@@ -233,6 +257,7 @@ export const actions: Actions = {
 					await putPrices({ occurrenceId: id });
 					await addPerks(tx, { occurrenceId: id }, f);
 				}
+				if (repeat !== 'cancelled') await noteClashes(tx, [date]);
 				return { week: mondayOf(date), highlight: repeat === 'cancelled' ? null : id };
 			});
 		} catch (e) {

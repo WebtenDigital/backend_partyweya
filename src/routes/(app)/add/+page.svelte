@@ -8,6 +8,7 @@
 	import { dayHeading, shillings } from '#lib/build/week.js';
 	import PerksEditor, { type PerkRow } from '#lib/components/PerksEditor.svelte';
 	import LineupInput from '#lib/components/LineupInput.svelte';
+	import RotationEditor from '#lib/components/RotationEditor.svelte';
 	import PricesEditor from '#lib/components/PricesEditor.svelte';
 	import { claimFor } from '#lib/provenance.js';
 	import type { Source } from '#lib/server/prisma.js';
@@ -47,7 +48,8 @@
 	// The act and the night's offers — optional, so a flyer goes in once, in one pass.
 	let lineup = $state<string[]>([]);
 	let lineupEl = $state<LineupInput>();
-	let rotating = $state(false);
+	let actMode = $state<'' | 'rotating' | 'turns'>(''); // the act's shape on a standing night; '' = one act (or unsaid on a merge)
+	let rotationEl = $state<RotationEditor>();
 	let offers = $state<PerkRow[]>([]);
 	const offerCount = $derived(offers.filter((p) => p.label.trim()).length);
 	// 5 · provenance — no default, on purpose
@@ -207,7 +209,7 @@
 	action="?/save"
 	bind:this={formEl}
 	use:enhance={({ cancel }) => {
-		if (!lineupEl?.confirm()) return cancel();
+		if (!lineupEl?.confirm() || (actMode === 'turns' && rotationEl && !rotationEl.confirm())) return cancel();
 		saving = true;
 		return async ({ update }) => {
 			await update({ reset: false });
@@ -428,14 +430,37 @@
 							</span>
 						</label>
 						{#if weekly}
-							<!-- A recorded answer, not an empty field: rotating keeps the night in the weekly round and off TRANSFERRED. -->
-							<input type="hidden" name="rotating" value={rotating ? '1' : ''} />
-							<button
-								type="button"
-								class="h-11 rounded-md border px-3 text-sm {rotating ? 'border-chill bg-chill/10 text-fg' : 'border-line text-dim hover:border-dim hover:text-fg'}"
-								aria-pressed={rotating}
-								onclick={() => (rotating = !rotating)}>{rotating ? '✓ ' : ''}Different act every week</button
-							>
+							<!-- A recorded answer, not an empty field: rotating keeps the night in the weekly round and off TRANSFERRED;
+								 turns bill whoever's turn it is. Unsaid on a merge: the night keeps what it had. -->
+							<input type="hidden" name="actMode" value={actMode} />
+							<div class="flex flex-wrap gap-2">
+								{#each [['rotating', 'Different act every week'], ['turns', 'Acts take turns']] as [k, word] (k)}
+									<button
+										type="button"
+										class="h-11 rounded-md border px-3 text-sm {actMode === k ? 'border-chill bg-chill/10 text-fg' : 'border-line text-dim hover:border-dim hover:text-fg'}"
+										aria-pressed={actMode === k}
+										onclick={() => (actMode = actMode === k ? '' : (k as 'rotating' | 'turns'))}>{actMode === k ? '✓ ' : ''}{word}</button
+									>
+								{/each}
+							</div>
+							{#if actMode === 'turns'}
+								{#if lineup.length}<p class="text-xs text-dim">The act above bills every week alongside whoever’s turn it is.</p>{/if}
+								{#key `${repeat}-${day}-${anchorDate}-${ordinal}`}
+									<RotationEditor
+										bind:this={rotationEl}
+										rule={{
+											lineup,
+											dayOfWeek: Number(day) || undefined,
+											recurrence: ({ weekly: 'WEEKLY', fortnightly: 'FORTNIGHTLY', monthly: 'MONTHLY' } as Record<string, string>)[repeat],
+											anchorDate: repeat === 'fortnightly' ? anchorDate || null : null,
+											monthlyOrdinal: repeat === 'monthly' ? ordinal || null : null
+										}}
+										today={data.today}
+										suggestions={data.suggestions}
+										onresolved={() => formEl.requestSubmit()}
+									/>
+								{/key}
+							{/if}
 						{/if}
 						<div class="space-y-2">
 							<p class="text-xs text-dim">Offers that night <span class="text-dim/70">— optional</span></p>

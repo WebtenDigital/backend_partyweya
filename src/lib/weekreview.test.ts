@@ -17,6 +17,10 @@ import {
 	weekWindow,
 	whyUnconfirmed,
 	writeAction,
+	actionsFor,
+	inRotation,
+	offTurn,
+	offTurnNote,
 	type MarkerContext,
 	type NightRow,
 	type Sender,
@@ -36,7 +40,7 @@ import { firstRun, patternLine, standingRule, type StandingRule } from './build/
 const WEEK = '2026-12-14'; // a Monday
 const night = (o: Partial<NightRow> & { key: string }): NightRow => ({
 	residencyId: null, occurrenceId: o.key, date: '2026-12-18', venueId: 'villa', venueName: 'The Villa', eventName: o.key, startTime: '21:00',
-	lineup: [], billing: null, state: 'lead', missing: [], ...o
+	lineup: [], billing: null, state: 'lead', missing: [], rotation: [], turn: null, ...o
 });
 const act: Sender = { phone: '+256700000001', kind: 'act', id: 'revamp', name: 'Revamp Band', names: ['Revamp Band', 'Revamp'], person: 'Moses', personRole: 'BAND_LEADER', via: 'contact' };
 const venue: Sender = { phone: '+256700000002', kind: 'venue', id: 'villa', name: 'The Villa', names: [], person: 'Sarah', personRole: 'OWNER', via: 'contact' };
@@ -177,7 +181,8 @@ test('each action goes to its settle.ts write — and Leave to none', async () =
 	const calls: string[] = [];
 	const rec = (name: string) => async (...args: unknown[]) => void calls.push(`${name} ${JSON.stringify(args.slice(1))}`);
 	const w: Writes<null> = {
-		confirmNight: rec('confirm'), setTime: rec('time'), setDatePrices: rec('prices'), setDateLineup: rec('lineup'), cancelDate: rec('cancel'), removeFromStandingLineup: rec('remove')
+		confirmNight: rec('confirm'), setTime: rec('time'), setDatePrices: rec('prices'), setDateLineup: rec('lineup'), cancelDate: rec('cancel'), removeFromStandingLineup: rec('remove'),
+		swapTurn: rec('swap'), reanchor: rec('reanchor')
 	};
 	const standing = rows[0];
 	const write = (action: Parameters<typeof writeAction>[3]['action'], value = '', scope: 'date' | 'standing' = 'date') => writeAction(null, w, standing, { action, value, scope, prices: [{ label: 'Entry', amount: 20000, timing: null, perTable: false }] }, act);
@@ -282,4 +287,57 @@ test('a suggestion renders as a line and pre-ticks its row when it says to; none
 	assert.deepEqual(initialChoice(fri, s), { key: fri.key, action: 'TIME', value: '22:00', scope: 'date', ticked: true });
 	assert.equal(initialChoice(fri, { ...s, tick: false }).ticked, false);
 	assert.deepEqual(initialChoice(fri, null), { key: fri.key, action: null, value: '', scope: 'date', ticked: false });
+});
+
+// ─── Acts that take turns ────────────────────────────────────────────────
+
+const quintet: Sender = { phone: '+256700000003', kind: 'act', id: 'quintet', name: 'Quintet Band', names: ['Quintet Band'], person: 'Joe', personRole: 'BAND_LEADER', via: 'contact' };
+// Afro Club's Sundays: Quintet and Vipi take turns; this Sunday is Vipi's by the order.
+const turnNight = night({
+	key: 'afro-sun|2026-12-20', residencyId: 'afro-sun', occurrenceId: null, date: '2026-12-20', venueId: 'afro', venueName: 'Afro Club Kasangati',
+	lineup: ['Vipi Band', 'DJ Shiru'], rotation: ['Quintet Band', 'Vipi Band'], turn: 'Vipi Band'
+});
+
+test('an act’s rows hold a night whose acts take turns only on its own turn', () => {
+	assert.deepEqual(rowsFor(quintet, [turnNight]), []); //                     Vipi's turn: not Quintet's row
+	const quintetsTurn = { ...turnNight, key: 'afro-sun|2026-12-27', date: '2026-12-27', lineup: ['Quintet Band', 'DJ Shiru'], turn: 'Quintet Band' };
+	assert.deepEqual(rowsFor(quintet, [turnNight, quintetsTurn]).map((r) => r.key), ['afro-sun|2026-12-27']);
+});
+
+test('swap and re-anchor are offered, and allowed, only where acts take turns', () => {
+	assert.ok(actionsFor('venue', turnNight).includes('SWAP'));
+	assert.ok(actionsFor('act', turnNight).includes('REANCHOR'));
+	assert.ok(!actionsFor('venue', rows[0]).includes('SWAP'));
+	assert.ok(!actionsFor('act', rows[0]).includes('REANCHOR'));
+	assert.match(refusal(venue, rows[0], 'SWAP')!, /take turns/);
+	assert.match(refusal(act, rows[0], 'REANCHOR')!, /take turns/);
+});
+
+test('the off-turn act named is a disagreement; whose turn it is, or no rotation, is not', () => {
+	assert.equal(offTurn(turnNight, ['Quintet Band', 'DJ Shiru']), 'Quintet Band');
+	assert.equal(offTurn(turnNight, ['Vipi Band']), null);
+	assert.equal(offTurn(turnNight, ['DJ Shiru']), null); //  a name outside the rotation says nothing about the turn
+	assert.equal(offTurn(rows[0], ['Quintet Band']), null);
+	assert.equal(offTurnNote('venue', 'Quintet Band', 'Vipi Band'), 'Week review: venue names Quintet Band — by the order it’s Vipi Band’s turn');
+});
+
+test('swap and re-anchor go to their settle.ts writes, with the act named', async () => {
+	const calls: string[] = [];
+	const rec = (name: string) => async (...args: unknown[]) => void calls.push(`${name} ${JSON.stringify(args.slice(1))}`);
+	const w: Writes<null> = {
+		confirmNight: rec('confirm'), setTime: rec('time'), setDatePrices: rec('prices'), setDateLineup: rec('lineup'), cancelDate: rec('cancel'), removeFromStandingLineup: rec('remove'),
+		swapTurn: rec('swap'), reanchor: rec('reanchor')
+	};
+	assert.deepEqual(await writeAction(null, w, turnNight, { action: 'SWAP', value: 'Quintet Band', scope: 'date' }, venue), { startTime: '21:00', lineup: ['Quintet Band', 'DJ Shiru'] });
+	assert.deepEqual(await writeAction(null, w, turnNight, { action: 'REANCHOR', value: 'Quintet Band', scope: 'date' }, venue), { startTime: '21:00', lineup: ['Quintet Band', 'DJ Shiru'] });
+	const ref = '{"residencyId":"afro-sun","date":"2026-12-20"}';
+	assert.deepEqual(calls, [`swap [${ref},"Quintet Band"]`, `reanchor [${ref},"Quintet Band"]`]);
+});
+
+test('Add a night: an act of the rotation is found by any of its names; such a night asks no "every week"', () => {
+	const sundays = vn({ id: 'afro-sun', venueId: 'afro', eventName: 'Live Band Sundays', dayOfWeek: 7, lineup: ['DJ Shiru'], rotation: ['Quintet Band', 'Vipi Band'], rotationAnchor: '2026-12-13' });
+	assert.equal(inRotation(sundays, ['quintet band ']), 'Quintet Band');
+	assert.equal(inRotation(sundays, act.names), null);
+	assert.equal(asksScope(sundays), false);
+	assert.equal(clashLine(sundays, 'Afro Club Kasangati'), 'Afro Club Kasangati already has Live Band Sundays, Sun, billed DJ Shiru + acts take turns: Quintet Band, Vipi Band');
 });

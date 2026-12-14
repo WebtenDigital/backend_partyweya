@@ -91,6 +91,8 @@ export async function loadWeek(week: string, db: Tx = prisma, { standingOnly = f
 				runningSince: kampalaDate(r.runningSince),
 				firstConfirmedAt: kampalaDate(r.firstConfirmedAt),
 				rotatingAct: r.rotatingAct,
+				rotation: r.rotation,
+				rotationAnchor: r.rotationAnchor ? isoDate(r.rotationAnchor) : null,
 				attendedAt: r.attendedAt ? isoDate(r.attendedAt) : null,
 				attendedBy: r.attendedBy,
 				clearsF2: r.clearsF2,

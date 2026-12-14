@@ -19,6 +19,13 @@ export const load: PageServerLoad = async ({ url }) => {
 			FROM "Residency" r JOIN "Venue" v ON v."id" = r."venueId", unnest(r."lineup") n
 			WHERE btrim(n) <> ''
 			UNION ALL
+			-- Acts that take turns: the night counts for each of them — "Sundays, alternating".
+			SELECT btrim(n), 'r:' || r."id", v."name",
+			       (ARRAY['Mondays','Tuesdays','Wednesdays','Thursdays','Fridays','Saturdays','Sundays'])[r."dayOfWeek"] || ', alternating'
+			         || CASE WHEN r."active" THEN '' ELSE ' (stopped — ' || coalesce(r."stoppedReason", 'no reason recorded') || ')' END
+			FROM "Residency" r JOIN "Venue" v ON v."id" = r."venueId", unnest(r."rotation") n
+			WHERE btrim(n) <> ''
+			UNION ALL
 			SELECT btrim(n), 'o:' || o."id", v."name",
 			       o."eventName" || CASE WHEN o."status" = 'CANCELLED' THEN ' (cancelled)' ELSE '' END
 			FROM "Occurrence" o JOIN "Venue" v ON v."id" = o."venueId", unnest(o."lineup") n

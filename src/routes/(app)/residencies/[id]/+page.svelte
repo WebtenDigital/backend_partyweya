@@ -8,6 +8,7 @@
 	import OrganiserPicker from '#lib/components/OrganiserPicker.svelte';
 	import PerksEditor, { toRows, type PerkRow } from '#lib/components/PerksEditor.svelte';
 	import LineupInput from '#lib/components/LineupInput.svelte';
+	import RotationEditor from '#lib/components/RotationEditor.svelte';
 	import PricesEditor from '#lib/components/PricesEditor.svelte';
 	import NewActsPrompt from '#lib/components/NewActsPrompt.svelte';
 	import { splitLineup } from '#lib/build/acts.js';
@@ -29,7 +30,8 @@
 		start: r.startTime ?? '',
 		register: r.register as string,
 		lineup: [...r.lineup],
-		notes: r.notes ?? ''
+		notes: r.notes ?? '',
+		actMode: (r.rotation.length >= 2 ? 'turns' : r.rotatingAct ? 'rotating' : 'resident') as 'resident' | 'rotating' | 'turns'
 	});
 	// svelte-ignore state_referenced_locally
 	let rows = $state<PerkRow[]>(toRows(data.perks));
@@ -68,6 +70,12 @@
 	const unchanged = $derived(fields.lineup.join('|') === r.lineup.join('|'));
 	const billingLine = $derived(unchanged ? data.billing : fields.lineup.join(', '));
 	let lineupEl = $state<LineupInput>();
+	let rotationEl = $state<RotationEditor>();
+	const ACT_MODES = [
+		['resident', 'One act every week', 'the resident act — or none known'],
+		['rotating', 'Different act every week', 'each week’s act goes on that date, never here'],
+		['turns', 'Acts take turns', 'two or more acts alternate, in order']
+	] as const;
 
 	let saving = $state(false);
 	let stopping = $state(false);
@@ -89,7 +97,7 @@
 	action="?/save"
 	bind:this={formEl}
 	use:enhance={({ cancel }) => {
-		if (!lineupEl?.confirm()) return cancel();
+		if (!lineupEl?.confirm() || (fields.actMode === 'turns' && rotationEl && !rotationEl.confirm())) return cancel();
 		saving = true;
 		return async ({ update }) => {
 			await update({ reset: false });
@@ -178,11 +186,35 @@
 				{#key `${r.updatedAt}-${lineupKey}`}
 					<LineupInput bind:this={lineupEl} value={fields.lineup} bind:names={fields.lineup} suggestions={data.suggestions} placeholder="The Clan Band" onresolved={() => formEl.requestSubmit()} />
 				{/key}
-				<!-- Not exclusive with a resident act: a house band plus a weekly guest is the common shape. -->
-				<input type="hidden" name="rotatingAct_sent" value="1" />
-				<label class="flex min-h-11 items-center gap-2 text-sm">
-					<input type="checkbox" name="rotatingAct" checked={r.rotatingAct} /> Different act every week — each week’s act goes on that date, never here
-				</label>
+				<!-- The act's shape. The lineup above stays in every case: a house DJ bills alongside a weekly guest, or whoever's turn it is. -->
+				<fieldset class="space-y-1">
+					{#each ACT_MODES as [k, word, hint] (k)}
+						<label class="flex min-h-11 items-center gap-2 text-sm">
+							<input type="radio" name="actMode" value={k} bind:group={fields.actMode} /> {word} <span class="text-xs text-dim">— {hint}</span>
+						</label>
+					{/each}
+				</fieldset>
+				{#if fields.actMode === 'turns'}
+					{#if fields.lineup.length}<p class="text-xs text-dim">The names above bill every week alongside whoever’s turn it is — whose turn it is comes first.</p>{/if}
+					{#key r.updatedAt}
+						<RotationEditor
+							bind:this={rotationEl}
+							rule={{ lineup: fields.lineup, dayOfWeek: Number(fields.day), recurrence: r.recurrence, anchorDate: r.anchorDate, monthlyOrdinal: r.monthlyOrdinal }}
+							rotation={r.rotation}
+							rotationAnchor={r.rotationAnchor}
+							today={data.today}
+							suggestions={data.suggestions}
+							clashes={data.clashes}
+							onresolved={() => formEl.requestSubmit()}
+						/>
+					{/key}
+				{/if}
+				{#if data.clashes.length}
+					<!-- As saved: the next six dates, against every other venue's nights. -->
+					<ul class="space-y-0.5 rounded-md border border-energy/40 bg-energy/5 px-3 py-2 text-xs text-energy">
+						{#each data.clashes as c (`${c.date}|${c.act}|${c.venueName}`)}<li>⚠ {shortDate(c.date)}: {c.act} is also on at {c.venueName} this date — on that date’s call note</li>{/each}
+					</ul>
+				{/if}
 				{#if fields.lineup.length > 1}<p class="text-xs text-dim">Billed as: <span class="text-fg">{billingLine}</span>{unchanged ? '' : ' — the connecting words come from each act’s role once saved'}</p>{/if}
 				{#if form?.newNames?.length && !saving}<NewActsPrompt names={form.newNames} />{/if}
 				{#if movedFrom}

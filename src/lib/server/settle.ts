@@ -11,14 +11,23 @@ import { CALLER_NAME } from '$app/env/private';
 import type { Tx } from './db.js';
 import type { ClaimType, Prisma, Source } from '../../generated/prisma/client';
 import { claimFor, sourceAfter } from '../provenance.js';
-import { lineupTransfers } from './provenance.js';
+import { lineupTransfers, ruleTransfers } from './provenance.js';
 import { Invalid, slug } from './forms.js';
 import { asDate, isoDate } from './register.js';
-import { claimLineupOn, lineupOn } from '../build/actsOn.js';
-
-/** What a standing night's act needs, read for lineupOn / claimLineupOn. */
-export const RULE_ACTS = { lineup: true, rotatingAct: true } as const;
+import { anchorFor, claimLineupOn, lineupOn, ruleActs, ruleLineupOn, type RuleActs } from '../build/actsOn.js';
 import { savePrices, type ParsedPrice } from './price.js';
+
+/** What a standing night's act needs — its lineup, and for acts that take turns, the rotation and the rule's dates — read for actsOn.ts. */
+export const RULE_ACTS = {
+	lineup: true,
+	rotatingAct: true,
+	rotation: true,
+	rotationAnchor: true,
+	dayOfWeek: true,
+	recurrence: true,
+	anchorDate: true,
+	monthlyOrdinal: true
+} as const;
 
 /**
  * The provenance a write stores: the source after this report (attendance is
@@ -28,6 +37,25 @@ import { savePrices, type ParsedPrice } from './price.js';
 export async function provenance(tx: Tx, billed: string[], stored: Source | null, reported: Source) {
 	const kept = sourceAfter(stored, reported);
 	return { source: kept, claimType: claimFor(kept, await lineupTransfers(billed, tx)) };
+}
+
+/** A standing night's own provenance: as provenance(), its claim judged on every turn when acts take turns (ruleTransfers). */
+export async function ruleProvenance(tx: Tx, rule: RuleActs, stored: Source | null, reported: Source) {
+	const kept = sourceAfter(stored, reported);
+	return { source: kept, claimType: claimFor(kept, await ruleTransfers(rule, tx)) };
+}
+
+/**
+ * A confirmed date of a night whose acts take turns carries that turn's act on
+ * its own row: what public_events (confirmed dated rows only) bills, and why a
+ * later re-anchor moves only the dates not yet confirmed. Called by every
+ * confirm path; a row with its own lineup (a swap) is left as it is.
+ */
+export async function fillTurn(tx: Tx, occurrenceId: string) {
+	const o = await tx.occurrence.findUniqueOrThrow({ where: { id: occurrenceId }, select: { status: true, lineup: true, date: true, residency: { select: RULE_ACTS } } });
+	if (o.status !== 'CONFIRMED' || o.lineup.length || !o.residency?.rotation.length) return;
+	const lineup = ruleLineupOn(ruleActs(o.residency), isoDate(o.date));
+	if (lineup.length) await tx.occurrence.update({ where: { id: occurrenceId }, data: { lineup } });
 }
 
 /** A dated night's readable id, like the sheet's: the-silo-daycation-2026-10-25 — the venue's id prefixed on a clash. */
@@ -44,11 +72,11 @@ export async function occurrenceId(tx: Tx, eventName: string, date: string, venu
 export async function confirmStanding(
 	tx: Tx,
 	where: { id: string; venueId: string },
-	o: { reported: Source; stored: Source | null; billed: string[]; now: Date; data?: Prisma.ResidencyUncheckedUpdateInput }
+	o: { reported: Source; stored: Source | null; rule: RuleActs; now: Date; data?: Prisma.ResidencyUncheckedUpdateInput }
 ) {
 	return tx.residency.update({
 		where,
-		data: { ...o.data, lastConfirmed: o.now, ...(await provenance(tx, o.billed, o.stored, o.reported)) }
+		data: { ...o.data, lastConfirmed: o.now, ...(await ruleProvenance(tx, o.rule, o.stored, o.reported)) }
 	});
 }
 
@@ -104,6 +132,7 @@ export async function dateRow(
 			confirmedBy: by
 		}
 	});
+	await fillTurn(tx, id); // confirmed: a rotation night's date carries its turn
 	return id;
 }
 
@@ -129,18 +158,20 @@ async function rowFor(tx: Tx, night: NightRef, who: Who) {
  */
 export async function confirmNight(tx: Tx, night: NightRef, who: Who) {
 	if ('residencyId' in night) {
-		const r = await tx.residency.findUniqueOrThrow({ where: { id: night.residencyId }, select: { venueId: true, source: true, lineup: true, rotatingAct: true } });
-		const rule = await confirmStanding(tx, { id: night.residencyId, venueId: r.venueId }, { reported: who.reported, stored: r.source, billed: r.rotatingAct ? [] : r.lineup, now: who.now });
+		const r = await tx.residency.findUniqueOrThrow({ where: { id: night.residencyId }, select: { venueId: true, source: true, ...RULE_ACTS } });
+		const rule = await confirmStanding(tx, { id: night.residencyId, venueId: r.venueId }, { reported: who.reported, stored: r.source, rule: ruleActs(r), now: who.now });
 		const dated = await tx.occurrence.findFirst({ where: { residencyId: night.residencyId, date: asDate(night.date), status: { not: 'CANCELLED' } }, select: { id: true } });
 		if (dated) await confirmNight(tx, { occurrenceId: dated.id }, who);
 		return rule;
 	}
 	const o = await tx.occurrence.findUniqueOrThrow({ where: { id: night.occurrenceId }, select: { source: true, lineup: true, date: true, residency: { select: RULE_ACTS } } });
-	const billed = claimLineupOn(o.residency, o.lineup, isoDate(o.date));
-	return tx.occurrence.update({
+	const billed = claimLineupOn(o.residency && ruleActs(o.residency), o.lineup, isoDate(o.date));
+	const done = await tx.occurrence.update({
 		where: { id: night.occurrenceId },
 		data: { status: 'CONFIRMED', confirmedOn: who.now, confirmedBy: who.by ?? CALLER_NAME, ...(await provenance(tx, billed, o.source, who.reported)) }
 	});
+	await fillTurn(tx, night.occurrenceId);
+	return done;
 }
 
 /** A start time: this date only (a dated row), or the standing night's own (every week). */
@@ -167,6 +198,37 @@ export async function setDateLineup(tx: Tx, night: NightRef, lineup: string[], w
 	return tx.occurrence.update({ where: { id }, data: { lineup, ...(await provenance(tx, lineup, o.source, who.reported)) } });
 }
 
+// ─── Acts that take turns: the two answers when the order and the week disagree ───
+
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+async function rotationOf(tx: Tx, residencyId: string, act: string) {
+	const r = await tx.residency.findUniqueOrThrow({ where: { id: residencyId }, select: { eventName: true, ...RULE_ACTS } });
+	if (!r.rotation.some((n) => same(n, act))) throw new Invalid(`${act} isn’t one of the acts that take turns on ${r.eventName}.`);
+	return { r, rule: ruleActs(r) };
+}
+
+/** "Swap this week only": another of the night's acts on that date — its own row's lineup; the order is untouched. */
+export async function swapTurn(tx: Tx, night: { residencyId: string; date: string }, act: string, who: Who) {
+	const { rule } = await rotationOf(tx, night.residencyId, act);
+	return setDateLineup(tx, night, [act, ...rule.lineup.filter((n) => !same(n, act))], who);
+}
+
+/**
+ * "The order has moved": re-anchor so `date` is `act`'s turn; every later week
+ * follows. Dates already confirmed keep the act written on them (fillTurn);
+ * `date`'s own row, if it carries the old turn, takes the new one.
+ */
+export async function reanchor(tx: Tx, night: { residencyId: string; date: string }, act: string) {
+	const { r, rule } = await rotationOf(tx, night.residencyId, act);
+	const anchor = anchorFor(rule, night.date, act);
+	await tx.residency.update({ where: { id: night.residencyId }, data: { rotationAnchor: asDate(anchor) } });
+	const row = await tx.occurrence.findFirst({ where: { residencyId: night.residencyId, date: asDate(night.date), status: { not: 'CANCELLED' } }, select: { id: true, lineup: true } });
+	if (row?.lineup.length && r.rotation.some((n) => same(n, row.lineup[0])) && !same(row.lineup[0], act))
+		await tx.occurrence.update({ where: { id: row.id }, data: { lineup: [act, ...row.lineup.slice(1).filter((n) => !same(n, act))] } });
+	return anchor;
+}
+
 /** Off that date: the dated row CANCELLED — the standing night drops out that week, every other week untouched. */
 export async function cancelDate(tx: Tx, night: NightRef, who: Who) {
 	const id = await rowFor(tx, night, who);
@@ -179,10 +241,10 @@ export async function cancelDate(tx: Tx, night: NightRef, who: Who) {
  * re-derived from who's still billed (an act that transferred may have gone).
  */
 export async function removeFromStandingLineup(tx: Tx, residencyId: string, names: string[]) {
-	const r = await tx.residency.findUniqueOrThrow({ where: { id: residencyId }, select: { lineup: true, source: true, rotatingAct: true } });
+	const r = await tx.residency.findUniqueOrThrow({ where: { id: residencyId }, select: { source: true, ...RULE_ACTS } });
 	const gone = new Set(names.map((n) => n.trim().toLowerCase()));
 	const lineup = r.lineup.filter((n) => !gone.has(n.trim().toLowerCase()));
-	return tx.residency.update({ where: { id: residencyId }, data: { lineup, claimType: claimFor(r.source, await lineupTransfers(r.rotatingAct ? [] : lineup, tx)) } });
+	return tx.residency.update({ where: { id: residencyId }, data: { lineup, claimType: claimFor(r.source, await ruleTransfers(ruleActs({ ...r, lineup }), tx)) } });
 }
 
 /**
@@ -217,7 +279,7 @@ export async function addActToNight(
 	const withAct = (lineup: string[]) => (lineup.some((n) => n.trim().toLowerCase() === name.trim().toLowerCase()) ? lineup : [...lineup, name]);
 	const onDated = async (id: string) => {
 		const o = await tx.occurrence.findUniqueOrThrow({ where: { id }, select: { lineup: true, source: true, date: true, residencyId: true, residency: { select: RULE_ACTS } } });
-		const lineup = withAct(lineupOn(o.residency, o.lineup, isoDate(o.date)));
+		const lineup = withAct(lineupOn(o.residency && ruleActs(o.residency), o.lineup, isoDate(o.date)));
 		await tx.occurrence.update({ where: { id }, data: { lineup, claimType: claimFor(o.source, await lineupTransfers(lineup, tx)) } });
 		return { occurrenceId: id, residencyId: o.residencyId, lineup };
 	};
@@ -225,12 +287,13 @@ export async function addActToNight(
 
 	const r = await tx.residency.findUniqueOrThrow({
 		where: { id: night.residencyId },
-		select: { venueId: true, eventName: true, category: true, lineup: true, source: true, rotatingAct: true, lastConfirmed: true }
+		select: { venueId: true, eventName: true, category: true, source: true, lastConfirmed: true, ...RULE_ACTS }
 	});
+	const rule = ruleActs(r);
 	// "Every week": the standing lineup — never a rotating night's (its act is that date's).
 	if (night.everyWeek && !r.rotatingAct) {
 		const lineup = withAct(r.lineup);
-		await tx.residency.update({ where: { id: night.residencyId }, data: { lineup, claimType: claimFor(r.source, await lineupTransfers(lineup, tx)) } });
+		await tx.residency.update({ where: { id: night.residencyId }, data: { lineup, claimType: claimFor(r.source, await ruleTransfers({ ...rule, lineup }, tx)) } });
 		return { occurrenceId: null, residencyId: night.residencyId, lineup };
 	}
 	// This week only, or a rotating night's act: that date's row if there is one, else one in the state the date reads now.
@@ -239,7 +302,7 @@ export async function addActToNight(
 	if (found) return onDated(found.id);
 	let id = `${night.residencyId}-${night.date}`;
 	if (await tx.occurrence.findUnique({ where: { id } })) id = `${id}-act`;
-	const lineup = withAct(r.lineup);
+	const lineup = withAct(ruleLineupOn(rule, night.date)); // that date's billing — whose turn it is, on a rotation — plus the act
 	await tx.occurrence.create({
 		data: {
 			id,

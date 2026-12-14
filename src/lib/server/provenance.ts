@@ -4,7 +4,7 @@
 
 import { prisma } from './prisma.js';
 import type { Tx } from './db.js';
-import { claimLineupOn, ruleClaimLineup, type RuleActs } from '../build/actsOn.js';
+import { claimLineupOn, ruleClaimLineup, turnLineups, type RuleActs } from '../build/actsOn.js';
 
 /**
  * The lineup a date's claim is judged on — the same rule as the TRANSFERRED
@@ -16,6 +16,21 @@ export const billedLineup = (own: string[], rule: RuleActs | null | undefined, d
 
 /** A standing night's own claim: a rotating one is never judged on a name. */
 export const ruleBills = (rule: RuleActs) => ruleClaimLineup(rule);
+
+/**
+ * Does a standing night's own claim transfer? A rotating night never; a night
+ * whose acts take turns only if every turn does (each act billed with the
+ * rest of the lineup) — whoever's turn it is; otherwise its lineup's.
+ * The same as the TRANSFERRED trigger.
+ */
+export async function ruleTransfers(rule: RuleActs, db: Tx = prisma): Promise<boolean> {
+	if (rule.rotatingAct) return false;
+	if (await lineupTransfers(ruleClaimLineup(rule), db)) return true;
+	const turns = turnLineups(rule);
+	if (!turns.length) return false;
+	for (const t of turns) if (!(await lineupTransfers(t, db))) return false;
+	return true;
+}
 
 export async function lineupTransfers(lineup: string[], db: Tx = prisma): Promise<boolean> {
 	if (!lineup.length) return false;

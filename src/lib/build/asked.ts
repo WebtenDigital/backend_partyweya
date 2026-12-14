@@ -33,6 +33,7 @@ export interface AskedNight {
 	runningSince?: string | null; //   a standing night's
 	lineup: string[];
 	rotatingAct?: boolean; //          a standing night's recorded "different act every week"
+	rotation?: string[]; //            a standing night's acts that take turns
 }
 
 export interface AskedVenue {
@@ -47,8 +48,8 @@ export function notAsked(night: AskedNight | null, venue: AskedVenue): Set<CallO
 	const empty = (v: unknown) => v == null || v === '' || (Array.isArray(v) && v.length === 0);
 	if (night) {
 		for (const k of ['startTime', 'endTime', 'prices'] as const) if (empty(night[k])) gaps.add(k);
-		// No act AND not recorded as rotating is never-asked; "different every week" is an answer.
-		if (empty(night.lineup) && !night.rotatingAct) gaps.add('lineup');
+		// No act AND not recorded as rotating is never-asked; "different every week" is an answer, and so are acts that take turns.
+		if (empty(night.lineup) && !night.rotatingAct && empty(night.rotation)) gaps.add('lineup');
 		// Offers on file answer it; so does "none", which only offersAskedAt can hold.
 		if (empty(night.offersAskedAt) && empty(night.perks)) gaps.add('perks');
 		if (night.kind === 'standing') {

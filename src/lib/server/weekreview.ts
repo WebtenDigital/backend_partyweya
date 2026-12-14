@@ -17,8 +17,11 @@ import * as settle from './settle.js';
 import { matchSender } from '../inbox/match.js';
 import { threadOf } from '../inbox/thread.js';
 import { parsePrices as readPrices } from '../build/import.js';
-import { addDays } from '../build/week.js';
-import { lineupOn } from '../build/actsOn.js';
+import { addDays, shortDate } from '../build/week.js';
+import { lineupOn, ruleActs, turnOn } from '../build/actsOn.js';
+import { RULE_ACTS } from './settle.js';
+import { clashesOn, noteClashes } from './clashes.js';
+import { clashNote } from '../build/actsOn.js';
 import { firstRun, isoDay, mondayOf, standingRule, type StandingRule } from '../build/add.js';
 import { toE164 } from '../phones.js';
 import {
@@ -28,6 +31,7 @@ import {
 	clashes,
 	joinDate,
 	joinTarget,
+	inRotation,
 	type JoinScope,
 	type VenueNight,
 	type Wanted,
@@ -38,6 +42,8 @@ import {
 	nightKey,
 	refOf,
 	writeAction,
+	offTurn,
+	offTurnNote,
 	type ParsedPrice,
 	type Writes,
 	planApply,
@@ -61,7 +67,20 @@ const asDate = (d: string) => new Date(`${d}T00:00:00Z`);
 
 /** The week's nights as the review shows them: the Build screen's rows, plus the ones taken off that week. */
 export async function weekNights(week: string, db: Tx = prisma): Promise<NightRow[]> {
-	const { rows } = await loadWeek(week, db);
+	const days = [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(week, i));
+	const [{ rows }, rotating, { clashes }] = await Promise.all([
+		loadWeek(week, db),
+		db.residency.findMany({ where: { NOT: { rotation: { isEmpty: true } } }, select: { id: true, ...RULE_ACTS } }),
+		clashesOn(days, db)
+	]);
+	// One act at two venues the same date: each night says where else it's on.
+	const clashLines = (key: string) => clashes.filter((c) => c.key === key).map((c) => clashNote(c).replace(/^Week review: /, ''));
+	// Nights whose acts take turns: the order, and whose turn each date is by it.
+	const rules = new Map(rotating.map((r) => [r.id, ruleActs(r)]));
+	const turns = (residencyId: string | null, date: string) => {
+		const rule = residencyId ? rules.get(residencyId) : undefined;
+		return rule ? { rotation: rule.rotation ?? [], turn: turnOn(rule, date) } : { rotation: [], turn: null };
+	};
 	const nights: NightRow[] = rows.map((r) => {
 		const occurrenceId = r.kind === 'STANDING' ? null : r.key;
 		const residencyId = r.residencyId ?? null;
@@ -78,17 +97,19 @@ export async function weekNights(week: string, db: Tx = prisma): Promise<NightRo
 			billing: r.billing,
 			// Confirmed — even if it still needs a time or a register to publish — or not.
 			state: r.state === 'publishable' || r.state === 'needs-time' ? 'confirmed' : 'lead',
-			missing: r.missing
+			missing: r.missing,
+			...turns(residencyId, r.date),
+			clashes: clashLines(nightKey({ residencyId, occurrenceId, date: r.date }))
 		};
 	});
 	// buildWeek drops a cancelled date; here it stays, as "off", so the off is visible.
 	const off = await db.occurrence.findMany({
 		where: { status: 'CANCELLED', date: { gte: asDate(week), lte: asDate(addDays(week, 6)) } },
-		select: { id: true, date: true, residencyId: true, eventName: true, startTime: true, lineup: true, venue: { select: { id: true, name: true } }, residency: { select: { lineup: true, startTime: true } } }
+		select: { id: true, date: true, residencyId: true, eventName: true, startTime: true, lineup: true, venue: { select: { id: true, name: true } }, residency: { select: { startTime: true, ...RULE_ACTS } } }
 	});
 	for (const o of off) {
 		const date = day(o.date);
-		const lineup = lineupOn(o.residency, o.lineup, date);
+		const lineup = lineupOn(o.residency && ruleActs(o.residency), o.lineup, date);
 		nights.push({
 			key: nightKey({ residencyId: o.residencyId, occurrenceId: o.id, date }),
 			residencyId: o.residencyId,
@@ -101,7 +122,8 @@ export async function weekNights(week: string, db: Tx = prisma): Promise<NightRo
 			lineup,
 			billing: lineup.join(', ') || null,
 			state: 'off',
-			missing: []
+			missing: [],
+			...turns(o.residencyId, date)
 		});
 	}
 	return nights;
@@ -248,6 +270,8 @@ export async function applyBlock(week: string, phone: string, choices: Choice[],
 		if (no) throw new Invalid(no);
 		if (p.action === 'TIME' && !TIME.test(p.value)) throw new Invalid(`${row.eventName}: a time like 21:00.`);
 		if (p.action === 'LINEUP' && !p.value) throw new Invalid(`${row.eventName}: who’s on — or choose Off.`);
+		if ((p.action === 'SWAP' || p.action === 'REANCHOR') && !row.rotation.some((a) => a.trim().toLowerCase() === p.value.trim().toLowerCase()))
+			throw new Invalid(`${row.eventName}: which of its acts — ${row.rotation.join(' or ')}?`);
 	}
 	const others = (await weekSettlements(week, prisma)).filter((s) => s.senderKind !== sender.kind);
 	const who = { reported: sourceOf(sender) as 'ACT' | 'OWNER' | 'MANAGER', now, by: CALLER_NAME };
@@ -259,7 +283,9 @@ export async function applyBlock(week: string, phone: string, choices: Choice[],
 			settle.setDatePrices(tx, ref, prices.map((x, sortOrder) => ({ id: null, label: x.label, amount: x.amount, timing: x.timing, availableUntil: null, perTable: x.perTable, seats: null, sortOrder })), who),
 		setDateLineup: (tx, ref, lineup) => settle.setDateLineup(tx, ref, lineup, who),
 		cancelDate: (tx, ref) => settle.cancelDate(tx, ref, who),
-		removeFromStandingLineup: (tx, id, names) => settle.removeFromStandingLineup(tx, id, names)
+		removeFromStandingLineup: (tx, id, names) => settle.removeFromStandingLineup(tx, id, names),
+		swapTurn: (tx, ref, act) => settle.swapTurn(tx, ref, act, who),
+		reanchor: (tx, ref, act) => settle.reanchor(tx, ref, act)
 	};
 
 	await prisma.$transaction(
@@ -289,6 +315,9 @@ export async function applyBlock(week: string, phone: string, choices: Choice[],
 						appliedBy: CALLER_NAME
 					}
 				});
+				// Named for an act whose turn it isn't (by the order): a disagreement, for Wednesday's call.
+				const named = offTurn(row, value?.lineup);
+				if (named && row.turn) await settle.appendCallNote(tx, ref, offTurnNote(sender.kind, named, row.turn), who);
 				// The other side said otherwise this week: the venue's word stands, and Wednesday calls.
 				const theirs = others.find((s) => s.key === row.key && s.value && ['CONFIRM', 'TIME', 'LINEUP'].includes(s.action));
 				if (value && theirs) {
@@ -297,6 +326,8 @@ export async function applyBlock(week: string, phone: string, choices: Choice[],
 					if (d) await settle.appendCallNote(tx, ref, `Week review: ${d}`, who);
 				}
 			}
+			// One act at two venues the same date, after these writes: noted on each night, for Wednesday.
+			await noteClashes(tx, [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(week, i)));
 		},
 		{ timeout: 30_000, maxWait: 10_000 }
 	);
@@ -310,12 +341,54 @@ export async function applyBlock(week: string, phone: string, choices: Choice[],
 	return plan.length;
 }
 
+/**
+ * An act of a night whose acts take turns says it plays a date the order gives
+ * another act: "swap this week only" (that date's row) or "the order has moved"
+ * (re-anchored). Either way it's a disagreement with the order, so it goes on
+ * the date's callNote for Wednesday's call. Without the choice nothing is saved.
+ */
+async function claimTurn(week: string, sender: Sender, target: VenueNight, date: string, act: string, move: 'swap' | 'reanchor' | null, evidence: string[], venueName: string, thisWeek: boolean) {
+	const turn = turnOn({ ...target, lineup: target.lineup }, date);
+	if (!turn) throw new Invalid(`${target.eventName} doesn’t run ${shortDate(date)}.`);
+	if (turn.trim().toLowerCase() === act.trim().toLowerCase()) throw new Invalid(`By the order it’s already ${act}’s turn on ${target.eventName}, ${shortDate(date)}.`);
+	if (!move) throw new Invalid(`By the order it’s ${turn}’s turn on ${shortDate(date)}, not ${act} — swap this week only, or has the order moved?`);
+	const who = { reported: 'ACT' as const, now: new Date(), by: CALLER_NAME };
+	const ref = { residencyId: target.id, date };
+	await prisma.$transaction(async (tx) => {
+		if (move === 'swap') await settle.swapTurn(tx, ref, act, who);
+		else await settle.reanchor(tx, ref, act);
+		await settle.appendCallNote(tx, ref, offTurnNote('act', act, turn), who);
+		await noteClashes(tx, [date]);
+		await tx.inboxSettlement.create({
+			data: {
+				week: asDate(week),
+				senderPhone: sender.phone,
+				senderKind: sender.kind,
+				occurrenceId: null,
+				residencyId: target.id,
+				date: asDate(date),
+				action: move === 'swap' ? 'SWAP' : 'REANCHOR',
+				value: { startTime: target.startTime, lineup: [act, ...target.lineup.filter((n) => n.trim().toLowerCase() !== act.trim().toLowerCase())] } as never,
+				messageIds: evidence,
+				appliedBy: CALLER_NAME
+			}
+		});
+	});
+	const when = `${target.eventName} at ${venueName}, ${shortDate(date)}`;
+	return {
+		message:
+			move === 'swap'
+				? `${act} plays ${when}${thisWeek ? ' (this week)' : ''} — this week only; the order stays. Noted for Wednesday’s call.`
+				: `The order has moved: ${act} plays ${when}, and the turns follow from there. Noted for Wednesday’s call.`
+	};
+}
+
 /** Every venue's nights the Add form's duplicate guard checks: active standing nights, and one-offs from the review week on. */
 export async function venueNights(week: string, db: Tx = prisma, venueId?: string): Promise<VenueNight[]> {
 	const [residencies, oneOffs] = await Promise.all([
 		db.residency.findMany({
 			where: { active: true, ...(venueId && { venueId }) },
-			select: { id: true, venueId: true, eventName: true, dayOfWeek: true, startTime: true, lineup: true, rotatingAct: true, recurrence: true, anchorDate: true, monthlyOrdinal: true }
+			select: { id: true, venueId: true, eventName: true, dayOfWeek: true, startTime: true, lineup: true, rotatingAct: true, recurrence: true, anchorDate: true, monthlyOrdinal: true, rotation: true, rotationAnchor: true }
 		}),
 		db.occurrence.findMany({
 			where: { residencyId: null, status: { not: 'CANCELLED' }, date: { gte: asDate(week) }, ...(venueId && { venueId }) },
@@ -323,7 +396,7 @@ export async function venueNights(week: string, db: Tx = prisma, venueId?: strin
 		})
 	]);
 	return [
-		...residencies.map((r) => ({ kind: 'residency' as const, ...r, date: null, anchorDate: r.anchorDate ? day(r.anchorDate) : null })),
+		...residencies.map((r) => ({ kind: 'residency' as const, ...r, date: null, anchorDate: r.anchorDate ? day(r.anchorDate) : null, rotationAnchor: r.rotationAnchor ? day(r.rotationAnchor) : null })),
 		...oneOffs.map((o) => ({
 			kind: 'occurrence' as const,
 			id: o.id,
@@ -357,6 +430,7 @@ export interface AddInput {
 	join: string | null; //           "residency:<id>" / "occurrence:<id>": add the act to that night instead
 	joinScope?: JoinScope; //         a standing night: this week only (default) or every week
 	separate: boolean; //             a new night though the venue already has one then
+	turnMove?: 'swap' | 'reanchor' | null; // an act of a turn-taking night, on another act's turn: this week only, or the order has moved
 }
 
 /**
@@ -398,6 +472,9 @@ export async function addNight(week: string, phone: string, input: AddInput): Pr
 		if (!target) throw new Invalid('That night isn’t one the venue has then — reload and try again.');
 		if (bills(target, sender.names)) throw new Invalid(`${sender.name} is already billed on ${target.eventName}.`);
 		const date = target.kind === 'occurrence' ? target.date! : joinDate(target, want, week, firstRun);
+		// One of the acts that take turns there, on a date the order gives another: a disagreement.
+		const mine = target.kind === 'residency' ? inRotation(target, sender.names) : null;
+		if (mine) return claimTurn(week, sender, target, date, mine, input.turnMove ?? null, evidence, venue!.name, inWeek(date));
 		const where = joinTarget(target, input.joinScope ?? 'date');
 		// One date's row is made in the state the date reads now (settle.addActToNight).
 		const dateConfirmed =
@@ -405,6 +482,7 @@ export async function addNight(week: string, phone: string, input: AddInput): Pr
 		await prisma.$transaction(async (tx) => {
 			const ref = target.kind === 'occurrence' ? { occurrenceId: target.id } : { residencyId: target.id, date, dateConfirmed, everyWeek: where === 'standing' };
 			const done = await settle.addActToNight(tx, ref, sender.name, { reported: 'ACT', now, by: CALLER_NAME });
+			await noteClashes(tx, [date]);
 			await tx.inboxSettlement.create({
 				data: {
 					week: asDate(week),
@@ -451,6 +529,7 @@ export async function addNight(week: string, phone: string, input: AddInput): Pr
 		};
 		// confirmed: null → a LEAD (a standing night with no confirmation), whoever's word it is.
 		const [made] = await createNights(tx, venueId, [night], how as Parameters<typeof createNights>[3]);
+		await noteClashes(tx, [start]);
 		await tx.inboxSettlement.create({
 			data: {
 				week: asDate(week),
@@ -503,7 +582,7 @@ export async function whyByVenue(week: string, db: Tx = prisma): Promise<Map<str
 
 // ─── The forms: shared by /inbox/week and a thread's own panel ───────────
 
-const ACTIONS = new Set(['CONFIRM', 'TIME', 'PRICE', 'LINEUP', 'OFF', 'REMOVE', 'LEAVE']);
+const ACTIONS = new Set(['CONFIRM', 'TIME', 'PRICE', 'LINEUP', 'OFF', 'REMOVE', 'SWAP', 'REANCHOR', 'LEAVE']);
 
 /**
  * The page posts every row as parallel lists (c_phone, c_key, c_action,
@@ -538,7 +617,8 @@ export async function addForm(f: FormData) {
 	if (!week || !phone) throw new Invalid('Which week, and whose reply?');
 	const repeat = s('repeat') as Repeat | null;
 	if (!repeat || !REPEATS.has(repeat)) throw new Invalid('Does it repeat — this date only, weekly, every other week, or monthly?');
-	const join = s('join');
+	// A turn-taking night's act on another's turn: "residency:<id>|swap" or "…|reanchor".
+	const [join, move] = (s('join') ?? '').split('|') as [string, string | undefined];
 	const category = s('category') ?? 'OTHER';
 	const register = s('register');
 	// Joining an existing night writes only the act's name: no category or register to give.
@@ -555,8 +635,9 @@ export async function addForm(f: FormData) {
 		eventName: s('name'),
 		category: category as Category,
 		register: (register ?? 'SOCIAL') as Register,
-		join,
+		join: join || null,
 		joinScope: s('joinScope') === 'standing' ? 'standing' : 'date',
-		separate: s('duplicate') === 'separate'
+		separate: s('duplicate') === 'separate',
+		turnMove: move === 'swap' ? 'swap' : move === 'reanchor' ? 'reanchor' : null
 	});
 }

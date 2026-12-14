@@ -15,6 +15,7 @@ export async function billedNames(): Promise<string[]> {
 	const rows = await prisma.$queryRaw<{ name: string }[]>`
 		SELECT DISTINCT btrim(n) AS name FROM (
 			SELECT unnest("lineup") AS n FROM "Residency"
+			UNION ALL SELECT unnest("rotation") FROM "Residency"
 			UNION ALL SELECT unnest("lineup") FROM "Occurrence"
 		) x WHERE btrim(n) <> '' ORDER BY 1`;
 	return rows.map((r) => r.name);

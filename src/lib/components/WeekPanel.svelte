@@ -19,9 +19,9 @@
 	import { enhance } from '$app/forms';
 	import type { ActionResult } from '$app/forms';
 	import {
-		ACT_ACTIONS,
-		VENUE_ACTIONS,
+		actionsFor,
 		actionWord,
+		inRotation,
 		asksScope,
 		bills,
 		clashLine,
@@ -39,6 +39,9 @@
 	import { nearVenues } from '#lib/build/import.js';
 	import { CATEGORIES, categoryLabel } from '#lib/build/categories.js';
 	import { dayHeading, shortDate } from '#lib/build/week.js';
+	import { turnOn } from '#lib/build/actsOn.js';
+	import { firstRun } from '#lib/build/add.js';
+	import { joinDate } from '#lib/inbox/weekreview.js';
 
 	let {
 		blocks,
@@ -59,7 +62,14 @@
 		c.action = action;
 		c.ticked = true;
 		// The inline field starts from the row as it stands.
-		c.value = action === 'TIME' ? (r.startTime ?? '') : action === 'LINEUP' ? r.lineup.join(', ') : '';
+		c.value =
+			action === 'TIME'
+				? (r.startTime ?? '')
+				: action === 'LINEUP'
+					? r.lineup.join(', ')
+					: action === 'SWAP' || action === 'REANCHOR'
+						? (r.rotation.find((a) => a !== r.turn) ?? '')
+						: '';
 	}
 	const chosen = $derived(Object.values(choices).filter((c) => c.ticked && c.action).length);
 	let busy = $state(false);
@@ -151,7 +161,6 @@
 	{/if}
 
 	{#each blocks as b (b.sender.phone)}
-		{@const actions = b.sender.kind === 'act' ? ACT_ACTIONS : VENUE_ACTIONS}
 		{@const leadOnly = b.sender.kind === 'venue' && (b.sender.via !== 'contact' || !b.sender.person)}
 		<section class="panel grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] {b.settled ? 'opacity-70' : ''}">
 			<!-- What they said -->
@@ -202,12 +211,14 @@
 							</p>
 						</div>
 						{#if r.billing}<p class="text-xs text-dim">{r.billing}</p>{/if}
+						{#if r.rotation.length >= 2 && r.residencyId}<p class="text-xs text-dim">Acts take turns ({r.rotation.join(' → ')}) — by the order it’s {r.turn ?? '—'}’s turn{r.lineup[0] && r.turn && r.lineup[0] !== r.turn ? `; billed ${r.lineup[0]} this week` : ''}.</p>{/if}
+						{#each r.clashes ?? [] as line (line)}<p class="text-xs text-energy">⚠ {line}</p>{/each}
 						{#if r.marker}<p class="font-mono text-[10px] {MARK[r.marker.status]}">{r.marker.who}: {r.marker.status}{r.marker.detail ? ` — ${r.marker.detail}` : ''}</p>{/if}
 						{#if r.suggestion}<p class="text-xs text-chill">{suggestionLine(r.suggestion)}</p>{/if}
 						{#if c}
 							<div class="flex flex-wrap items-center gap-1">
 								<label class="mr-1 inline-flex h-9 items-center gap-1 text-xs"><input type="checkbox" bind:checked={c.ticked} disabled={!c.action} /> tick</label>
-								{#each actions as a (a)}
+								{#each actionsFor(b.sender.kind, r) as a (a)}
 									<button
 										type="button"
 										class="h-9 rounded border px-2 text-xs {c.action === a ? 'border-chill bg-chill/15' : 'border-line text-dim hover:text-fg'}"
@@ -228,6 +239,11 @@
 								<input bind:value={c.value} class="input h-9 w-full text-xs" placeholder="Entry 20K · VIP 50K · Free" aria-label="Price this week" />
 							{:else if c.action === 'LINEUP'}
 								<input bind:value={c.value} class="input h-9 w-full text-xs" placeholder="Who’s on this week, comma-separated" aria-label="This week’s lineup" />
+							{:else if c.action === 'SWAP' || c.action === 'REANCHOR'}
+								<div class="flex flex-wrap items-center gap-2 text-xs">
+									<select bind:value={c.value} class="input h-9" aria-label="Whose turn">{#each r.rotation as a (a)}<option value={a}>{a}</option>{/each}</select>
+									<span class="text-dim">{c.action === 'SWAP' ? 'plays this date only — the order stays' : 'plays this date, and the turns follow from here'}{c.value && r.turn && c.value !== r.turn ? ` · by the order it’s ${r.turn}: noted for Wednesday’s call` : ''}</span>
+								</div>
 							{/if}
 						{/if}
 					</div>
@@ -286,7 +302,20 @@
 								{#each clash as n (n.id)}
 									<p>{clashLine(n, clashVenue)}</p>
 									{#if b.sender.kind === 'act'}
-										{#if bills(n, b.sender.names)}<p class="text-dim">{b.sender.name} is already billed on it.</p>
+										{@const mine = n.kind === 'residency' ? inRotation(n, b.sender.names) : null}
+										{@const turnDate = mine && want ? joinDate(n, want, week, firstRun) : null}
+										{@const turn = turnDate ? turnOn(n, turnDate) : null}
+										{#if mine}
+											{#if !turn}<p class="text-dim">It doesn’t run that date.</p>
+											{:else if turn === mine}<p class="text-dim">By the order it’s already {mine}’s turn on {shortDate(turnDate!)}.</p>
+											{:else}
+												<p>By the order it’s {turn}’s turn on {shortDate(turnDate!)}, not {mine}. A cancelled week still uses a turn.</p>
+												<div class="flex flex-wrap gap-2">
+													<button form={f} name="join" value="{n.kind}:{n.id}|swap" formnovalidate class="btn h-9 text-xs" disabled={busy}>Swap this week only</button>
+													<button form={f} name="join" value="{n.kind}:{n.id}|reanchor" formnovalidate class="btn h-9 text-xs" disabled={busy}>The order has moved</button>
+												</div>
+											{/if}
+										{:else if bills(n, b.sender.names)}<p class="text-dim">{b.sender.name} is already billed on it.</p>
 										{:else}
 											{#if asksScope(n)}
 												<div class="flex flex-wrap gap-3">

@@ -367,6 +367,13 @@ model Residency {
   // week's act goes on that date's Occurrence, never here. Never tier A
   // (tier.ts); never TRANSFERRED without that date's named lineup (SQL trigger).
   rotatingAct   Boolean    @default(false)
+  // Acts that take turns, in order, as they bill themselves (resolved through
+  // act aliases like lineup). Empty, or 2+ with an anchor; never with
+  // rotatingAct. The turn on a date counts the night's own recurrence from the
+  // anchor (lib/build/actsOn.ts; SQL rotation_act() for the trigger). A cancelled
+  // week still uses a turn. The rest of `lineup` bills alongside, the turn first.
+  rotation       String[]  @default([])
+  rotationAnchor DateTime? @db.Date // a date the night falls on when rotation[0] plays
 
   occurrences  Occurrence[]
   perks        Perk[]
@@ -808,6 +815,8 @@ enum SettleAction {
   REMOVE
   LEAVE // chosen, and nothing written to the register
   ADD
+  SWAP //     a rotation night: another of its acts this week only
+  REANCHOR // a rotation night: the order has moved — this date is that act's turn
 }
 
 model InboxSettlement {

@@ -47,6 +47,9 @@
 	let rotating = $state(false);
 	let guest = $state<string[]>([]);
 	let guestEl = $state<LineupInput>();
+	// Acts that take turns: whose turn the venue says it is this week, and — if not the order's — what that means.
+	let turnPick = $state('');
+	let turnMove = $state<'' | 'swap' | 'reanchor'>('');
 	function pick(m: typeof mode) {
 		mode = m;
 	}
@@ -102,7 +105,11 @@
 	$effect(() => {
 		lineup = mode === 'standing' ? [...(residency?.lineup ?? [])] : [...(occurrence?.lineup ?? [])];
 		rotating = residency?.rotatingAct ?? false;
+		turnPick = residency?.turn ?? '';
+		turnMove = '';
 	});
+	const takesTurns = $derived((residency?.rotation.length ?? 0) >= 2);
+	const offTurn = $derived(takesTurns && !!residency?.turn && !!turnPick && turnPick !== residency.turn);
 	// The build week's date of this standing night, and who is billed on it so far.
 	const thisWeek = $derived(residency ? addDays(data.week, residency.dayOfWeek - 1) : null);
 	const thisWeeksAct = $derived(data.occurrences.find((o) => o.residencyId === residency?.id && o.date === thisWeek)?.lineup ?? []);
@@ -343,7 +350,9 @@
 							<!-- The act. Three shapes: a resident, a different act every week, or both — a house band plus a guest. -->
 							<div class="space-y-2">
 								<p class="text-sm">
-									{#if rotating && residency?.lineup.length}
+									{#if takesTurns && thisWeek}
+										“Is it {residency?.turn} this {dayHeading(thisWeek).split(' ')[0]}?”
+									{:else if rotating && residency?.lineup.length}
 										“Still {residency.lineup.join(', ')}? And who’s the guest this week?”
 									{:else if rotating}
 										“Who’s on this week?”
@@ -355,15 +364,37 @@
 									<NotAsked when={gaps.has('lineup')} />
 								</p>
 								<input type="hidden" name="s_rotating" value={rotating ? '1' : ''} />
-								<div class="field"><span>The resident act — leave it as it is if it hasn’t changed{rotating ? '; empty if there’s no house act' : ''}</span>
+								{#if takesTurns && thisWeek}
+									<!-- Acts take turns: this week's is the order's unless the venue says otherwise. -->
+									<div class="space-y-2 rounded-md border border-line p-3">
+										<label class="field">
+											<span>This week’s act — {dayHeading(thisWeek)} · {residency?.rotation.join(' / ')} take turns</span>
+											<select name="s_turn" bind:value={turnPick} class="input">
+												{#each residency?.rotation ?? [] as a (a)}<option value={a}>{a}{a === residency?.turn ? ' — their turn by the order' : ''}</option>{/each}
+											</select>
+										</label>
+										{#if offTurn}
+											<input type="hidden" name="s_turnMove" value={turnMove} />
+											<p class="text-xs text-social">By the order it’s {residency?.turn}’s turn. Which is it?</p>
+											<div class="flex flex-wrap gap-2">
+												<button type="button" class="h-11 rounded-md border px-3 text-sm {turnMove === 'swap' ? 'border-chill bg-chill/10' : 'border-line text-dim hover:text-fg'}" onclick={() => (turnMove = 'swap')}>Swap this week only</button>
+												<button type="button" class="h-11 rounded-md border px-3 text-sm {turnMove === 'reanchor' ? 'border-chill bg-chill/10' : 'border-line text-dim hover:text-fg'}" onclick={() => (turnMove = 'reanchor')}>The order has moved</button>
+											</div>
+											<p class="text-xs text-dim">{turnMove === 'swap' ? `${turnPick} this week; the order carries on as before.` : turnMove === 'reanchor' ? `From this week the order follows ${turnPick}; dates already confirmed keep their act.` : ''}</p>
+										{/if}
+									</div>
+								{/if}
+								<div class="field"><span>{takesTurns ? 'Also billed every week — a resident DJ or host, beside whoever’s turn it is' : `The resident act — leave it as it is if it hasn’t changed${rotating ? '; empty if there’s no house act' : ''}`}</span>
 									<LineupInput bind:this={lineupEl} name="s_lineup" value={residency?.lineup ?? []} bind:names={lineup} suggestions={data.suggestions} placeholder="The Clan Band" onresolved={() => formEl.requestSubmit()} />
 								</div>
-								<button
-									type="button"
-									class="h-11 rounded-md border px-3 text-sm {rotating ? 'border-chill bg-chill/10 text-fg' : 'border-line text-dim hover:border-dim hover:text-fg'}"
-									aria-pressed={rotating}
-									onclick={() => (rotating = !rotating)}>{rotating ? '✓ ' : ''}Different act every week</button
-								>
+								{#if !takesTurns}
+									<button
+										type="button"
+										class="h-11 rounded-md border px-3 text-sm {rotating ? 'border-chill bg-chill/10 text-fg' : 'border-line text-dim hover:border-dim hover:text-fg'}"
+										aria-pressed={rotating}
+										onclick={() => (rotating = !rotating)}>{rotating ? '✓ ' : ''}Different act every week</button
+									>
+								{/if}
 								{#if rotating && thisWeek}
 									<!-- Asked every week. It goes on that date, never the standing night: the rule must not collect names. -->
 									<div class="field">

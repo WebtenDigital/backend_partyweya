@@ -73,6 +73,8 @@ export interface ResidencyIn {
 	runningSince?: string | null; //   for the tier, which sets how long a confirmation holds
 	firstConfirmedAt?: string | null;
 	rotatingAct?: boolean;
+	rotation?: string[]; //           acts that take turns (actsOn.ts): the date's billing follows the turn
+	rotationAnchor?: string | null;
 	attendedAt: string | null; // YYYY-MM-DD — the night we were in the room
 	attendedBy: string | null;
 	clearsF2: boolean | null; // Rule F2, judged in the room — gates recommendation, not publication

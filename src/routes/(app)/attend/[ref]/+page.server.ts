@@ -1,3 +1,4 @@
+import { ruleActs, ruleLineupOn } from '#lib/build/actsOn.js';
 import { error, fail, redirect } from '@sveltejs/kit';
 import { prisma, ConversationTest, Register } from '#lib/server/prisma.js';
 import { Invalid, failureMessage, money, oneOf, text, time } from '#lib/server/forms.js';
@@ -36,7 +37,8 @@ export const load: PageServerLoad = async ({ params, url }) => {
 			dayOfWeek: n.kind === 'residency' ? n.residency.dayOfWeek : null,
 			date,
 			venue: { id: n.venue.id, name: n.venue.name, zone: n.venue.zoneName },
-			said: n.said,
+			// Who the rule bills on that date — whose turn it is, when acts take turns.
+			said: n.kind === 'residency' ? { ...n.said, lineup: ruleLineupOn(ruleActs(n.residency), date) } : n.said,
 			// The prediction, shown beside the judgement: the experiment on question 6.
 			predicted: {
 				register: n.venue.provisionalRegister,
