@@ -12,7 +12,7 @@ import type { Tx } from './db.js';
 import type { ClaimType, Prisma, Source } from '../../generated/prisma/client';
 import { claimFor, sourceAfter } from '../provenance.js';
 import { lineupTransfers } from './provenance.js';
-import { slug } from './forms.js';
+import { Invalid, slug } from './forms.js';
 import { asDate } from './register.js';
 import { savePrices, type ParsedPrice } from './price.js';
 
@@ -192,4 +192,63 @@ export async function appendCallNote(tx: Tx, night: NightRef, note: string, who:
 	if (o.callNote?.split('\n').includes(note)) return id;
 	await tx.occurrence.update({ where: { id }, data: { callNote: [o.callNote, note].filter(Boolean).join('\n') } });
 	return id;
+}
+
+/**
+ * An act added to a night already on file, from the act's own word (the week
+ * review's "Add [act] to this night"): their name joins the lineup. Not a
+ * confirmation: lastConfirmed, the status and the source stay, and the claim is
+ * re-derived from who's now billed. On a standing night it goes on one date's
+ * row ("this week only"), or on the rule's lineup (`everyWeek`) — never on a
+ * rotating night's rule. If that row has to be made, it's made in the state the
+ * date already reads (`dateConfirmed`), because a dated row's status decides the
+ * date, and joining must neither confirm a lead nor undo a confirmation.
+ */
+export async function addActToNight(
+	tx: Tx,
+	night: { occurrenceId: string } | { residencyId: string; date: string; dateConfirmed: boolean; everyWeek: boolean },
+	name: string,
+	who: Who
+): Promise<{ occurrenceId: string | null; residencyId: string | null; lineup: string[] }> {
+	const withAct = (lineup: string[]) => (lineup.some((n) => n.trim().toLowerCase() === name.trim().toLowerCase()) ? lineup : [...lineup, name]);
+	const onDated = async (id: string) => {
+		const o = await tx.occurrence.findUniqueOrThrow({ where: { id }, select: { lineup: true, source: true, residencyId: true, residency: { select: { lineup: true } } } });
+		const lineup = withAct(o.lineup.length ? o.lineup : (o.residency?.lineup ?? []));
+		await tx.occurrence.update({ where: { id }, data: { lineup, claimType: claimFor(o.source, await lineupTransfers(lineup, tx)) } });
+		return { occurrenceId: id, residencyId: o.residencyId, lineup };
+	};
+	if ('occurrenceId' in night) return onDated(night.occurrenceId);
+
+	const r = await tx.residency.findUniqueOrThrow({
+		where: { id: night.residencyId },
+		select: { venueId: true, eventName: true, category: true, lineup: true, source: true, rotatingAct: true, lastConfirmed: true }
+	});
+	// "Every week": the standing lineup — never a rotating night's (its act is that date's).
+	if (night.everyWeek && !r.rotatingAct) {
+		const lineup = withAct(r.lineup);
+		await tx.residency.update({ where: { id: night.residencyId }, data: { lineup, claimType: claimFor(r.source, await lineupTransfers(lineup, tx)) } });
+		return { occurrenceId: null, residencyId: night.residencyId, lineup };
+	}
+	// This week only, or a rotating night's act: that date's row if there is one, else one in the state the date reads now.
+	const found = await tx.occurrence.findFirst({ where: { residencyId: night.residencyId, date: asDate(night.date) }, select: { id: true, status: true } });
+	if (found?.status === 'CANCELLED') throw new Invalid(`${r.eventName} is off on ${night.date} — nothing to add the act to.`);
+	if (found) return onDated(found.id);
+	let id = `${night.residencyId}-${night.date}`;
+	if (await tx.occurrence.findUnique({ where: { id } })) id = `${id}-act`;
+	const lineup = withAct(r.lineup);
+	await tx.occurrence.create({
+		data: {
+			id,
+			venueId: r.venueId,
+			residencyId: night.residencyId,
+			date: asDate(night.date),
+			eventName: r.eventName,
+			category: r.category,
+			lineup,
+			source: r.source,
+			claimType: claimFor(r.source, await lineupTransfers(lineup, tx)),
+			...(night.dateConfirmed ? { status: 'CONFIRMED', confirmedOn: r.lastConfirmed ?? who.now, confirmedBy: who.by ?? CALLER_NAME } : { status: 'LEAD' })
+		}
+	});
+	return { occurrenceId: id, residencyId: night.residencyId, lineup };
 }

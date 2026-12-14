@@ -1,6 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { CALLER_NAME } from '$app/env/private';
-import { prisma, Category, MonthlyOrdinal, Register } from '#lib/server/prisma.js';
+import { prisma, Category, Register } from '#lib/server/prisma.js';
 import { addPerks } from '#lib/server/perks.js';
 import { parsePrices, savePrices } from '#lib/server/price.js';
 import { lineupFrom, lineupSuggestions, newActsParam, unclassified } from '#lib/server/acts.js';
@@ -11,9 +11,8 @@ import { provenance as provenanceOf, saveDated } from '#lib/server/settle.js';
 import { createVenue } from '#lib/server/venues.js';
 import type { Source } from '#lib/server/prisma.js';
 import { asDate, kampalaDate } from '#lib/server/register.js';
-import { placeOn } from '#lib/build/recurrence.js';
-import { DAYS, PROVENANCE, REPEATS, STANDING_REPEATS, isoDay, mondayOf, nextOn, type Repeat } from '#lib/build/add.js';
-import { addDays, kampalaToday } from '#lib/build/week.js';
+import { PROVENANCE, REPEATS, STANDING_REPEATS, firstRun, isoDay, mondayOf, standingRule, type Repeat } from '#lib/build/add.js';
+import { kampalaToday } from '#lib/build/week.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ url }) => {
@@ -126,30 +125,29 @@ export const actions: Actions = {
 				if (STANDING_REPEATS.includes(repeat)) {
 					const eventName = text(f, 'eventName');
 					const category = oneOf(Category, text(f, 'category'), 'category');
-					const day = Number(text(f, 'day'));
 					if (!eventName) throw new Invalid('Give it a name, as they brand it.');
 					if (!category) throw new Invalid('Pick a category.');
-					if (!(day >= 1 && day <= 7)) throw new Invalid('Which night of the week?');
+					if (!(Number(text(f, 'day')) >= 1 && Number(text(f, 'day')) <= 7)) throw new Invalid('Which night of the week?');
+					// The rule (lib/build/add.ts, shared with the week review): one that can't be placed is not saved.
+					const rule = standingRule(repeat as 'weekly' | 'fortnightly' | 'monthly', {
+						day: Number(text(f, 'day')) || null,
+						anchorDate: text(f, 'anchorDate'),
+						monthlyOrdinal: text(f, 'monthlyOrdinal')
+					});
+					if ('error' in rule) throw new Invalid(rule.error);
+					const day = rule.dayOfWeek;
 					if (!register)
 						throw new Invalid('A standing night needs a register — your best guess, until question 6 makes it a fact.');
 					const running = text(f, 'runningSince');
 					if (running && !/^\d{4}-\d{2}$/.test(running)) throw new Invalid('How long it’s been running: a month, like 2025-03.');
-					// A rule that can't be placed is not saved: every other week from WHEN, which Friday of the month.
-					const anchor = repeat === 'fortnightly' ? text(f, 'anchorDate') : null;
-					if (repeat === 'fortnightly') {
-						if (!anchor || !/^\d{4}-\d{2}-\d{2}$/.test(anchor)) throw new Invalid('Every other week from when? Give a date it actually ran.');
-						if (isoDay(anchor) !== day) throw new Invalid(`That date is a ${DAYS[isoDay(anchor)]} — give a ${DAYS[day]} it actually ran.`);
-					}
-					const ordinal = repeat === 'monthly' ? oneOf(MonthlyOrdinal, text(f, 'monthlyOrdinal'), 'which week of the month') : null;
-					if (repeat === 'monthly' && !ordinal) throw new Invalid('Which one of the month — first, second, third, fourth or last?');
 
 					const data = {
 						eventName,
 						category,
 						dayOfWeek: day,
-						recurrence: ({ weekly: 'WEEKLY', fortnightly: 'FORTNIGHTLY', monthly: 'MONTHLY' } as const)[repeat as 'weekly' | 'fortnightly' | 'monthly'],
-						anchorDate: anchor ? asDate(anchor) : null,
-						monthlyOrdinal: ordinal,
+						recurrence: rule.recurrence,
+						anchorDate: rule.anchorDate ? asDate(rule.anchorDate) : null,
+						monthlyOrdinal: rule.monthlyOrdinal,
 						startTime,
 						endTime,
 						register,
@@ -182,9 +180,7 @@ export const actions: Actions = {
 					// Offers are added, never replaced — in the same transaction as the night.
 					await addPerks(tx, { residencyId: id }, f);
 					// The next date the rule actually runs — an off-week of a fortnightly night isn't it.
-					let date = nextOn(today, day);
-					const rule = { recurrence: data.recurrence, anchorDate: anchor, monthlyOrdinal: ordinal };
-					for (let i = 0; i < 6 && 'on' in placeOn(rule, date) && !(placeOn(rule, date) as { on: boolean }).on; i++) date = addDays(date, 7);
+					const date = firstRun(rule, today);
 					return { week: mondayOf(date), highlight: `${id}|${date}` };
 				}
 

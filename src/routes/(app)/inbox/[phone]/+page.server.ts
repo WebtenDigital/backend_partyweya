@@ -11,7 +11,7 @@ import { matchSender } from '#lib/inbox/match.js';
 import { threadOf } from '#lib/inbox/thread.js';
 import { PERSON_ROLES, actFill, organiserFill, venueFill, venueWithNumber, type PersonRole } from '#lib/inbox/who.js';
 import { toE164 } from '#lib/phones.js';
-import { addForm, applyForm, loadReview } from '#lib/server/weekreview.js';
+import { addForm, applyForm, loadReview, venueNights } from '#lib/server/weekreview.js';
 import { defaultWeek } from '#lib/inbox/weekreview.js';
 import { kampalaToday } from '#lib/build/week.js';
 import { isWeek } from '#lib/server/register.js';
@@ -59,14 +59,19 @@ export const load: PageServerLoad = async ({ params, url }) => {
 	const asked = url.searchParams.get('week');
 	const week = isWeek(asked) ? asked : defaultWeek(kampalaToday());
 	const settleable = match.status === 'matched' && match.candidate.type !== 'organiser';
-	const [review, venues] = settleable
-		? await Promise.all([loadReview(week, { phone }), prisma.venue.findMany({ select: { id: true, name: true, zoneName: true }, orderBy: { name: 'asc' } })])
-		: [null, []];
+	const [review, venues, nights] = settleable
+		? await Promise.all([
+				loadReview(week, { phone }),
+				prisma.venue.findMany({ select: { id: true, name: true, zoneName: true }, orderBy: { name: 'asc' } }),
+				venueNights(week) // the Add form's duplicate guard
+			])
+		: [null, [], []];
 
 	return {
 		week,
 		weekBlocks: review?.blocks ?? [],
 		venues,
+		nights,
 		phone,
 		match,
 		label: contact?.label ?? null,

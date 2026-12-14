@@ -2,7 +2,8 @@
 // and what its provenance lets PartyWeya claim. Shared by the form's live
 // preview and the server action so the two can't disagree.
 
-import { addDays } from './week.js';
+import { addDays, shortDate } from './week.js';
+import { ORDINALS, placeOn, type Ordinal } from './recurrence.js';
 
 export type Repeat = 'weekly' | 'fortnightly' | 'monthly' | 'once' | 'override' | 'cancelled';
 
@@ -58,3 +59,51 @@ export const mondayOf = (date: string) => addDays(date, 1 - isoDay(date));
 
 /** The next date (from today, inclusive) that falls on an ISO weekday. */
 export const nextOn = (today: string, day: number) => addDays(today, (day - isoDay(today) + 7) % 7);
+
+// ─── A standing night's rule, from "does it repeat?" ────────────────────
+// Shared by /add and the week review's "Add a night", so a fortnightly night
+// gets its start date and a monthly one its week of the month the same way.
+
+export type StandingRule = { recurrence: 'WEEKLY' | 'FORTNIGHTLY' | 'MONTHLY'; dayOfWeek: number; anchorDate: string | null; monthlyOrdinal: Ordinal | null };
+const RECURRENCE_OF = { weekly: 'WEEKLY', fortnightly: 'FORTNIGHTLY', monthly: 'MONTHLY' } as const;
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * The rule a weekly, fortnightly or monthly answer writes — or why it can't be
+ * placed, which isn't saved: every other week from WHEN (a date it runs or
+ * ran: its week's parity sets the weeks), which one of the month. A
+ * fortnightly night's weekday is its start date's when no day is given.
+ */
+export function standingRule(
+	repeat: 'weekly' | 'fortnightly' | 'monthly',
+	o: { day: number | null; anchorDate?: string | null; monthlyOrdinal?: string | null }
+): StandingRule | { error: string } {
+	const anchor = repeat === 'fortnightly' ? (o.anchorDate ?? null) : null;
+	if (repeat === 'fortnightly' && !(anchor && ISO.test(anchor))) return { error: 'Every other week from when? Give a date it runs (or ran).' };
+	const day = o.day ?? (anchor ? isoDay(anchor) : null);
+	if (!(day && day >= 1 && day <= 7)) return { error: 'Which night of the week?' };
+	if (anchor && isoDay(anchor) !== day) return { error: `That date is a ${DAYS[isoDay(anchor)]} — give a ${DAYS[day]} it runs (or ran).` };
+	const ordinal = repeat === 'monthly' ? (ORDINALS as readonly string[]).find((x) => x === o.monthlyOrdinal) ?? null : null;
+	if (repeat === 'monthly' && !ordinal) return { error: 'Which one of the month — first, second, third, fourth or last?' };
+	return { recurrence: RECURRENCE_OF[repeat], dayOfWeek: day, anchorDate: anchor, monthlyOrdinal: ordinal as Ordinal | null };
+}
+
+/** The first date on or after `from` the rule actually runs — a fortnightly night's off week isn't it. */
+export function firstRun(rule: StandingRule, from: string): string {
+	let date = nextOn(from, rule.dayOfWeek);
+	for (let i = 0; i < 6; i++) {
+		const p = placeOn(rule, date);
+		if (!('on' in p) || p.on) return date;
+		date = addDays(date, 7);
+	}
+	return date;
+}
+
+/** "every Friday", "every other Friday", "the last Friday of the month", "Sat 19 Dec only". */
+export function patternLine(rule: StandingRule | null, date?: string | null): string {
+	if (!rule) return `${DAYS[isoDay(date!)].slice(0, 3)} ${shortDate(date!)} only`;
+	const d = DAYS[rule.dayOfWeek];
+	if (rule.recurrence === 'FORTNIGHTLY') return `every other ${d}`;
+	if (rule.recurrence === 'MONTHLY') return `the ${rule.monthlyOrdinal!.toLowerCase()} ${d} of the month`;
+	return `every ${d}`;
+}

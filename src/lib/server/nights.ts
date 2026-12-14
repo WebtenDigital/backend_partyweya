@@ -15,6 +15,7 @@ import { addPerks, offersAnswered, parsePerks, type ParsedPerk } from './perks.j
 import { parsePrices, savePrices, type ParsedPrice } from './price.js';
 import { addDays } from '../build/week.js';
 import { isoDay } from '../build/add.js';
+import type { Ordinal } from '../build/recurrence.js';
 
 export const RECURRENCES = [
 	{ key: 'WEEKLY', label: 'Weekly' },
@@ -26,7 +27,10 @@ export const RECURRENCES = [
 export type Night = {
 	eventName: string;
 	category: CategoryT;
-	recurrence: (typeof RECURRENCES)[number]['key'];
+	// The call form offers RECURRENCES; the week review's "Add a night" also writes FORTNIGHTLY (lib/build/add.ts).
+	recurrence: (typeof RECURRENCES)[number]['key'] | 'FORTNIGHTLY';
+	anchorDate?: string | null; //      FORTNIGHTLY: a date it runs — its week's parity sets the weeks
+	monthlyOrdinal?: Ordinal | null; // MONTHLY: which of the month's weekdays
 	dayOfWeek: number | null;
 	date: string | null;
 	startTime: string | null; // the forms require one; a night added from a reply may not have it yet
@@ -160,6 +164,8 @@ export async function createNights(
 					id,
 					dayOfWeek: n.dayOfWeek!,
 					recurrence: n.recurrence,
+					...(n.anchorDate && { anchorDate: asDate(n.anchorDate) }),
+					...(n.monthlyOrdinal && { monthlyOrdinal: n.monthlyOrdinal }),
 					runningSince: n.runningSince ? new Date(`${n.runningSince}T00:00:00+03:00`) : null,
 					// Said on the call, or seen in the room — either way not inferred.
 					categoryAskedAt: how.confirmed?.at ?? new Date(),

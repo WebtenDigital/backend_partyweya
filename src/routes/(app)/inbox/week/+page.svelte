@@ -36,6 +36,6 @@
 			<p class="text-sm"><a href="/inbox?filter=unknown" class="text-social underline">{data.unknown} unknown sender{data.unknown === 1 ? '' : 's'} this week</a> — say who they are on the thread to bring them here.</p>
 		{/if}
 		{#if !data.blocks.length}<p class="panel text-sm text-dim">No act or venue has replied this week yet.</p>{/if}
-		<WeekPanel blocks={data.blocks} week={data.week} venues={data.venues} />
+		<WeekPanel blocks={data.blocks} week={data.week} venues={data.venues} nights={data.nights} />
 	</main>
 </div>

@@ -171,7 +171,7 @@
 					<span>Week of {data.week} — settle it from here</span>
 					<a href="/inbox/week?week={data.week}" class="text-chill underline">the whole week’s review →</a>
 				</p>
-				<WeekPanel blocks={data.weekBlocks} week={data.week} venues={data.venues} />
+				<WeekPanel blocks={data.weekBlocks} week={data.week} venues={data.venues} nights={data.nights} />
 			</section>
 		{/if}
 

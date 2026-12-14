@@ -18,8 +18,18 @@ import { matchSender } from '../inbox/match.js';
 import { threadOf } from '../inbox/thread.js';
 import { parsePrices as readPrices } from '../build/import.js';
 import { addDays } from '../build/week.js';
+import { firstRun, isoDay, mondayOf, standingRule, type StandingRule } from '../build/add.js';
 import { toE164 } from '../phones.js';
 import {
+	addedLine,
+	bills,
+	clashLine,
+	clashes,
+	joinDate,
+	joinTarget,
+	type JoinScope,
+	type VenueNight,
+	type Wanted,
 	blockSettled,
 	differs,
 	leadNight,
@@ -299,50 +309,147 @@ export async function applyBlock(week: string, phone: string, choices: Choice[],
 	return plan.length;
 }
 
+/** Every venue's nights the Add form's duplicate guard checks: active standing nights, and one-offs from the review week on. */
+export async function venueNights(week: string, db: Tx = prisma, venueId?: string): Promise<VenueNight[]> {
+	const [residencies, oneOffs] = await Promise.all([
+		db.residency.findMany({
+			where: { active: true, ...(venueId && { venueId }) },
+			select: { id: true, venueId: true, eventName: true, dayOfWeek: true, startTime: true, lineup: true, rotatingAct: true, recurrence: true, anchorDate: true, monthlyOrdinal: true }
+		}),
+		db.occurrence.findMany({
+			where: { residencyId: null, status: { not: 'CANCELLED' }, date: { gte: asDate(week) }, ...(venueId && { venueId }) },
+			select: { id: true, venueId: true, eventName: true, date: true, startTime: true, lineup: true }
+		})
+	]);
+	return [
+		...residencies.map((r) => ({ kind: 'residency' as const, ...r, date: null, anchorDate: r.anchorDate ? day(r.anchorDate) : null })),
+		...oneOffs.map((o) => ({
+			kind: 'occurrence' as const,
+			id: o.id,
+			venueId: o.venueId,
+			eventName: o.eventName,
+			dayOfWeek: isoDay(day(o.date)),
+			date: day(o.date),
+			startTime: o.startTime,
+			lineup: o.lineup,
+			rotatingAct: false,
+			recurrence: 'ONE_OFF',
+			anchorDate: null,
+			monthlyOrdinal: null
+		}))
+	];
+}
+
+export type Repeat = 'once' | 'weekly' | 'fortnightly' | 'monthly';
+export interface AddInput {
+	venueId: string | null;
+	newVenue: string | null;
+	repeat: Repeat;
+	day: number | null; //            weekly, monthly
+	date: string | null; //           this date only
+	anchorDate: string | null; //     fortnightly: its start date
+	monthlyOrdinal: string | null; // monthly
+	startTime: string | null;
+	eventName: string | null;
+	category: Category;
+	register: Register;
+	join: string | null; //           "residency:<id>" / "occurrence:<id>": add the act to that night instead
+	joinScope?: JoinScope; //         a standing night: this week only (default) or every week
+	separate: boolean; //             a new night though the venue already has one then
+}
+
 /**
- * A night a sender named that the register doesn't have: saved as a lead —
- * never confirmed from a reply — at a venue on file or a new one (an event
- * host with no zone, as the sheet import makes them). An act's comes billed
- * with the act.
+ * A night a sender named. If the venue already has a night then (the same
+ * weekday, or that date), the page shows it and asks: add the act to it
+ * (`join`), or create a new one anyway (`separate`); without an answer
+ * nothing is saved. A new night is a lead, never confirmed from a reply, at a
+ * venue on file or a new one (an event host with no zone, as the sheet import
+ * makes them). An act's comes billed with the act. Returns the confirmation line.
  */
-export async function addNight(
-	week: string,
-	phone: string,
-	input: { venueId: string | null; newVenue: string | null; weekly: boolean; day: number | null; date: string | null; startTime: string | null; eventName: string | null; category: Category; register: Register }
-) {
+export async function addNight(week: string, phone: string, input: AddInput): Promise<{ message: string }> {
 	const review = await loadReview(week, { phone });
 	const sender = review.blocks.find((b) => b.sender.phone === phone)?.sender;
 	if (!sender) throw new Invalid('That sender has nothing this week.');
 	if (input.startTime && !TIME.test(input.startTime)) throw new Invalid('A time like 21:00.');
-	if (input.weekly ? !(input.day && input.day >= 1 && input.day <= 7) : !(input.date && /^\d{4}-\d{2}-\d{2}$/.test(input.date)))
-		throw new Invalid(input.weekly ? 'Which night of the week?' : 'Which date?');
+	let rule: StandingRule | null = null;
+	if (input.repeat === 'once') {
+		if (!(input.date && /^\d{4}-\d{2}-\d{2}$/.test(input.date))) throw new Invalid('Which date?');
+	} else {
+		const r = standingRule(input.repeat, { day: input.day, anchorDate: input.anchorDate, monthlyOrdinal: input.monthlyOrdinal });
+		if ('error' in r) throw new Invalid(r.error);
+		rule = r;
+	}
+	const want: Wanted = rule ? { rule } : { date: input.date! };
 	if (!input.venueId && !input.newVenue?.trim()) throw new Invalid('Which venue — pick one, or name a new one.');
+	if (sender.kind === 'venue' && input.venueId !== sender.id) throw new Invalid(`${sender.name} can add nights at ${sender.name} only.`);
+	const inWeek = (d: string) => d >= week && d <= addDays(week, 6);
 	const now = new Date();
+	const evidence = review.blocks[0].messageIds;
+
+	const venue = input.venueId ? await prisma.venue.findUnique({ where: { id: input.venueId }, select: { id: true, name: true } }) : null;
+	if (input.venueId && !venue) throw new Invalid('That venue isn’t in the register.');
+	const clash = venue ? clashes(await venueNights(week, prisma, venue.id), venue.id, want) : [];
+
+	// "Add [act] to this night": into its lineup, or onto that date if it rotates.
+	if (input.join) {
+		if (sender.kind !== 'act') throw new Invalid('Only an act joins a night — a venue’s word adds a new one.');
+		const target = clash.find((n) => `${n.kind}:${n.id}` === input.join);
+		if (!target) throw new Invalid('That night isn’t one the venue has then — reload and try again.');
+		if (bills(target, sender.names)) throw new Invalid(`${sender.name} is already billed on ${target.eventName}.`);
+		const date = target.kind === 'occurrence' ? target.date! : joinDate(target, want, week, firstRun);
+		const where = joinTarget(target, input.joinScope ?? 'date');
+		// One date's row is made in the state the date reads now (settle.addActToNight).
+		const dateConfirmed =
+			where === 'date' ? (await weekNights(mondayOf(date))).some((n) => n.residencyId === target.id && n.date === date && n.state === 'confirmed') : false;
+		await prisma.$transaction(async (tx) => {
+			const ref = target.kind === 'occurrence' ? { occurrenceId: target.id } : { residencyId: target.id, date, dateConfirmed, everyWeek: where === 'standing' };
+			const done = await settle.addActToNight(tx, ref, sender.name, { reported: 'ACT', now, by: CALLER_NAME });
+			await tx.inboxSettlement.create({
+				data: {
+					week: asDate(week),
+					senderPhone: sender.phone,
+					senderKind: sender.kind,
+					// Keyed as the week keys the night: a standing night's date by its rule, a one-off by its row.
+					occurrenceId: target.kind === 'occurrence' ? target.id : null,
+					residencyId: target.kind === 'residency' ? target.id : null,
+					date: asDate(date),
+					action: 'ADD',
+					value: { startTime: target.startTime, lineup: done.lineup, joined: true } as never,
+					messageIds: evidence,
+					appliedBy: CALLER_NAME
+				}
+			});
+		});
+		return {
+			message: addedLine({ kind: 'joined', actName: sender.name, eventName: target.eventName, venueName: venue!.name, date: where === 'standing' ? null : date, inWeek: inWeek(date) })
+		};
+	}
+	if (clash.length && !input.separate) throw new Invalid(`${clashLine(clash[0], venue!.name)} — add to it, or create a new night anyway.`);
+
+	let venueName = venue?.name ?? input.newVenue!.trim();
+	const start = rule ? firstRun(rule, week) : input.date!;
 	await prisma.$transaction(async (tx) => {
-		let venueId = input.venueId;
+		let venueId = venue?.id ?? null;
 		if (!venueId) {
 			const v = await createVenue(tx, { name: input.newVenue!.trim() });
 			await tx.venue.update({ where: { id: v.id }, data: { notes: venueNote(sourceOf(sender)) } });
 			venueId = v.id;
+			venueName = v.name;
 		}
-		if (sender.kind === 'venue' && venueId !== sender.id) throw new Invalid(`${sender.name} can add nights at ${sender.name} only.`);
 		// Always a lead (leadNight): billed with the act when an act named it.
-		const { how, ...lead } = leadNight(sender, input);
+		const { how, ...lead } = leadNight(sender, { rule, date: input.date, startTime: input.startTime, eventName: input.eventName });
 		const night: Night = {
 			...lead,
 			category: input.category,
 			endTime: null,
-			priceGate: null,
-			priceAdvance: null,
 			runningSince: null,
 			register: input.register,
 			perks: [],
 			prices: [],
 			offersAnswered: false
-		} as Night;
-		// confirmed: null → a LEAD (a weekly night with no confirmation), whoever's word it is.
+		};
+		// confirmed: null → a LEAD (a standing night with no confirmation), whoever's word it is.
 		const [made] = await createNights(tx, venueId, [night], how as Parameters<typeof createNights>[3]);
-		const date = input.weekly ? addDays(week, input.day! - 1) : input.date!;
 		await tx.inboxSettlement.create({
 			data: {
 				week: asDate(week),
@@ -350,14 +457,16 @@ export async function addNight(
 				senderKind: sender.kind,
 				occurrenceId: made.kind === 'occurrence' ? made.ref : null,
 				residencyId: made.kind === 'residency' ? made.ref : null,
-				date: asDate(date),
+				date: asDate(start),
 				action: 'ADD',
 				value: { startTime: night.startTime, lineup: night.lineup } as never,
-				messageIds: review.blocks[0].messageIds,
+				messageIds: evidence,
 				appliedBy: CALLER_NAME
 			}
 		});
 	});
+	const eventName = input.eventName?.trim() || (sender.kind === 'act' ? sender.name : 'Night');
+	return { message: addedLine({ kind: 'created', eventName, venueName, rule, start, inWeek: inWeek(start) }) };
 }
 
 /**
@@ -419,23 +528,34 @@ export async function applyForm(f: FormData) {
 	return written;
 }
 
+const REPEATS = new Set<Repeat>(['once', 'weekly', 'fortnightly', 'monthly']);
+
 export async function addForm(f: FormData) {
 	const s = (k: string) => String(f.get(k) ?? '').trim() || null;
 	const week = s('week');
 	const phone = s('phone');
 	if (!week || !phone) throw new Invalid('Which week, and whose reply?');
+	const repeat = s('repeat') as Repeat | null;
+	if (!repeat || !REPEATS.has(repeat)) throw new Invalid('Does it repeat — this date only, weekly, every other week, or monthly?');
+	const join = s('join');
 	const category = s('category') ?? 'OTHER';
 	const register = s('register');
-	if (!register) throw new Invalid('A register — your best guess until the venue’s been asked.');
-	await addNight(week, phone, {
+	// Joining an existing night writes only the act's name: no category or register to give.
+	if (!register && !join) throw new Invalid('A register — your best guess until the venue’s been asked.');
+	return addNight(week, phone, {
 		venueId: s('venueId'),
 		newVenue: s('newVenue'),
-		weekly: s('repeat') === 'weekly',
+		repeat,
 		day: s('day') ? Number(s('day')) : null,
 		date: s('date'),
+		anchorDate: s('anchorDate'),
+		monthlyOrdinal: s('monthlyOrdinal'),
 		startTime: s('start'),
 		eventName: s('name'),
 		category: category as Category,
-		register: register as Register
+		register: (register ?? 'SOCIAL') as Register,
+		join,
+		joinScope: s('joinScope') === 'standing' ? 'standing' : 'date',
+		separate: s('duplicate') === 'separate'
 	});
 }

@@ -17,7 +17,24 @@
 	// server (the claim rules), and nothing is sent. Shared by /inbox/week and a
 	// thread's own page.
 	import { enhance } from '$app/forms';
-	import { ACT_ACTIONS, VENUE_ACTIONS, actionWord, initialChoice, suggestionLine, type Choice } from '#lib/inbox/weekreview.js';
+	import type { ActionResult } from '$app/forms';
+	import {
+		ACT_ACTIONS,
+		VENUE_ACTIONS,
+		actionWord,
+		asksScope,
+		bills,
+		clashLine,
+		clashes,
+		initialChoice,
+		joinLabel,
+		suggestionLine,
+		type Choice,
+		type VenueNight,
+		type Wanted
+	} from '#lib/inbox/weekreview.js';
+	import { DAYS, isoDay, standingRule } from '#lib/build/add.js';
+	import { ORDINALS } from '#lib/build/recurrence.js';
 	import { whoLabel } from '#lib/inbox/who.js';
 	import { nearVenues } from '#lib/build/import.js';
 	import { CATEGORIES, categoryLabel } from '#lib/build/categories.js';
@@ -26,8 +43,9 @@
 	let {
 		blocks,
 		week,
-		venues
-	}: { blocks: PanelBlock[]; week: string; venues: { id: string; name: string; zoneName: string | null }[] } = $props();
+		venues,
+		nights
+	}: { blocks: PanelBlock[]; week: string; venues: { id: string; name: string; zoneName: string | null }[]; nights: VenueNight[] } = $props();
 
 	// The choices, per night per sender — seeded from a suggestion when there is one (stage 2).
 	const id = (b: PanelBlock, r: PanelRow) => `${b.sender.phone}|${r.key}`;
@@ -61,11 +79,61 @@
 	const time = (iso: string) => new Date(iso).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Kampala' });
 	const MEDIA: Record<string, string> = { IMAGE: 'image', VIDEO: 'video', DOCUMENT: 'document', STICKER: 'sticker' };
 
-	// Add a night: the venue by near-match, or a new one.
+	// Add a night: the venue by near-match, or a new one; the patterns /add offers.
 	let addFor = $state<string | null>(null);
 	let venueQuery = $state('');
 	let venueId = $state('');
-	let repeat = $state<'weekly' | 'date'>('date');
+	let repeat = $state<'once' | 'weekly' | 'fortnightly' | 'monthly'>('once');
+	let addDay = $state('');
+	let addDate = $state('');
+	let anchorDate = $state('');
+	let ordinal = $state('LAST');
+	let separate = $state(false); // "Create a new night anyway", past the duplicate guard
+	let joinScope = $state<'date' | 'standing'>('date'); // joining a standing night: this week only, unless "every week"
+	let added = $state<Record<string, string>>({}); // the last save's confirmation, per sender
+	const REPEAT_WORDS = [
+		['once', 'this date only'],
+		['weekly', 'weekly'],
+		['fortnightly', 'every other week'],
+		['monthly', 'monthly']
+	] as const;
+	function resetAdd() {
+		venueQuery = venueId = addDay = addDate = anchorDate = '';
+		repeat = 'once';
+		ordinal = 'LAST';
+		separate = false;
+		joinScope = 'date';
+	}
+	function toggleAdd(phone: string) {
+		const opening = addFor !== phone;
+		resetAdd();
+		addFor = opening ? phone : null;
+		if (opening) delete added[phone];
+	}
+	// The duplicate guard, live: the chosen venue's nights on that weekday or date.
+	const open = $derived(blocks.find((b) => b.sender.phone === addFor));
+	const addVenueId = $derived(open?.sender.kind === 'venue' ? open.sender.id : venueId);
+	const want = $derived.by((): Wanted | null => {
+		if (repeat === 'once') return /^\d{4}-\d{2}-\d{2}$/.test(addDate) ? { date: addDate } : null;
+		const r = standingRule(repeat, { day: Number(addDay) || null, anchorDate, monthlyOrdinal: ordinal });
+		return 'error' in r ? null : { rule: r };
+	});
+	const clash = $derived(addVenueId && want ? clashes(nights, addVenueId, want) : []);
+	const clashVenue = $derived(venues.find((v) => v.id === addVenueId)?.name ?? open?.sender.name ?? '');
+	// After a save: close the form, say what was made; the reload puts it in the block's rows.
+	const submitAdd = (phone: string) => () => {
+		busy = true;
+		return async ({ result, update }: { result: ActionResult; update: (o?: { reset?: boolean }) => Promise<void> }) => {
+			await update({ reset: false });
+			busy = false;
+			const done = result.type === 'success' ? (result.data?.done as { message?: string } | undefined) : undefined;
+			if (done?.message) {
+				added[phone] = done.message;
+				resetAdd();
+				addFor = null;
+			}
+		};
+	};
 	const matches = $derived(
 		venueQuery.trim().length < 2
 			? []
@@ -166,8 +234,9 @@
 				{/each}
 				<div class="flex flex-wrap items-center gap-2 pt-1">
 					<button name="only" value={b.sender.phone} class="btn h-11 text-sm" disabled={busy}>Apply chosen</button>
-					<button type="button" class="h-11 text-sm text-chill underline" onclick={() => (addFor = addFor === b.sender.phone ? null : b.sender.phone)}>Add a night</button>
+					<button type="button" class="h-11 text-sm text-chill underline" onclick={() => toggleAdd(b.sender.phone)}>Add a night</button>
 				</div>
+				{#if added[b.sender.phone]}<p class="rounded border border-vetted/50 bg-vetted/5 px-2 py-1 text-xs" role="status">✓ {added[b.sender.phone]}</p>{/if}
 				{#if addFor === b.sender.phone}
 					<!-- Posted by its own form (below): a lead, whoever's word it is. -->
 					{@const f = `add-${b.sender.phone}`}
@@ -185,13 +254,25 @@
 							{#if venueQuery.trim() && !venueId}<input type="hidden" form={f} name="newVenue" value={venueQuery.trim()} /><p class="text-dim">None chosen: “{venueQuery.trim()}” is added as a new venue (an event host, zone to place later).</p>{/if}
 						{/if}
 						<div class="flex flex-wrap gap-2">
-							<label class="inline-flex items-center gap-1"><input type="radio" form={f} name="repeat" value="date" bind:group={repeat} /> this date only</label>
-							<label class="inline-flex items-center gap-1"><input type="radio" form={f} name="repeat" value="weekly" bind:group={repeat} /> weekly</label>
-							{#if repeat === 'weekly'}
-								<select form={f} name="day" class="input h-9" aria-label="Day">{#each ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as d, i (i)}{#if i}<option value={i}>{d}</option>{/if}{/each}</select>
+							{#each REPEAT_WORDS as [k, word] (k)}
+								<label class="inline-flex items-center gap-1"><input type="radio" form={f} name="repeat" value={k} bind:group={repeat} /> {word}</label>
+							{/each}
+						</div>
+						<div class="flex flex-wrap items-center gap-2">
+							{#if repeat === 'once'}
+								<input form={f} name="date" type="date" class="input h-9" min={week} bind:value={addDate} aria-label="Date" />
+							{:else if repeat === 'fortnightly'}
+								<label class="inline-flex items-center gap-1">starts <input form={f} name="anchorDate" type="date" class="input h-9" bind:value={anchorDate} aria-label="Start date" /></label>
+								<span class="text-dim">{anchorDate ? `every other ${DAYS[isoDay(anchorDate)]} from then` : 'its first night — or any night it ran — sets which weeks'}</span>
 							{:else}
-								<input form={f} name="date" type="date" class="input h-9" min={week} aria-label="Date" />
+								<select form={f} name="day" class="input h-9" bind:value={addDay} aria-label="Day"><option value="">day…</option>{#each DAYS as d, i (i)}{#if i}<option value={String(i)}>{d}</option>{/if}{/each}</select>
+								{#if repeat === 'monthly'}
+									<select form={f} name="monthlyOrdinal" class="input h-9" bind:value={ordinal} aria-label="Which one of the month">{#each ORDINALS as o (o)}<option value={o}>the {o.toLowerCase()}</option>{/each}</select>
+									<span class="text-dim">of the month</span>
+								{/if}
 							{/if}
+						</div>
+						<div class="flex flex-wrap gap-2">
 							<input form={f} name="start" class="input h-9 w-20 font-mono" placeholder="21:00" aria-label="Start time (optional)" />
 							<input form={f} name="name" class="input h-9" placeholder="Name (optional)" aria-label="Name" />
 							<select form={f} name="category" class="input h-9" aria-label="Category">{#each CATEGORIES as k (k)}<option value={k} selected={k === 'OTHER'}>{categoryLabel(k)}</option>{/each}</select>
@@ -199,7 +280,30 @@
 								<option value="">register…</option><option value="CHILL">Chill</option><option value="SOCIAL">Social</option><option value="HIGH_ENERGY">High-Energy</option>
 							</select>
 						</div>
-						<button form={f} class="btn h-9 text-xs">Save as a lead</button>
+						{#if clash.length && !separate}
+							<!-- The venue already has a night then: add the act to it, or (one more click) a new one anyway. -->
+							<div class="space-y-1.5 rounded border border-social/50 bg-social/5 p-2" role="alert">
+								{#each clash as n (n.id)}
+									<p>{clashLine(n, clashVenue)}</p>
+									{#if b.sender.kind === 'act'}
+										{#if bills(n, b.sender.names)}<p class="text-dim">{b.sender.name} is already billed on it.</p>
+										{:else}
+											{#if asksScope(n)}
+												<div class="flex flex-wrap gap-3">
+													<label class="inline-flex items-center gap-1"><input type="radio" form={f} name="joinScope" value="date" bind:group={joinScope} /> This week only</label>
+													<label class="inline-flex items-center gap-1"><input type="radio" form={f} name="joinScope" value="standing" bind:group={joinScope} /> Every week</label>
+												</div>
+											{/if}
+											<button form={f} name="join" value="{n.kind}:{n.id}" formnovalidate class="btn h-9 text-xs" disabled={busy}>{joinLabel(n, b.sender.name)}</button>
+										{/if}
+									{/if}
+								{/each}
+								<button type="button" class="h-9 text-xs text-chill underline" onclick={() => (separate = true)}>Create a new night anyway</button>
+							</div>
+						{:else}
+							{#if separate && clash.length}<input type="hidden" form={f} name="duplicate" value="separate" /><p class="text-dim">A new night alongside {clash.map((n) => n.eventName).join(', ')}.</p>{/if}
+							<button form={f} class="btn h-9 text-xs" disabled={busy}>Save as a lead</button>
+						{/if}
 						{#if b.sender.kind === 'act'}<p class="text-dim">Billed with {b.sender.name}. A lead until the venue or a call confirms it.</p>{/if}
 					</div>
 				{/if}
@@ -207,4 +311,4 @@
 		</section>
 	{/each}
 </form>
-{#each blocks as b (b.sender.phone)}<form id="add-{b.sender.phone}" method="POST" action="?/add" use:enhance={submit}></form>{/each}
+{#each blocks as b (b.sender.phone)}<form id="add-{b.sender.phone}" method="POST" action="?/add" use:enhance={submitAdd(b.sender.phone)}></form>{/each}

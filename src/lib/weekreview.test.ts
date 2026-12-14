@@ -21,8 +21,17 @@ import {
 	type NightRow,
 	type Sender,
 	type Settlement,
-	type Writes
+	type Writes,
+	type VenueNight,
+	addedLine,
+	clashLine,
+	clashes,
+	joinDate,
+	joinLabel,
+	joinTarget,
+	asksScope
 } from './inbox/weekreview.ts';
+import { firstRun, patternLine, standingRule, type StandingRule } from './build/add.ts';
 
 const WEEK = '2026-12-14'; // a Monday
 const night = (o: Partial<NightRow> & { key: string }): NightRow => ({
@@ -68,10 +77,100 @@ test('claim rules: an act settles only nights billing it; a venue only its own, 
 });
 
 test('a night added from a reply is always a lead; an act’s comes billed with the act', () => {
-	const a = leadNight(act, { weekly: false, day: null, date: '2026-12-19', startTime: null, eventName: null });
+	const a = leadNight(act, { rule: null, date: '2026-12-19', startTime: null, eventName: null });
 	assert.deepEqual([a.how.confirmed, a.how.source, a.lineup, a.eventName, a.recurrence], [null, 'ACT', ['Revamp Band'], 'Revamp Band', 'ONE_OFF']);
-	const v = leadNight(venue, { weekly: true, day: 5, date: null, startTime: '20:00', eventName: 'Jazz Fridays' });
-	assert.deepEqual([v.how.confirmed, v.how.source, v.lineup, v.dayOfWeek, v.recurrence], [null, 'OWNER', [], 5, 'WEEKLY']);
+	const weekly = standingRule('weekly', { day: 5 }) as StandingRule;
+	const v = leadNight(venue, { rule: weekly, date: null, startTime: '20:00', eventName: 'Jazz Fridays' });
+	assert.deepEqual([v.how.confirmed, v.how.source, v.lineup, v.dayOfWeek, v.recurrence, v.date], [null, 'OWNER', [], 5, 'WEEKLY', null]);
+	// Fortnightly and monthly carry their start date and their week of the month onto the night.
+	const f = leadNight(act, { rule: standingRule('fortnightly', { day: null, anchorDate: '2026-12-25' }) as StandingRule, date: null, startTime: null, eventName: 'Jam' });
+	assert.deepEqual([f.recurrence, f.dayOfWeek, f.anchorDate, f.monthlyOrdinal], ['FORTNIGHTLY', 5, '2026-12-25', null]);
+	const m = leadNight(act, { rule: standingRule('monthly', { day: 6, monthlyOrdinal: 'LAST' }) as StandingRule, date: null, startTime: null, eventName: 'Jam' });
+	assert.deepEqual([m.recurrence, m.dayOfWeek, m.anchorDate, m.monthlyOrdinal], ['MONTHLY', 6, null, 'LAST']);
+});
+
+// ─── Add a night: the recurrence and its start date ─────────────────────
+test('recurrence: the patterns /add offers, a fortnightly night’s weeks set by its start date', () => {
+	// Fortnightly: the weekday is the start date's; a start date this week or later runs from it…
+	const from25 = standingRule('fortnightly', { day: null, anchorDate: '2026-12-25' }) as StandingRule;
+	assert.deepEqual(from25, { recurrence: 'FORTNIGHTLY', dayOfWeek: 5, anchorDate: '2026-12-25', monthlyOrdinal: null });
+	assert.equal(firstRun(from25, WEEK), '2026-12-25'); // Fri 18 Dec is its off week
+	assert.equal(firstRun(from25, '2026-12-21'), '2026-12-25');
+	assert.equal(firstRun(from25, '2026-12-28'), '2027-01-08'); // then every other Friday
+	// …and a past date it ran sets the same parity: the 4th ran, so the 18th does, the 25th doesn't.
+	const from4 = standingRule('fortnightly', { day: 5, anchorDate: '2026-12-04' }) as StandingRule;
+	assert.equal(firstRun(from4, WEEK), '2026-12-18');
+	assert.equal(firstRun(from4, '2026-12-21'), '2027-01-01');
+	// The start date says which weeks: none given, or on another weekday than the night, isn't saved.
+	assert.match((standingRule('fortnightly', { day: 5 }) as { error: string }).error, /from when/);
+	assert.match((standingRule('fortnightly', { day: 6, anchorDate: '2026-12-25' }) as { error: string }).error, /That date is a Friday — give a Saturday/);
+	// Weekly from the week's Monday; monthly by its week of the month.
+	assert.equal(firstRun(standingRule('weekly', { day: 7 }) as StandingRule, WEEK), '2026-12-20');
+	assert.match((standingRule('weekly', { day: null }) as { error: string }).error, /Which night of the week/);
+	const lastFri = standingRule('monthly', { day: 5, monthlyOrdinal: 'LAST' }) as StandingRule;
+	assert.equal(firstRun(lastFri, WEEK), '2026-12-25');
+	assert.equal(firstRun(standingRule('monthly', { day: 5, monthlyOrdinal: 'FIRST' }) as StandingRule, WEEK), '2027-01-01');
+	assert.match((standingRule('monthly', { day: 5, monthlyOrdinal: null }) as { error: string }).error, /Which one of the month/);
+	// How the confirmation says it.
+	assert.deepEqual([patternLine(from25), patternLine(lastFri), patternLine(null, '2026-12-19')], ['every other Friday', 'the last Friday of the month', 'Sat 19 Dec only']);
+	assert.equal(
+		addedLine({ kind: 'created', eventName: 'Jam Nights', venueName: 'The Villa', rule: from25, start: '2026-12-25', inWeek: false }),
+		'Saved Jam Nights at The Villa — every other Friday, starting Fri 25 Dec. A lead until it’s confirmed. Not in this week, so not in the rows below.'
+	);
+});
+
+// ─── Add a night: the duplicate guard ────────────────────────────────────
+const vn = (o: Partial<VenueNight> & { id: string }): VenueNight => ({
+	kind: 'residency', venueId: 'afro', eventName: o.id, dayOfWeek: 7, date: null, startTime: null, lineup: [], rotatingAct: false,
+	recurrence: 'WEEKLY', anchorDate: null, monthlyOrdinal: null, ...o
+});
+const onFile = [
+	vn({ id: 'sundays', eventName: 'Live Band Sundays', startTime: '20:30', lineup: ['Vipi Band'] }),
+	vn({ id: 'fridays', eventName: 'Afro Fridays', dayOfWeek: 5, recurrence: 'FORTNIGHTLY', anchorDate: '2026-12-04', rotatingAct: true, lineup: ['House Band'] }),
+	vn({ id: 'gig', kind: 'occurrence', eventName: 'Christmas Gig', dayOfWeek: 6, date: '2026-12-19', recurrence: 'ONE_OFF' }),
+	vn({ id: 'elsewhere', venueId: 'villa', eventName: 'Villa Sundays' })
+];
+const rule = (r: ReturnType<typeof standingRule>) => ({ rule: r as StandingRule });
+
+test('duplicate guard: the venue’s night on that weekday, or that date — not another venue’s, not an off week', () => {
+	const ids = (w: Parameters<typeof clashes>[2]) => clashes(onFile, 'afro', w).map((n) => n.id);
+	assert.deepEqual(ids(rule(standingRule('weekly', { day: 7 }))), ['sundays']); // not Villa's Sunday
+	assert.deepEqual(ids(rule(standingRule('monthly', { day: 7, monthlyOrdinal: 'LAST' }))), ['sundays']); // any pattern, same weekday
+	assert.deepEqual(ids(rule(standingRule('weekly', { day: 5 }))), ['fridays']); // a fortnightly Friday is still their Friday
+	assert.deepEqual(ids(rule(standingRule('weekly', { day: 6 }))), []); // a one-off isn't a standing night
+	assert.deepEqual(ids({ date: '2026-12-20' }), ['sundays']);
+	assert.deepEqual(ids({ date: '2026-12-19' }), ['gig']);
+	assert.deepEqual(ids({ date: '2026-12-18' }), ['fridays']); // its on week
+	assert.deepEqual(ids({ date: '2026-12-25' }), []); //       its off week: nothing runs then
+	assert.deepEqual(ids({ date: '2026-12-22' }), []);
+	assert.deepEqual(clashes(onFile, 'nowhere', { date: '2026-12-20' }), []); // a new venue has nothing on file
+});
+
+test('duplicate guard: says what’s there, and offers to add the act to it — onto the date if it rotates', () => {
+	assert.equal(clashLine(onFile[0], 'Afro Club Kasangati'), 'Afro Club Kasangati already has Live Band Sundays, Sun 20:30, billed Vipi Band');
+	assert.equal(clashLine(onFile[1], 'Afro Club Kasangati'), 'Afro Club Kasangati already has Afro Fridays, every other Friday, billed House Band + a different act each week');
+	assert.equal(clashLine(onFile[2], 'Afro Club Kasangati'), 'Afro Club Kasangati already has Christmas Gig, Sat 19 Dec, nobody billed');
+	assert.equal(joinLabel(onFile[0], 'Revamp Band'), 'Add Revamp Band to this night');
+	assert.equal(joinLabel(onFile[1], 'Revamp Band'), 'Add Revamp Band to this night (as that date’s act)');
+	// A standing night that doesn't rotate asks: this week only (the default — one date's row) or every week (its lineup).
+	assert.deepEqual([asksScope(onFile[0]), asksScope(onFile[1]), asksScope(onFile[2])], [true, false, false]);
+	assert.equal(joinTarget(onFile[0], 'date'), 'date');
+	assert.equal(joinTarget(onFile[0], 'standing'), 'standing');
+	assert.equal(joinTarget(onFile[1], 'standing'), 'date'); //   a rotating night's act is always that date's
+	assert.equal(joinTarget(onFile[2], 'standing'), 'one-off'); // a one-off's own lineup
+	assert.equal(joinDate(onFile[0], rule(standingRule('weekly', { day: 7 })), WEEK, firstRun), '2026-12-20'); // this week's Sunday
+	assert.equal(
+		addedLine({ kind: 'joined', actName: 'Revamp Band', eventName: 'Live Band Sundays', venueName: 'Afro Club Kasangati', date: null, inWeek: true }),
+		'Added Revamp Band to Live Band Sundays at Afro Club Kasangati, every week it runs.'
+	);
+	// A rotating night's act goes on a date: the one chosen, else the night's first run from the review week.
+	assert.equal(joinDate(onFile[1], { date: '2026-12-18' }, WEEK, firstRun), '2026-12-18');
+	assert.equal(joinDate(onFile[1], rule(standingRule('weekly', { day: 5 })), WEEK, firstRun), '2026-12-18');
+	assert.equal(joinDate(onFile[1], rule(standingRule('weekly', { day: 5 })), '2026-12-21', firstRun), '2027-01-01');
+	assert.equal(
+		addedLine({ kind: 'joined', actName: 'Revamp Band', eventName: 'Afro Fridays', venueName: 'Afro Club Kasangati', date: '2026-12-18', inWeek: true }),
+		'Added Revamp Band to Afro Fridays at Afro Club Kasangati for Fri 18 Dec.'
+	);
 });
 
 test('each action goes to its settle.ts write — and Leave to none', async () => {

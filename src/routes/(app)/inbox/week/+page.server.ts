@@ -3,7 +3,7 @@
 
 import { fail, redirect } from '@sveltejs/kit';
 import { prisma } from '#lib/server/prisma.js';
-import { addForm, applyForm, loadReview } from '#lib/server/weekreview.js';
+import { addForm, applyForm, loadReview, venueNights } from '#lib/server/weekreview.js';
 import { failureMessage } from '#lib/server/forms.js';
 import { defaultWeek } from '#lib/inbox/weekreview.js';
 import { kampalaToday } from '#lib/build/week.js';
@@ -13,8 +13,12 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = async ({ url }) => {
 	const week = url.searchParams.get('week');
 	if (!isWeek(week)) redirect(307, `/inbox/week?week=${defaultWeek(kampalaToday())}`);
-	const [review, venues] = await Promise.all([loadReview(week), prisma.venue.findMany({ select: { id: true, name: true, zoneName: true }, orderBy: { name: 'asc' } })]);
-	return { ...review, venues };
+	const [review, venues, nights] = await Promise.all([
+		loadReview(week),
+		prisma.venue.findMany({ select: { id: true, name: true, zoneName: true }, orderBy: { name: 'asc' } }),
+		venueNights(week) // the Add form's duplicate guard
+	]);
+	return { ...review, venues, nights };
 };
 
 const run = async (fn: () => Promise<unknown>) => {

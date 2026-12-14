@@ -7,7 +7,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPrisma, type Tx } from '../src/lib/server/db.ts';
 import { addDays, kampalaToday, nextMonday } from '../src/lib/build/week.ts';
-import { applyBlock, addNight, loadReview, whyByVenue } from '../src/lib/server/weekreview.ts';
+import { applyBlock, addNight, loadReview, whyByVenue, type AddInput } from '../src/lib/server/weekreview.ts';
 import type { Choice } from '../src/lib/inbox/weekreview.ts';
 import { venueNote } from '../src/lib/server/import.ts';
 import { use, reset, disconnect } from './support/prisma.ts';
@@ -89,6 +89,11 @@ async function seed(tx: Tx) {
 	return ids;
 }
 
+/** The Add form's answers: this date only unless `repeat` says otherwise. */
+const add = (o: Partial<AddInput>): AddInput => ({
+	venueId: null, newVenue: null, repeat: 'once', day: null, date: null, anchorDate: null, monthlyOrdinal: null, startTime: null, eventName: null,
+	category: 'OTHER', register: 'SOCIAL', join: null, separate: false, ...o
+});
 const pick = (k: string, action: Choice['action'], value = '', scope: Choice['scope'] = 'date'): Choice => ({ key: k, action, value, scope, ticked: true });
 const settlements = (tx: Tx, phone: string) => tx.inboxSettlement.findMany({ where: { senderPhone: phone }, orderBy: { appliedAt: 'asc' } });
 const dated = (tx: Tx, residencyId: string, date: string) => tx.occurrence.findFirst({ where: { residencyId, date: asDate(date) } });
@@ -258,13 +263,13 @@ test('Only the booking line can’t settle either — only leave', () =>
 test('The booking line adds a night at its own venue — a lead, never confirmed — and nowhere else', () =>
 	rolledBack(async (tx) => {
 		await seed(tx);
-		await addNight(week, BOOKING, { venueId: 'zz-wr-lounge', newVenue: null, weekly: true, day: 4, date: null, startTime: '20:00', eventName: 'ZZ Thursday Jam', category: 'LIVE_BAND', register: 'SOCIAL' });
+		await addNight(week, BOOKING, add({ venueId: 'zz-wr-lounge', repeat: 'weekly', day: 4, startTime: '20:00', eventName: 'ZZ Thursday Jam', category: 'LIVE_BAND' }));
 		const jam = await tx.residency.findFirstOrThrow({ where: { venueId: 'zz-wr-lounge', eventName: 'ZZ Thursday Jam' } });
 		assert.deepEqual([jam.lastConfirmed, jam.source, jam.lineup], [null, 'MANAGER', []]);
-		const add = await tx.inboxSettlement.findFirstOrThrow({ where: { senderPhone: BOOKING, action: 'ADD' } });
-		assert.deepEqual([add.residencyId, add.date.toISOString().slice(0, 10)], [jam.id, addDays(week, 3)]);
+		const made = await tx.inboxSettlement.findFirstOrThrow({ where: { senderPhone: BOOKING, action: 'ADD' } });
+		assert.deepEqual([made.residencyId, made.date.toISOString().slice(0, 10)], [jam.id, addDays(week, 3)]);
 		await assert.rejects(
-			addNight(week, BOOKING, { venueId: 'zz-wr-hall', newVenue: null, weekly: false, day: null, date: wed, startTime: null, eventName: 'ZZ Elsewhere', category: 'DJ', register: 'SOCIAL' }),
+			addNight(week, BOOKING, add({ venueId: 'zz-wr-hall', date: wed, eventName: 'ZZ Elsewhere', category: 'DJ' })),
 			/can add nights at ZZ Review Lounge only/
 		);
 	}));
@@ -272,13 +277,84 @@ test('The booking line adds a night at its own venue — a lead, never confirmed
 test('An act adds a night at a new venue: a lead billed with the act; the venue made as an event host', () =>
 	rolledBack(async (tx) => {
 		const ids = await seed(tx);
-		await addNight(week, ACT, { venueId: null, newVenue: 'ZZ Review Brand New Garden', weekly: false, day: null, date: sat, startTime: '18:00', eventName: null, category: 'LIVE_BAND', register: 'SOCIAL' });
+		const { message } = await addNight(week, ACT, add({ newVenue: 'ZZ Review Brand New Garden', date: sat, startTime: '18:00', category: 'LIVE_BAND' }));
+		assert.match(message, /^Saved ZZ Review Band at ZZ Review Brand New Garden — Sat .+ only\. A lead/);
 		const v = await tx.venue.findFirstOrThrow({ where: { name: 'ZZ Review Brand New Garden' } });
 		assert.equal(v.notes, venueNote('ACT'));
 		const o = await tx.occurrence.findFirstOrThrow({ where: { venueId: v.id } });
 		assert.deepEqual([o.eventName, o.lineup, o.status, o.source, o.startTime], ['ZZ Review Band', ['ZZ Review Band'], 'LEAD', 'ACT', '18:00']);
 		const s = await tx.inboxSettlement.findFirstOrThrow({ where: { senderPhone: ACT, action: 'ADD' } });
 		assert.deepEqual([s.occurrenceId, s.residencyId, [...s.messageIds].sort()], [o.id, null, [...ids.act].sort()]);
+		// In the act's rows straight away: it bills the act and falls this week.
+		assert.ok((await loadReview(week, { phone: ACT })).blocks[0].rows.some((r) => r.occurrenceId === o.id));
+	}));
+
+test('Add at a venue that already has a night then: nothing saved without an answer; "Every week" puts the act in its lineup — not a confirmation', () =>
+	rolledBack(async (tx) => {
+		await seed(tx);
+		const weeklySat = add({ venueId: 'zz-wr-lounge', repeat: 'weekly', day: 6 });
+		await assert.rejects(addNight(week, ACT, weeklySat), /ZZ Review Lounge already has ZZ Saturday Session, Sat 22:00, billed ZZ Somebody Else — add to it, or create a new night anyway/);
+		await assert.rejects(addNight(week, ACT, { ...weeklySat, join: `residency:${R1}` }), /isn’t one the venue has then/); // the Friday isn't the clash
+		const { message } = await addNight(week, ACT, { ...weeklySat, join: `residency:${R2}`, joinScope: 'standing' });
+		assert.equal(message, 'Added ZZ Review Band to ZZ Saturday Session at ZZ Review Lounge, every week it runs.');
+		assert.equal(await dated(tx, R2, sat), null, 'no date row: it’s the rule’s lineup');
+		const r = await tx.residency.findUniqueOrThrow({ where: { id: R2 } });
+		assert.deepEqual([r.lineup, r.lastConfirmed, r.source], [['ZZ Somebody Else', 'ZZ Review Band'], null, null]);
+		assert.equal(await tx.residency.count({ where: { venueId: 'zz-wr-lounge' } }), 2, 'no new night');
+		const s = await tx.inboxSettlement.findFirstOrThrow({ where: { senderPhone: ACT, action: 'ADD' } });
+		assert.deepEqual([s.residencyId, s.occurrenceId, s.date.toISOString().slice(0, 10), (s.value as { joined: boolean }).joined], [R2, null, sat, true]);
+		await assert.rejects(addNight(week, ACT, { ...weeklySat, join: `residency:${R2}`, joinScope: 'standing' }), /already billed on ZZ Saturday Session/);
+	}));
+
+test('"This week only" (the default) puts the act on that date’s row, the standing lineup untouched, the date’s state unchanged', () =>
+	rolledBack(async (tx) => {
+		await seed(tx);
+		// Unconfirmed: this week's Saturday reads a lead, so its row is made a LEAD.
+		const { message } = await addNight(week, ACT, add({ venueId: 'zz-wr-lounge', repeat: 'weekly', day: 6, join: `residency:${R2}` }));
+		assert.match(message, /^Added ZZ Review Band to ZZ Saturday Session at ZZ Review Lounge for Sat /);
+		const o = await dated(tx, R2, sat);
+		assert.deepEqual([o?.lineup, o?.status], [['ZZ Somebody Else', 'ZZ Review Band'], 'LEAD']);
+		const r = await tx.residency.findUniqueOrThrow({ where: { id: R2 } });
+		assert.deepEqual([r.lineup, r.lastConfirmed], [['ZZ Somebody Else'], null], 'the standing night untouched');
+		const s = await tx.inboxSettlement.findFirstOrThrow({ where: { senderPhone: ACT, action: 'ADD' } });
+		assert.deepEqual([s.residencyId, s.date.toISOString().slice(0, 10)], [R2, sat]);
+		// Confirmed: a night confirmed today reads confirmed this week, so its row is made CONFIRMED — the state unchanged.
+		await tx.residency.create({
+			data: { id: 'zz-wr-thursdays', venueId: 'zz-wr-hall', eventName: 'ZZ Hall Thursdays', category: 'LIVE_BAND', dayOfWeek: 4, register: 'SOCIAL', startTime: '20:00', lineup: ['ZZ House'], lastConfirmed: new Date() }
+		});
+		const thu = addDays(week, 3);
+		await addNight(week, ACT, add({ venueId: 'zz-wr-hall', date: thu, join: 'residency:zz-wr-thursdays' }));
+		const t = await dated(tx, 'zz-wr-thursdays', thu);
+		assert.deepEqual([t?.lineup, t?.status], [['ZZ House', 'ZZ Review Band'], 'CONFIRMED']);
+		assert.deepEqual((await tx.residency.findUniqueOrThrow({ where: { id: 'zz-wr-thursdays' } })).lineup, ['ZZ House']);
+	}));
+
+test('…or a new night anyway, one more click: fortnightly from its start date', () =>
+	rolledBack(async (tx) => {
+		await seed(tx);
+		const start = addDays(sat, 7);
+		const { message } = await addNight(week, ACT, add({ venueId: 'zz-wr-lounge', repeat: 'fortnightly', anchorDate: start, eventName: 'ZZ Other Saturdays', separate: true }));
+		assert.match(message, /^Saved ZZ Other Saturdays at ZZ Review Lounge — every other Saturday, starting Sat .+\. A lead until it’s confirmed\. Not in this week/);
+		const n = await tx.residency.findFirstOrThrow({ where: { venueId: 'zz-wr-lounge', eventName: 'ZZ Other Saturdays' } });
+		assert.deepEqual([n.recurrence, n.dayOfWeek, n.anchorDate?.toISOString().slice(0, 10), n.lastConfirmed, n.lineup], ['FORTNIGHTLY', 6, start, null, ['ZZ Review Band']]);
+		const s = await tx.inboxSettlement.findFirstOrThrow({ where: { senderPhone: ACT, action: 'ADD' } });
+		assert.equal(s.date.toISOString().slice(0, 10), start, 'its first night, not this week’s off week');
+	}));
+
+test('Joining a rotating night puts the act on that date’s row, in the state the date already reads', () =>
+	rolledBack(async (tx) => {
+		await seed(tx);
+		await tx.residency.update({ where: { id: R2 }, data: { rotatingAct: true, lastConfirmed: new Date() } });
+		// Confirmed today: tier B holds 10 days — this week's Saturday reads confirmed, so its row is made CONFIRMED…
+		await addNight(week, ACT, add({ venueId: 'zz-wr-lounge', date: sat, join: `residency:${R2}` }));
+		let o = await dated(tx, R2, sat);
+		assert.deepEqual([o?.lineup, o?.status], [['ZZ Somebody Else', 'ZZ Review Band'], 'CONFIRMED']);
+		assert.deepEqual((await tx.residency.findUniqueOrThrow({ where: { id: R2 } })).lineup, ['ZZ Somebody Else'], 'the rule is untouched');
+		// …the week after, past the window, reads a lead: its row is made a LEAD. Joining confirms nothing.
+		const next = addDays(sat, 7);
+		await addNight(week, ACT, add({ venueId: 'zz-wr-lounge', date: next, join: `residency:${R2}` }));
+		o = await dated(tx, R2, next);
+		assert.deepEqual([o?.lineup, o?.status], [['ZZ Somebody Else', 'ZZ Review Band'], 'LEAD']);
 	}));
 
 test('A disagreement goes onto the night’s callNote as a new line — never over what’s there, never twice', () =>
