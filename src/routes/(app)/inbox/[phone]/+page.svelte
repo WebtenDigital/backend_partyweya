@@ -32,7 +32,8 @@
 			const url = new URL(location.href);
 			if (q.length >= 2) url.searchParams.set('q', q);
 			else url.searchParams.delete('q');
-			goto(url, { keepFocus: true, noScroll: true, replaceState: true });
+			// SvelteKit 3: `reset: false` keeps focus and scroll (keepFocus / noScroll are gone, and ignored if passed).
+			goto(url, { reset: false, replace: true });
 		}, 250);
 	}
 	// The person on the number: edited in place, and carried by every "This is them".
