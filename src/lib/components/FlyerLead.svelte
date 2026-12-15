@@ -96,10 +96,10 @@
 
 <svelte:window onkeydown={(e) => e.key === 'Escape' && close()} />
 
-<div class="fixed inset-0 z-50 flex bg-ink/95" role="dialog" aria-modal="true" aria-label="Lead from this flyer">
+<div class="fixed inset-0 z-50 flex bg-ink text-fg" role="dialog" aria-modal="true" aria-label="Lead from this flyer">
 	<div class="grid h-full w-full grid-cols-1 gap-4 overflow-auto p-4 lg:grid-cols-[minmax(0,1fr)_28rem] lg:overflow-hidden">
 		<!-- The flyer, full size: it stays in view while the form is filled. -->
-		<section class="min-h-0 overflow-auto rounded border border-line bg-ink">
+		<section class="min-h-0 overflow-auto rounded border border-line bg-ink text-fg">
 			{#if flyer.view === 'image'}
 				<img src={src} alt={flyer.caption ?? 'flyer'} class="mx-auto block h-auto max-w-full" />
 			{:else if flyer.view === 'pdf'}
@@ -110,7 +110,7 @@
 			{#if flyer.caption}<p class="p-3 text-sm whitespace-pre-wrap">{flyer.caption}</p>{/if}
 		</section>
 
-		<form bind:this={form} method="POST" action="?/flyer" use:enhance={submit} class="panel min-h-0 space-y-3 overflow-auto text-sm">
+		<form bind:this={form} method="POST" action="?/flyer" use:enhance={submit} class="panel min-h-0 space-y-3 overflow-auto bg-panel text-sm text-fg">
 			<div class="flex items-center justify-between">
 				<h2 class="text-lg font-semibold">Lead from this flyer</h2>
 				<button type="button" class="btn" onclick={close}>Close</button>
@@ -122,7 +122,7 @@
 
 			<!-- Venue: predictive search, or a new one with its zone. -->
 			<fieldset class="space-y-1">
-				<legend class="text-xs text-dim">Venue</legend>
+				<legend class="text-xs font-medium text-fg">Venue</legend>
 				{#if venue}
 					<input type="hidden" name="venueId" value={venue.id} />
 					<p>
@@ -130,14 +130,14 @@
 						<button type="button" class="ml-2 text-xs text-chill underline" onclick={() => ((venueId = null), (duplicates = []))}>change</button>
 					</p>
 				{:else if adding}
-					<input name="newVenue" bind:value={newVenue} class="input h-11 w-full" placeholder="New venue’s name" required aria-label="New venue’s name" />
-					<select name="newVenueZone" bind:value={newZone} class="input h-11 w-full" aria-label="Area / zone">
+					<input name="newVenue" bind:value={newVenue} class="input placeholder:text-dim h-11 w-full" placeholder="New venue’s name" required aria-label="New venue’s name" />
+					<select name="newVenueZone" bind:value={newZone} class="input placeholder:text-dim h-11 w-full" aria-label="Area / zone">
 						<option value="">Area / zone — not sure</option>
 						{#each data.zones as z (z)}<option value={z}>{z}</option>{/each}
 					</select>
 					<button type="button" class="text-xs text-chill underline" onclick={() => (adding = false)}>← pick a venue on file</button>
 				{:else}
-					<input bind:value={venueQuery} class="input h-11 w-full" placeholder="Search venues" aria-label="Search venues" autocomplete="off" />
+					<input bind:value={venueQuery} class="input placeholder:text-dim h-11 w-full" placeholder="Search venues" aria-label="Search venues" autocomplete="off" />
 					{#if matches.length}
 						<ul class="rounded border border-line">
 							{#each matches as v (v.id)}
@@ -151,19 +151,19 @@
 
 			<!-- When: one date, or a standing night from a start date. -->
 			<fieldset class="space-y-1">
-				<legend class="text-xs text-dim">When</legend>
+				<legend class="text-xs font-medium text-fg">When</legend>
 				<div class="flex flex-wrap gap-3">
 					{#each [['once', 'One date'], ['weekly', 'Weekly'], ['fortnightly', 'Every other week'], ['monthly', 'Monthly']] as [k, label] (k)}
 						<label class="flex items-center gap-1"><input type="radio" name="repeat" value={k} bind:group={repeat} />{label}</label>
 					{/each}
 				</div>
 				<label class="block">
-					<span class="text-xs text-dim">{repeat === 'once' ? 'Date' : 'Starts (its weekday sets the night)'}</span>
-					<input type="date" name="date" bind:value={date} class="input h-11 w-full" required />
+					<span class="text-xs font-medium text-fg">{repeat === 'once' ? 'Date' : 'Starts (its weekday sets the night)'}</span>
+					<input type="date" name="date" bind:value={date} class="input placeholder:text-dim h-11 w-full" required />
 				</label>
 				{#if repeat !== 'once' && day}<p class="text-xs text-dim">{repeat === 'weekly' ? `Every ${day}` : repeat === 'fortnightly' ? `Every other ${day}, from that date` : `One ${day} a month`}</p>{/if}
 				{#if repeat === 'monthly'}
-					<select name="monthlyOrdinal" class="input h-11 w-full" required aria-label="Which one of the month">
+					<select name="monthlyOrdinal" class="input placeholder:text-dim h-11 w-full" required aria-label="Which one of the month">
 						<option value="">Which {day ?? 'one'} of the month?</option>
 						{#each ORDINALS as o (o)}<option value={o}>{o.toLowerCase()}</option>{/each}
 					</select>
@@ -172,48 +172,48 @@
 
 			<div class="grid grid-cols-2 gap-2">
 				<label class="block">
-					<span class="text-xs text-dim">Category</span>
-					<select name="category" bind:value={category} class="input h-11 w-full" required>
+					<span class="text-xs font-medium text-fg">Category</span>
+					<select name="category" bind:value={category} class="input placeholder:text-dim h-11 w-full" required>
 						<option value="">Pick one</option>
 						{#each CATEGORIES as c (c)}<option value={c}>{categoryLabel(c)}</option>{/each}
 					</select>
 				</label>
 				<label class="block">
-					<span class="text-xs text-dim">Start time</span>
-					<input type="time" name="start" class="input h-11 w-full" />
+					<span class="text-xs font-medium text-fg">Start time</span>
+					<input type="time" name="start" class="input placeholder:text-dim h-11 w-full" />
 				</label>
 				<label class="block">
-					<span class="text-xs text-dim">Register</span>
-					<select name="register" class="input h-11 w-full">
+					<span class="text-xs font-medium text-fg">Register</span>
+					<select name="register" class="input placeholder:text-dim h-11 w-full">
 						<option value="SOCIAL">Social</option>
 						<option value="CHILL">Chill</option>
 						<option value="HIGH_ENERGY">High energy</option>
 					</select>
 				</label>
 				<label class="block">
-					<span class="text-xs text-dim">Price, as the flyer says it</span>
-					<input name="price" class="input h-11 w-full" placeholder="Entry 20K; VIP 50K" />
+					<span class="text-xs font-medium text-fg">Price, as the flyer says it</span>
+					<input name="price" class="input placeholder:text-dim h-11 w-full" placeholder="Entry 20K; VIP 50K" />
 				</label>
 			</div>
 
 			<div>
-				<span class="text-xs text-dim">Acts</span>
+				<span class="text-xs font-medium text-fg">Acts</span>
 				<LineupInput bind:names suggestions={data.suggestions} />
 			</div>
 			<label class="block">
-				<span class="text-xs text-dim">Event name — blank: {namePlaceholder}</span>
-				<input name="name" class="input h-11 w-full" placeholder={namePlaceholder} />
+				<span class="text-xs font-medium text-fg">Event name — blank: {namePlaceholder}</span>
+				<input name="name" class="input placeholder:text-dim h-11 w-full" placeholder={namePlaceholder} />
 			</label>
 			<div class="grid grid-cols-2 gap-2">
 				<label class="block">
-					<span class="text-xs text-dim">Source</span>
-					<select name="source" bind:value={source} class="input h-11 w-full">
+					<span class="text-xs font-medium text-fg">Source</span>
+					<select name="source" bind:value={source} class="input placeholder:text-dim h-11 w-full">
 						{#each FLYER_SOURCES as s (s)}<option value={s}>{SOURCE_WORD[s]}</option>{/each}
 					</select>
 				</label>
 				<label class="block">
-					<span class="text-xs text-dim">Where seen</span>
-					<input name="whereSeen" class="input h-11 w-full" placeholder="Instagram, @venue’s story" />
+					<span class="text-xs font-medium text-fg">Where seen</span>
+					<input name="whereSeen" class="input placeholder:text-dim h-11 w-full" placeholder="Instagram, @venue’s story" />
 				</label>
 			</div>
 
@@ -230,7 +230,7 @@
 				</div>
 			{/if}
 			{#if error}<p class="text-energy" role="alert">{error}</p>{/if}
-			{#if !duplicates.length}<button class="btn w-full" disabled={busy}>{busy ? 'Saving…' : 'Save the lead'}</button>{/if}
+			{#if !duplicates.length}<button class="btn-primary w-full" disabled={busy}>{busy ? 'Saving…' : 'Save the lead'}</button>{/if}
 		</form>
 	</div>
 </div>
