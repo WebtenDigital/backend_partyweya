@@ -120,7 +120,7 @@ export interface Settlement {
 	senderKind: SenderKind;
 	key: string;
 	action: Action | 'ADD';
-	value: { startTime?: string | null; lineup?: string[] } | null; // the night as this sender left it
+	value: { startTime?: string | null; lineup?: string[]; absent?: string; turn?: string } | null; // the night as this sender left it; `absent`: an act off on another act's turn
 }
 
 export type Marker = { who: 'act says' | 'venue says'; status: 'confirmed' | 'silent' | 'disagrees' | 'ask the act'; detail?: string } | null;
@@ -240,6 +240,12 @@ const ACTION_WORD: Record<Action, string> = {
 };
 export const actionWord = (a: Action) => ACTION_WORD[a];
 
+/** A row's label for an action: Off, said by an act on another act's turn, records only its absence (absentOffTurn). */
+export function actionLabel(a: Action, row: Pick<NightRow, 'residencyId' | 'rotation' | 'turn'>, sender: Pick<Sender, 'kind' | 'names'>): string {
+	const turn = a === 'OFF' && sender.kind === 'act' ? absentOffTurn(row, sender.names) : null;
+	return turn ? `not their turn — night stays on (${turn}’s turn)` : actionWord(a);
+}
+
 /** A row's starting choice: what's suggested, pre-ticked when the suggestion says so — otherwise nothing chosen. */
 export function initialChoice(row: Pick<NightRow, 'key' | 'startTime'>, suggestion?: Suggestion | null): Choice {
 	return {
@@ -293,7 +299,7 @@ export async function writeAction<T>(
 	w: Writes<T>,
 	row: NightRow,
 	p: { action: Action; value: string; scope: 'date' | 'standing'; prices?: ParsedPrice[] },
-	sender: Pick<Sender, 'names'>
+	sender: Pick<Sender, 'kind' | 'names'>
 ): Promise<Settlement['value']> {
 	const ref = refOf(row);
 	switch (p.action) {
@@ -312,9 +318,13 @@ export async function writeAction<T>(
 			await w.setDateLineup(tx, ref, lineup);
 			return { startTime: row.startTime, lineup };
 		}
-		case 'OFF':
+		case 'OFF': {
+			// An act of a night whose acts take turns, off on another act's turn: its own absence, not the night's.
+			const turn = sender.kind === 'act' ? absentOffTurn(row, sender.names) : null;
+			if (turn) return { absent: sender.names[0], turn };
 			await w.cancelDate(tx, ref);
 			return null;
+		}
 		case 'REMOVE':
 			await w.removeFromStandingLineup(tx, row.residencyId!, sender.names);
 			return null;
@@ -327,6 +337,17 @@ export async function writeAction<T>(
 		case 'LEAVE': // nothing to the register — only that it was chosen
 			return null;
 	}
+}
+
+/**
+ * An act says it's off on a night whose acts take turns, on a date the order
+ * gives another act: that act's absence only — it isn't billed that date, so the
+ * night stays on. Returns whose turn it is; null when it's the act's own turn,
+ * or the night doesn't take turns (then off is the night's off).
+ */
+export function absentOffTurn(row: Pick<NightRow, 'residencyId' | 'rotation' | 'turn'>, names: string[]): string | null {
+	if (!takesTurns(row) || !row.turn) return null;
+	return names.some((n) => norm(n) === norm(row.turn!)) ? null : row.turn;
 }
 
 /**

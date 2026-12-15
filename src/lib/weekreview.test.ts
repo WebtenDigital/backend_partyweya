@@ -3,6 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+	absentOffTurn,
+	actionLabel,
 	blockSettled,
 	defaultWeek,
 	initialChoice,
@@ -366,6 +368,33 @@ test('swap and re-anchor go to their settle.ts writes, with the act named', asyn
 	assert.deepEqual(await writeAction(null, w, turnNight, { action: 'REANCHOR', value: 'Quintet Band', scope: 'date' }, venue), { startTime: '21:00', lineup: ['Quintet Band', 'DJ Shiru'] });
 	const ref = '{"residencyId":"afro-sun","date":"2026-12-20"}';
 	assert.deepEqual(calls, [`swap [${ref},"Quintet Band"]`, `reanchor [${ref},"Quintet Band"]`]);
+});
+
+test('acts take turns: an act off on another act’s turn is its own absence — the night stays on', async () => {
+	const quintet: Sender = { ...act, id: 'quintet', name: 'Quintet Band', names: ['Quintet Band', 'Quintet'] };
+	const vipi: Sender = { ...act, id: 'vipi', name: 'Vipi Band', names: ['Vipi Band'] };
+	// Vipi's turn by the order; Quintet billed that date anyway (a stale standing lineup, or a swap since moved)
+	const billedBoth = { ...turnNight, lineup: ['Vipi Band', 'Quintet Band'] };
+	assert.equal(absentOffTurn(billedBoth, quintet.names), 'Vipi Band');
+	assert.equal(absentOffTurn(billedBoth, vipi.names), null); //   its own turn: off is the night's off
+	assert.equal(absentOffTurn(rows[0], act.names), null); //        no turns: off is the night's off
+	assert.equal(actionLabel('OFF', billedBoth, quintet), 'not their turn — night stays on (Vipi Band’s turn)');
+	assert.equal(actionLabel('OFF', billedBoth, vipi), 'off this week');
+	assert.equal(actionLabel('OFF', billedBoth, venue), 'off this week');
+	assert.equal(actionLabel('CONFIRM', billedBoth, quintet), 'confirm');
+	const calls: string[] = [];
+	const rec = (name: string) => async (...args: unknown[]) => void calls.push(name);
+	const w: Writes<null> = {
+		confirmNight: rec('confirm'), setTime: rec('time'), setDatePrices: rec('prices'), setDateLineup: rec('lineup'), cancelDate: rec('cancel'), removeFromStandingLineup: rec('remove'),
+		swapTurn: rec('swap'), reanchor: rec('reanchor')
+	};
+	// Quintet off on Vipi's turn: nothing cancelled, the absence recorded
+	assert.deepEqual(await writeAction(null, w, billedBoth, { action: 'OFF', value: '', scope: 'date' }, quintet), { absent: 'Quintet Band', turn: 'Vipi Band' });
+	assert.deepEqual(calls, []);
+	// Vipi off on its own turn, or a venue saying off: the date is cancelled
+	await writeAction(null, w, billedBoth, { action: 'OFF', value: '', scope: 'date' }, vipi);
+	await writeAction(null, w, billedBoth, { action: 'OFF', value: '', scope: 'date' }, venue);
+	assert.deepEqual(calls, ['cancel', 'cancel']);
 });
 
 test('Add a night: an act of the rotation is found by any of its names; such a night asks no "every week"', () => {

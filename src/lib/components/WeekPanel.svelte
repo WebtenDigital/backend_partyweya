@@ -20,7 +20,7 @@
 	import type { ActionResult } from '$app/forms';
 	import {
 		actionsFor,
-		actionWord,
+		actionLabel,
 		inRotation,
 		asksScope,
 		bills,
@@ -234,7 +234,7 @@
 										type="button"
 										class="h-9 rounded border px-2 text-xs {c.action === a ? 'border-chill bg-chill/15' : 'border-line text-dim hover:text-fg'}"
 										disabled={leadOnly && a !== 'LEAVE'}
-										onclick={() => choose(b, r, a)}>{actionWord(a)}</button
+										onclick={() => choose(b, r, a)}>{actionLabel(a, r, b.sender)}</button
 									>
 								{/each}
 							</div>
