@@ -783,6 +783,7 @@ model InboxContact {
   organiser   Organiser? @relation(fields: [organiserId], references: [id], onDelete: SetNull)
   organiserId String?
   ignored     Boolean    @default(false) // a personal number: hidden from the inbox
+  collector   Boolean    @default(false) // gathers flyers for PartyWeya (our own numbers, a friend forwarding): not a sender to settle
   createdAt   DateTime   @default(now())
 }
 
@@ -819,6 +820,7 @@ enum SettleAction {
   SWAP //     a rotation night: another of its acts this week only
   REANCHOR // a rotation night: the order has moved — this date is that act's turn
   EVIDENCE // a flyer attached to a night already on file: nothing written to the register
+  SKIP //     a flyer not listed ("past date"): no night — the one action with none
 }
 
 model InboxSettlement {
