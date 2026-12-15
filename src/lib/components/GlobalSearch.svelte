@@ -5,6 +5,7 @@
 	// ↑/↓ move, Enter opens, Esc closes. All text goes in as text, never HTML.
 	import { goto } from '$app/navigation';
 	import type { ActHit, Group, NightHit, SearchResult, VenueHit } from '#lib/server/search.js';
+	import { panelShift } from '#lib/build/search.js';
 
 	let q = $state('');
 	let result = $state<SearchResult | null>(null);
@@ -95,6 +96,18 @@
 		}
 	}
 
+	// The panel hangs from the input's left edge, then shifts left only as far as it
+	// must to stay 1rem inside the viewport (panelShift). Re-measured on open and resize.
+	let panel = $state<HTMLDivElement>();
+	let shift = $state(0);
+	function place() {
+		if (!box || !panel) return;
+		shift = panelShift(box.getBoundingClientRect().left, panel.offsetWidth, document.documentElement.clientWidth);
+	}
+	$effect(() => {
+		if (panel) place();
+	});
+
 	$effect(() => {
 		if (active >= 0) box?.querySelector(`[data-i="${active}"]`)?.scrollIntoView({ block: 'nearest' });
 	});
@@ -117,7 +130,7 @@
 	const where = (venue: string, zone: string | null) => [venue, zone].filter(Boolean).join(' · ');
 </script>
 
-<svelte:window onkeydown={onWindowKey} onclick={onWindowClick} />
+<svelte:window onkeydown={onWindowKey} onclick={onWindowClick} onresize={place} />
 
 <div class="relative inline-block align-middle" bind:this={box}>
 	<input
@@ -139,8 +152,10 @@
 
 	{#if open && q.trim().length >= 2}
 		<div
+			bind:this={panel}
 			id="global-search-results"
-			class="absolute right-0 z-50 mt-1 max-h-[75vh] w-[min(34rem,calc(100vw-1.5rem))] overflow-y-auto rounded-md border border-line bg-ink p-2 text-left text-sm shadow-xl"
+			style:left="{shift}px"
+			class="absolute top-full z-50 mt-1 max-h-[75vh] w-[calc(100vw-2rem)] overflow-y-auto sm:w-[min(36rem,calc(100vw-2rem))] rounded-md border border-line bg-ink p-2 text-left text-sm shadow-xl"
 			role="listbox"
 		>
 			{#if failed}

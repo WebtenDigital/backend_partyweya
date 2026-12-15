@@ -126,3 +126,15 @@ export const bills = (lineup: string[], names: Set<string>) => lineup.some((n) =
 /** The Build link for a date: its week, scrolled to its row when it has one. */
 export const buildHref = (d: Pick<NightDate, 'week' | 'key'>) =>
 	`/build?week=${d.week}${d.key ? `&highlight=${encodeURIComponent(d.key)}` : ''}`;
+
+/** Where the results panel sits, in px from the search box's left edge. It starts
+ *  at the box's left (0) and moves left only as far as needed to end `margin` px
+ *  inside the viewport's right edge — never so far that it starts closer than
+ *  `margin` to the left edge. On a narrow screen the panel is viewport − 2·margin
+ *  wide, so this lands it exactly full-width. */
+export function panelShift(boxLeft: number, panelWidth: number, viewport: number, margin = 16): number {
+	let left = boxLeft;
+	if (left + panelWidth > viewport - margin) left = viewport - margin - panelWidth;
+	if (left < margin) left = margin;
+	return Math.round(left - boxLeft);
+}

@@ -1,7 +1,7 @@
 // node --test src/lib/build/search.test.ts — no database needed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bestRank, buildHref, datedNight, dayLabel, fold, heldReason, inWindow, matchRank, patternShort, relDay, standingDates } from './search.ts';
+import { bestRank, buildHref, datedNight, dayLabel, fold, heldReason, inWindow, matchRank, panelShift, patternShort, relDay, standingDates } from './search.ts';
 import type { OccurrenceIn, ResidencyIn } from './week.ts';
 
 const TODAY = '2026-12-15'; // a Tuesday
@@ -94,4 +94,17 @@ test('a dated row: its date and state; cancelled reads off', () => {
 	// An override without its own lineup bills its standing night's turn.
 	const r = night({ rotation: ['Quintet Band', 'Vipi Band'], rotationAnchor: '2026-12-20' });
 	assert.deepEqual(datedNight(dated({ id: 'o27', date: '2026-12-27', residencyId: r.id, status: 'CONFIRMED' }), r).acts, ['Vipi Band']);
+});
+
+test('results panel: hangs from the box’s left edge, clamped 1rem inside the viewport', () => {
+	// room to the right: stays put
+	assert.equal(panelShift(100, 576, 1280), 0);
+	// would overflow the right: shifts left just enough (ends at 1280 − 16)
+	assert.equal(panelShift(900, 576, 1280), -(900 + 576 - 1264));
+	// box near the right on a mid screen: never past 1rem from the left
+	assert.equal(panelShift(500, 576, 600), 16 - 500);
+	// narrow screen, panel = viewport − 2rem: exactly full-width at 1rem
+	assert.equal(panelShift(180, 375 - 32, 375), 16 - 180);
+	// box already left of 1rem (scrolled nav): pulled in to 1rem
+	assert.equal(panelShift(4, 300, 1280), 12);
 });
