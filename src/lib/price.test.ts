@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { entryRow, floor, priceLabel, type PriceRow } from './price.ts';
-import { buildWeek, type ResidencyIn } from './build/week.ts';
+import { buildWeek, missingLabel, needsText, type ResidencyIn } from './build/week.ts';
 
 const row = (o: Partial<PriceRow> & { amount: number }): PriceRow => ({ label: 'Entry', timing: 'GATE', availableUntil: null, perTable: false, seats: null, ...o });
 const sat = '2026-11-14';
@@ -51,7 +51,8 @@ test('no price rows reads NOT ASKED YET — not free', () => {
 		attendedAt: null, attendedBy: null, clearsF2: null, lineup: [], perks: []
 	};
 	const [r] = buildWeek('2026-11-09', [night], []);
-	assert.ok(r.missing.includes('cover'));
+	assert.ok(r.missing.includes('cover')); // the key stays "cover"
+	assert.equal(needsText(r.missing), 'needs price'); // what people read
 	assert.equal(r.price.entry, null);
 	const [free] = buildWeek('2026-11-09', [{ ...night, prices: [row({ amount: 0 })] }], []);
 	assert.ok(!free.missing.includes('cover'));
@@ -62,4 +63,12 @@ test('the visit checks the entry row: the first per-person gate price', () => {
 	const night = [row({ label: 'Table', amount: 50_000, perTable: true }), row({ label: 'Early', amount: 15_000, timing: 'ADVANCE' }), row({ label: 'Entry', amount: 20_000 })];
 	assert.equal(entryRow(night)?.label, 'Entry');
 	assert.equal(entryRow([row({ label: 'Early', amount: 15_000, timing: 'ADVANCE' })])?.label, 'Early');
+});
+
+test('gap labels: the "cover" key reads "price"; the key itself is unchanged', () => {
+	assert.equal(needsText(['cover']), 'needs price');
+	assert.equal(needsText(['time', 'cover']), 'needs time + price');
+	assert.equal(needsText(['time', 'cover', 'register']), 'needs time + price + register');
+	assert.equal(needsText(['time']), 'needs time');
+	assert.deepEqual(['time', 'cover', 'register', 'missing monthly pattern'].map(missingLabel), ['time', 'price', 'register', 'missing monthly pattern']);
 });

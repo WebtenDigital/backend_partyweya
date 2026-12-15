@@ -38,7 +38,7 @@
 	import { whoLabel } from '#lib/inbox/who.js';
 	import { nearVenues } from '#lib/build/import.js';
 	import { CATEGORIES, categoryLabel } from '#lib/build/categories.js';
-	import { dayHeading, shortDate } from '#lib/build/week.js';
+	import { dayHeading, needsText, shortDate } from '#lib/build/week.js';
 	import { turnOn } from '#lib/build/actsOn.js';
 	import { firstRun } from '#lib/build/add.js';
 	import { joinDate } from '#lib/inbox/weekreview.js';
@@ -208,7 +208,7 @@
 								<span class="text-dim">· {r.venueName} · {r.startTime ?? 'no time'}</span>
 							</p>
 							<p class="font-mono text-[10px] tracking-wider uppercase {STATE[r.state]}">
-								{r.state}{r.missing.length ? ` · needs ${r.missing.join(' + ')}` : ''}{#if r.why}<span class="ml-1 text-social">· {r.why}</span>{/if}
+								{r.state}{r.missing.length ? ` · ${needsText(r.missing)}` : ''}{#if r.why}<span class="ml-1 text-social">· {r.why}</span>{/if}
 							</p>
 						</div>
 						{#if r.billing}<p class="text-xs text-dim">{r.billing}</p>{/if}

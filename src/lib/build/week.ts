@@ -173,11 +173,17 @@ function stateOf(confirmed: boolean, startTime: string | null, register: Registe
 }
 
 // No price rows at all is "cover" missing — never free: free is a row at 0.
+// The key stays "cover" (data and API); people read it as "price" — missingLabel.
 function missingOf(startTime: string | null, prices: PriceRow[], register: Register | null) {
 	return [!startTime && 'time', !prices.length && 'cover', !register && 'register'].filter(
 		(x): x is string => Boolean(x)
 	);
 }
+
+/** A `missing` key as the screen says it: "cover" reads "price"; anything else (time, register, a held reason) as is. */
+export const missingLabel = (key: string) => (key === 'cover' ? 'price' : key);
+/** "needs time + price" — the gap line every screen shows. */
+export const needsText = (missing: string[]) => `needs ${missing.map(missingLabel).join(' + ')}`;
 
 export function buildWeek(
 	weekStart: string,
@@ -383,7 +389,7 @@ export function gate(weekStart: string, rows: Row[], today = kampalaToday()): Ga
 				: unpromoted.length
 					? `${named(unpromoted)}: attended, but the claim did not promote to VETTED (it reads ${unpromoted[0].claimType ?? 'no claim'}). That's a write bug, not a missing night out.`
 					: held.length
-						? `${named(held)}: ${held.length === 1 ? 'a vouch still in date' : 'vouches still in date'} (${vouchExpiry(held[0].attendedAt!, today)}), but not publishable this week — ${held[0].missing.length ? `needs ${held[0].missing.join(' + ')}` : 'needs its call to confirm it’s on'}.`
+						? `${named(held)}: ${held.length === 1 ? 'a vouch still in date' : 'vouches still in date'} (${vouchExpiry(held[0].attendedAt!, today)}), but not publishable this week — ${held[0].missing.length ? needsText(held[0].missing) : 'needs its call to confirm it’s on'}.`
 						: lapsed.length
 							? `Every vouch has aged out — ${lapsed[0].venue.name}’s ${vouchExpiry(lapsed[0].attendedAt!, today).replace(/^vouch expires (.*)$/, 'vouch expires $1, before this week')}. Being there again is the only fix; a call can’t renew it.`
 							: undated.length

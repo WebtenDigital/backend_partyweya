@@ -10,6 +10,8 @@
 		addDays,
 		dayHeading,
 		maskPhone,
+		missingLabel,
+		needsText,
 		shortDate,
 		type Register,
 		type Row
@@ -88,10 +90,10 @@
 	}
 
 	function gapReason(r: Row) {
-		if (r.state === 'held') return `held out — ${r.missing.join(', ')}`;
+		if (r.state === 'held') return `held out — ${r.missing.map(missingLabel).join(', ')}`;
 		if (r.state === 'needs-time') return 'confirmed, needs a time';
 		if (r.state === 'changed') return 'details moved — re-verify';
-		return r.missing.length ? `needs ${r.missing.join(' + ')}` : 'needs a call';
+		return r.missing.length ? needsText(r.missing) : 'needs a call';
 	}
 
 	const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
