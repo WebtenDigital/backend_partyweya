@@ -7,8 +7,9 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPrisma, type Tx } from '../src/lib/server/db.ts';
 import { addDays, kampalaToday, nextMonday } from '../src/lib/build/week.ts';
-import { flyerMarks, leadFromFlyer, ownPhones, unhandledFlyers, type FlyerInput } from '../src/lib/server/flyer.ts';
+import { flyerMarks, leadFromFlyer, ownPhones, skipFlyer, unhandledFlyers, unskipFlyer, type FlyerInput } from '../src/lib/server/flyer.ts';
 import { loadReview } from '../src/lib/server/weekreview.ts';
+import { loadThreads } from '../src/lib/server/inbox.ts';
 import { use, reset, disconnect } from './support/prisma.ts';
 
 const db = createPrisma(process.env.DIRECT_URL ?? process.env.DATABASE_URL!);
@@ -36,7 +37,7 @@ async function rolledBack(fn: (tx: Tx) => Promise<void>) {
 		});
 }
 
-const OWN = '+999400000001'; //    our own number: labelled as the caller (CALLER_NAME is TEST under test:db)
+const OWN = '+999400000001'; //    a collector: our own number
 const OTHER = '+999400000002'; //  anyone else
 const week = nextMonday(kampalaToday());
 const sun = addDays(week, 6);
@@ -59,7 +60,7 @@ async function flyer(tx: Tx, phone: string, status: 'STORED' | 'FAILED' = 'STORE
 }
 
 async function seed(tx: Tx) {
-	await tx.inboxContact.create({ data: { phone: OWN, label: 'TEST' } });
+	await tx.inboxContact.create({ data: { phone: OWN, label: 'ZZ Collector', collector: true } });
 	await tx.inboxContact.create({ data: { phone: OTHER, label: 'Somebody' } });
 	await tx.venue.create({ data: { id: VENUE, name: 'ZZ Flyer Lounge', tier: 'C' } });
 	await tx.residency.create({
@@ -194,4 +195,61 @@ test('refused: a flyer not stored, a bad time, no venue', () =>
 		await assert.rejects(leadFromFlyer(input({ mediaId: f.mediaId, startTime: '9pm' })), /A time like 21:00/);
 		await assert.rejects(leadFromFlyer(input({ mediaId: f.mediaId, venueId: null })), /Which venue/);
 		assert.equal(await tx.inboxSettlement.count({ where: { messageIds: { has: f.messageId } } }), 0);
+	}));
+
+test('a collector: not an unknown sender, not a week to settle — its flyers still counted', () =>
+	rolledBack(async (tx) => {
+		await seed(tx);
+		const unknownNow = (await loadReview(week, {}, tx)).unknown;
+		const thisWeek = new Date(`${week}T09:00:00+03:00`); // inside the review week
+		await tx.inboxMessage.create({ data: { telnyxEventId: `zz-flyer-txt-${Date.now()}`, direction: 'IN', contactPhone: OWN, eventType: 'message.received', kind: 'TEXT', text: 'look at this one', sentAt: thisWeek, receivedAt: thisWeek, raw: {} } });
+		await flyer(tx, OWN);
+		const threads = await loadThreads('all', tx);
+		assert.equal(threads.find((t) => t.phone === OWN)?.match.status, 'collector');
+		assert.equal((await loadThreads('unknown', tx)).some((t) => t.phone === OWN), false);
+		const review = await loadReview(week, {}, tx);
+		assert.equal(review.blocks.some((b) => b.sender.phone === OWN), false);
+		assert.equal(review.unknown, unknownNow); // not counted as an unknown sender
+		assert.equal((await unhandledFlyers(await ownPhones(tx), tx))[OWN], 1);
+		// Turned off: the same number is just unknown again, and no longer ours.
+		await tx.inboxContact.update({ where: { phone: OWN }, data: { collector: false } });
+		assert.equal((await loadThreads('unknown', tx)).some((t) => t.phone === OWN), true);
+		assert.equal((await ownPhones(tx)).includes(OWN), false);
+	}));
+
+test('skip — not listing: a SKIP with no night and its reason; drops out of the count; undo puts it back', () =>
+	rolledBack(async (tx) => {
+		await seed(tx);
+		const f = await flyer(tx, OWN);
+		const g = await flyer(tx, OWN);
+		assert.equal((await unhandledFlyers([OWN], tx))[OWN], 2);
+
+		assert.equal((await skipFlyer(f.mediaId, '  past date ')).message, 'Flyer skipped: past date.');
+		const s = await tx.inboxSettlement.findFirstOrThrow({ where: { messageIds: { has: f.messageId } } });
+		assert.deepEqual([s.action, s.senderKind, s.residencyId, s.occurrenceId], ['SKIP', 'flyer', null, null]);
+		assert.deepEqual(s.messageIds, [f.messageId]);
+		assert.deepEqual([(s.value as { mediaId: string }).mediaId, (s.value as { reason: string }).reason], [f.mediaId, 'past date']);
+		assert.deepEqual((await flyerMarks([f.messageId], tx))[f.mediaId], { line: '→ skipped: past date', href: '', skipped: true });
+		assert.equal((await unhandledFlyers([OWN], tx))[OWN], 1); // the other one still to log
+
+		await skipFlyer(g.mediaId, null); // no reason
+		assert.equal((await flyerMarks([g.messageId], tx))[g.mediaId].line, '→ skipped');
+		assert.equal((await unhandledFlyers([OWN], tx))[OWN], undefined);
+
+		// Skipped: no lead from it, nor a second skip, until it's undone.
+		await assert.rejects(leadFromFlyer(input({ mediaId: f.mediaId })), /was skipped — undo the skip first/);
+		await assert.rejects(skipFlyer(f.mediaId, 'again'), /was skipped/);
+
+		await unskipFlyer(f.mediaId);
+		assert.equal((await flyerMarks([f.messageId], tx))[f.mediaId], undefined);
+		assert.equal((await unhandledFlyers([OWN], tx))[OWN], 1);
+		await assert.rejects(unskipFlyer(f.mediaId), /isn’t skipped/);
+		assert.ok('message' in (await leadFromFlyer(input({ mediaId: f.mediaId })))); // now it can be a lead
+		await assert.rejects(unskipFlyer(f.mediaId), /isn’t skipped/); //               and undo never touches a lead
+
+		// The one-night rule still holds for everything but a skip.
+		await assert.rejects(
+			tx.inboxSettlement.create({ data: { week: new Date(`${week}T00:00:00Z`), senderPhone: OWN, senderKind: 'flyer', date: new Date(`${week}T00:00:00Z`), action: 'ADD', appliedBy: 'TEST' } }),
+			/inbox_settlement_one_night/
+		);
 	}));

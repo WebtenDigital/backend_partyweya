@@ -18,7 +18,7 @@ import { defaultWeek } from '#lib/inbox/weekreview.js';
 import { kampalaToday } from '#lib/build/week.js';
 import { isWeek } from '#lib/server/register.js';
 import { failureMessage } from '#lib/server/forms.js';
-import { flyerContext, flyerFrom, leadFromFlyer } from '#lib/server/flyer.js';
+import { flyerContext, flyerFrom, leadFromFlyer, skipFlyer, unskipFlyer } from '#lib/server/flyer.js';
 import type { Actions, PageServerLoad } from './$types';
 
 const phoneOf = (p: string) => {
@@ -136,6 +136,12 @@ export const actions: Actions = {
 	apply: async ({ request }) => run(async () => applyForm(await request.formData())),
 	add: async ({ request }) => run(async () => addForm(await request.formData())),
 	flyer: async ({ request }) => run(async () => leadFromFlyer(flyerFrom(await request.formData()))),
+	skip: async ({ request }) =>
+		run(async () => {
+			const f = await request.formData();
+			return skipFlyer(String(f.get('mediaId') ?? ''), String(f.get('reason') ?? '') || null);
+		}),
+	unskip: async ({ request }) => run(async () => unskipFlyer(String((await request.formData()).get('mediaId') ?? ''))),
 	reviewAll: async ({ params }) => {
 		const phone = phoneOf(params.phone);
 		await prisma.inboxMessage.updateMany({ where: { contactPhone: phone, reviewedAt: null }, data: { reviewedAt: new Date() } });
@@ -156,7 +162,7 @@ export const actions: Actions = {
 		if (!['venue', 'act', 'organiser'].includes(type) || !id) return fail(400, { error: 'Pick a venue, an act or an organiser.' });
 		const who = personFrom(f);
 		if ('error' in who) return fail(400, { error: who.error });
-		const link = { venueId: type === 'venue' ? id : null, actId: type === 'act' ? id : null, organiserId: type === 'organiser' ? id : null, ignored: false, ...who };
+		const link = { venueId: type === 'venue' ? id : null, actId: type === 'act' ? id : null, organiserId: type === 'organiser' ? id : null, ignored: false, collector: false, ...who };
 		await prisma.inboxContact.upsert({ where: { phone }, create: { phone, ...link }, update: link });
 	},
 	// Who on this number: the person and their role. InboxContact only. A number
@@ -172,7 +178,16 @@ export const actions: Actions = {
 	},
 	detach: async ({ params }) => {
 		const phone = phoneOf(params.phone);
-		if (await contactOf(phone)) await prisma.inboxContact.update({ where: { phone }, data: { venueId: null, actId: null, organiserId: null } });
+		if (await contactOf(phone)) await prisma.inboxContact.update({ where: { phone }, data: { venueId: null, actId: null, organiserId: null, collector: false } });
+	},
+	// A collector: a number that gathers flyers for PartyWeya — ours, or someone forwarding them.
+	// Not a venue, act or organiser: any attachment comes off. InboxContact only.
+	collector: async ({ params, request }) => {
+		const phone = phoneOf(params.phone);
+		const who = personFrom(await request.formData());
+		if ('error' in who) return fail(400, { error: who.error });
+		const data = { collector: true, ignored: false, venueId: null, actId: null, organiserId: null, ...who };
+		await prisma.inboxContact.upsert({ where: { phone }, create: { phone, ...data }, update: data });
 	},
 	ignore: async ({ params, request }) => {
 		const phone = phoneOf(params.phone);

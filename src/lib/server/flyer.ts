@@ -16,7 +16,7 @@ import { createNights, type Night } from './nights.js';
 import { venueNights } from './weekreview.js';
 import { noteClashes } from './clashes.js';
 import { defaultNightName, clashLine, type VenueNight, type Wanted } from '../inbox/weekreview.js';
-import { FLYER_SOURCES, flyerDuplicates, flyerNote, handledLine, isFlyerValue, isOwnContact, type FlyerValue } from '../inbox/flyer.js';
+import { FLYER_SOURCES, flyerDuplicates, flyerNote, handledLine, isFlyerValue, type FlyerAction, type FlyerValue } from '../inbox/flyer.js';
 import { firstRun, isoDay, mondayOf, standingRule, type StandingRule } from '../build/add.js';
 import { kampalaToday, shortDate } from '../build/week.js';
 import { parsePrices as readPrices } from '../build/import.js';
@@ -69,7 +69,7 @@ const nightHref = (n: { residencyId: string | null; occurrenceId: string | null;
 /** One flyer's settlement, recorded with its message and media as the evidence. */
 async function record(
 	tx: Tx,
-	o: { action: 'ADD' | 'EVIDENCE'; phone: string; sentAt: Date; residencyId: string | null; occurrenceId: string | null; date: string; value: FlyerValue }
+	o: { action: FlyerAction; phone: string; sentAt: Date; residencyId: string | null; occurrenceId: string | null; date: string; value: FlyerValue }
 ) {
 	await tx.inboxSettlement.create({
 		data: {
@@ -95,8 +95,7 @@ async function record(
 export async function leadFromFlyer(input: FlyerInput): Promise<FlyerResult> {
 	const db = prisma;
 	const media = await flyerOf(db, input.mediaId);
-	const handled = await db.inboxSettlement.findFirst({ where: { messageIds: { has: media.message.id }, action: { in: ['ADD', 'EVIDENCE'] }, senderKind: 'flyer' }, select: { value: true } });
-	if (handled && isFlyerValue(handled.value) && handled.value.mediaId === media.id) throw new Invalid('This flyer has already been handled.');
+	await notHandled(db, media);
 
 	if (!DATE.test(input.date)) throw new Invalid(input.repeat === 'once' ? 'Which date?' : 'Its first night — a date.');
 	if (input.startTime && !TIME.test(input.startTime)) throw new Invalid('A time like 21:00.');
@@ -177,34 +176,73 @@ export async function leadFromFlyer(input: FlyerInput): Promise<FlyerResult> {
 	return out;
 }
 
+/** Refuses a flyer already made a lead, attached or skipped (a skip is undone first). */
+async function notHandled(db: Tx, media: { id: string; message: { id: string } }) {
+	const handled = await db.inboxSettlement.findMany({ where: { messageIds: { has: media.message.id }, action: { in: FLYER_ACTIONS }, senderKind: 'flyer' }, select: { action: true, value: true } });
+	const mine = handled.find((h) => isFlyerValue(h.value) && h.value.mediaId === media.id);
+	if (mine) throw new Invalid(mine.action === 'SKIP' ? 'This flyer was skipped — undo the skip first.' : 'This flyer has already been handled.');
+}
+const FLYER_ACTIONS: FlyerAction[] = ['ADD', 'EVIDENCE', 'SKIP'];
+
+/**
+ * "Skip — not listing": the flyer looked at and not listed, with an optional
+ * reason ("past date"). A settlement with no night, dated the day it came in.
+ */
+export async function skipFlyer(mediaId: string, reason: string | null): Promise<{ message: string }> {
+	const media = await flyerOf(prisma, mediaId);
+	await notHandled(prisma, media);
+	const why = reason?.trim().slice(0, 200) || null;
+	await record(prisma, {
+		action: 'SKIP',
+		phone: media.message.contactPhone,
+		sentAt: media.message.sentAt,
+		residencyId: null,
+		occurrenceId: null,
+		date: kampalaToday(media.message.sentAt),
+		value: { flyer: true, mediaId: media.id, messageId: media.message.id, eventName: '', reason: why }
+	});
+	return { message: `Flyer skipped${why ? `: ${why}` : ''}.` };
+}
+
+/** Undo a skip: its settlement goes, and the flyer is to log again. Only a skip — a lead or evidence stays. */
+export async function unskipFlyer(mediaId: string): Promise<{ message: string }> {
+	const { count } = await prisma.inboxSettlement.deleteMany({ where: { senderKind: 'flyer', action: 'SKIP', value: { path: ['mediaId'], equals: mediaId } } });
+	if (!count) throw new Invalid('That flyer isn’t skipped.');
+	return { message: 'Skip undone — the flyer is to log again.' };
+}
+
 export interface FlyerMark {
-	line: string; // "→ lead: …" / "→ evidence for: …"
-	href: string;
+	line: string; // "→ lead: …" / "→ evidence for: …" / "→ skipped: …"
+	href: string; //  the night; none for a skip
+	skipped?: boolean; // shows an undo
 }
 
 /** What each handled flyer shows under it, by media id. Unhandled flyers aren't in the map. */
 export async function flyerMarks(messageIds: string[], db: Tx = prisma): Promise<Record<string, FlyerMark>> {
 	if (!messageIds.length) return {};
 	const rows = await db.inboxSettlement.findMany({
-		where: { senderKind: 'flyer', action: { in: ['ADD', 'EVIDENCE'] }, messageIds: { hasSome: messageIds } },
+		where: { senderKind: 'flyer', action: { in: FLYER_ACTIONS }, messageIds: { hasSome: messageIds } },
 		select: { action: true, value: true, residencyId: true, occurrenceId: true, date: true }
 	});
 	const out: Record<string, FlyerMark> = {};
 	for (const r of rows) {
 		if (!isFlyerValue(r.value)) continue;
 		const date = r.date.toISOString().slice(0, 10);
+		if (r.action === 'SKIP') {
+			out[r.value.mediaId] = { line: handledLine({ action: 'SKIP', eventName: '', dateLabel: null, reason: r.value.reason }), href: '', skipped: true };
+			continue;
+		}
 		out[r.value.mediaId] = {
-			line: handledLine({ action: r.action as 'ADD' | 'EVIDENCE', eventName: r.value.eventName, dateLabel: r.occurrenceId || r.action === 'ADD' ? shortDate(date) : null }),
+			line: handledLine({ action: r.action as FlyerAction, eventName: r.value.eventName, dateLabel: r.occurrenceId || r.action === 'ADD' ? shortDate(date) : null }),
 			href: nightHref({ residencyId: r.residencyId, occurrenceId: r.occurrenceId, date })
 		};
 	}
 	return out;
 }
 
-/** Our own numbers: contacts labelled or named as the caller (CALLER_NAME). */
+/** The collectors' numbers: ours, and anyone gathering flyers for us (InboxContact.collector). */
 export async function ownPhones(db: Tx = prisma): Promise<string[]> {
-	const contacts = await db.inboxContact.findMany({ select: { phone: true, label: true, person: true } });
-	return contacts.filter((c) => isOwnContact(c, CALLER_NAME)).map((c) => c.phone);
+	return (await db.inboxContact.findMany({ where: { collector: true }, select: { phone: true } })).map((c) => c.phone);
 }
 
 /** Stored flyers not yet made a lead or attached, per number — the to-do count on /inbox. */

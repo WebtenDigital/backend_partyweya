@@ -8,7 +8,7 @@
 </script>
 
 {#if ui.notice}
-	<p class="fixed right-4 bottom-4 z-40 max-w-md rounded border border-chill/50 bg-ink px-3 py-2 text-sm shadow" role="status">
+	<p class="fixed right-4 bottom-4 z-40 max-w-md rounded border border-chill/50 bg-panel px-3 py-2 text-sm text-fg shadow" role="status">
 		{ui.notice.message}
 		{#if ui.notice.href}<a href={ui.notice.href} class="ml-1 text-chill underline">open</a>{/if}
 		<button type="button" class="ml-2 text-dim" aria-label="Dismiss" onclick={() => (ui.notice = null)}>×</button>

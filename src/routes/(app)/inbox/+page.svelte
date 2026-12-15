@@ -23,6 +23,8 @@
 				? { name: m.candidates.map((c) => c.name).join(' or '), type: 'ambiguous' }
 				: m.status === 'ignored'
 					? { name: m.label ?? 'Ignored', type: 'ignored' }
+					: m.status === 'collector'
+					? { name: m.label ?? m.person ?? 'Collector', type: 'COLLECTOR' }
 					: { name: m.label ?? 'Unknown', type: 'Unknown' };
 	const time = (iso: string) => `${shortDate(iso.slice(0, 10))} ${new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Kampala' })}`;
 </script>

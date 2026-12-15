@@ -1,7 +1,8 @@
 // Who a WhatsApp number is, worked out at read time — so adding a phone to an
 // act later re-labels its old messages. Pure: the caller loads the register.
 //
-// In order: an explicit InboxContact wins (and "ignored" hides the thread);
+// In order: an explicit InboxContact wins ("ignored" hides the thread; a
+// collector — a number gathering flyers for us — is nobody to settle with);
 // then an act's phone; a venue's verified number or any of its numbers; an
 // organiser's; a night's advertised booking line. Register numbers are stored
 // in mixed formats and compared through toE164, never rewritten. More than one
@@ -22,7 +23,7 @@ export interface Candidate {
 }
 
 export interface Register {
-	contacts: { phone: string; label: string | null; person?: string | null; personRole?: string | null; ignored: boolean; act: { id: string; name: string } | null; venue: { id: string; name: string } | null; organiser: { id: string; name: string } | null }[];
+	contacts: { phone: string; label: string | null; person?: string | null; personRole?: string | null; ignored: boolean; collector?: boolean; act: { id: string; name: string } | null; venue: { id: string; name: string } | null; organiser: { id: string; name: string } | null }[];
 	acts: { id: string; name: string; phone: string | null }[];
 	venues: { id: string; name: string; phones: string[]; verifiedPhone: string | null }[];
 	organisers: { id: string; name: string; phone: string | null }[];
@@ -35,6 +36,7 @@ type Person = { person: string | null; personRole: string | null };
 export type Match = Person &
 	(
 		| { status: 'ignored'; label: string | null }
+		| { status: 'collector'; label: string | null } // gathers flyers for us: not a sender to settle, never unknown
 		| { status: 'matched'; via: 'contact' | 'register'; candidate: Candidate; label: string | null }
 		| { status: 'ambiguous'; candidates: Candidate[] }
 		| { status: 'unknown'; label: string | null }
@@ -79,6 +81,7 @@ export function matchSender(phone: string, index: ReturnType<typeof indexRegiste
 	const contact = index.contacts.get(phone);
 	const who: Person = { person: contact?.person ?? null, personRole: contact?.personRole ?? null };
 	if (contact?.ignored) return { status: 'ignored', label: contact.label, ...who };
+	if (contact?.collector) return { status: 'collector', label: contact.label, ...who };
 	const explicit = contact?.act ? act(contact.act) : contact?.venue ? venue(contact.venue) : contact?.organiser ? organiser(contact.organiser) : null;
 	if (explicit) return { status: 'matched', via: 'contact', candidate: explicit, label: contact!.label, ...who };
 	const found = index.byPhone.get(phone) ?? [];

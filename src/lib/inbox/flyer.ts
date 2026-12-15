@@ -1,16 +1,12 @@
 // "Lead from this flyer" (stage 1c-b), the pure part: the default source by
-// sender, whose number is ours, which nights on file a flyer duplicates (the
+// sender (a collector's: social media), which nights on file a flyer duplicates (the
 // week review's rule, closest name first), and what a handled flyer shows.
 // No database — tested from fixtures.
 
 import { clashes, type VenueNight, type Wanted } from './weekreview.js';
 
-/** Our own number: a contact whose label or person is the caller (CALLER_NAME, e.g. ROMANNI). */
-export const isOwnContact = (c: { label?: string | null; person?: string | null } | null | undefined, callerName: string) =>
-	!!c && !!callerName.trim() && [c.label, c.person].some((x) => x?.trim().toLowerCase() === callerName.trim().toLowerCase());
-
-/** What a flyer is, as a source: a post we saw ourselves (our own number) or a flyer someone sent. */
-export const defaultSource = (own: boolean) => (own ? 'SOCIAL_MEDIA' : 'FLYER') as 'SOCIAL_MEDIA' | 'FLYER';
+/** What a flyer is, as a source: a post a collector saw (our own numbers, anyone gathering for us) or a flyer someone sent. */
+export const defaultSource = (collector: boolean) => (collector ? 'SOCIAL_MEDIA' : 'FLYER') as 'SOCIAL_MEDIA' | 'FLYER';
 export const FLYER_SOURCES = ['SOCIAL_MEDIA', 'FLYER', 'PROMOTER', 'TICKETING', 'PRESS', 'AUDIENCE'] as const;
 export type FlyerSource = (typeof FLYER_SOURCES)[number];
 
@@ -53,11 +49,14 @@ export interface FlyerValue {
 	whereSeen?: string | null;
 	startTime?: string | null;
 	lineup?: string[];
+	reason?: string | null; //  a skip's: "past date"
 }
 export const isFlyerValue = (v: unknown): v is FlyerValue => !!v && typeof v === 'object' && (v as { flyer?: unknown }).flyer === true;
 
-/** A handled flyer, under it in the thread: "→ lead: Fauti at Kyaddie, Sun 20 Dec" / "→ evidence for: Live Band Sunday at Kyadi". */
-export function handledLine(h: { action: 'ADD' | 'EVIDENCE'; eventName: string; dateLabel: string | null }): string {
+export type FlyerAction = 'ADD' | 'EVIDENCE' | 'SKIP';
+/** A handled flyer, under it: "→ lead: Fauti at Kyaddie, Sun 20 Dec" / "→ evidence for: Live Band Sunday at Kyadi" / "→ skipped: past date". */
+export function handledLine(h: { action: FlyerAction; eventName: string; dateLabel: string | null; reason?: string | null }): string {
+	if (h.action === 'SKIP') return `→ skipped${h.reason?.trim() ? `: ${h.reason.trim()}` : ''}`;
 	return h.action === 'ADD' ? `→ lead: ${h.eventName}${h.dateLabel ? `, ${h.dateLabel}` : ''}` : `→ evidence for: ${h.eventName}`;
 }
 

@@ -43,6 +43,15 @@
 	// "Lead from this flyer": under every stored image or document, where the page offers it.
 	const ui = flyerUi();
 	const mark = $derived(media && ui ? ui.data().marks[media.id] : undefined);
+	// "Skip — not listing": an optional reason, then the skip.
+	let skipping = $state(false);
+	let reason = $state('');
+	const skip = async () => {
+		if (!ui || !media) return;
+		await ui.post('skip', media.id, { reason });
+		skipping = false;
+		reason = '';
+	};
 
 	const WORD: Record<string, string> = { IMAGE: 'image', VIDEO: 'video', DOCUMENT: 'document', STICKER: 'sticker' };
 	const view = $derived(media?.status === 'STORED' ? viewOf(media.mimeType) : null);
@@ -84,9 +93,35 @@
 	</p>
 {/if}
 {#if ui && media && view && phone}
-	{#if mark}
+	{#if mark?.skipped}
+		<p class="text-xs text-dim">
+			{mark.line}
+			<button type="button" class="ml-1 text-chill underline" disabled={ui.busy === media.id} onclick={() => ui.post('unskip', media.id)}>undo</button>
+		</p>
+	{:else if mark}
 		<p class="text-xs"><a href={mark.href} class="text-chill underline">{mark.line}</a></p>
+	{:else if skipping}
+		<div class="flex flex-wrap items-center gap-2 text-xs">
+			<!-- svelte-ignore a11y_autofocus -->
+			<input
+				bind:value={reason}
+				autofocus
+				maxlength="200"
+				class="input h-9 min-w-[15rem] flex-1 placeholder:text-dim"
+				placeholder="Why? (optional) e.g. past date"
+				aria-label="Why it isn’t listed"
+				onkeydown={(e) => {
+					if (e.key === 'Enter') (e.preventDefault(), skip()); // never submits a form it sits in
+					if (e.key === 'Escape') skipping = false;
+				}}
+			/>
+			<button type="button" class="btn h-9" disabled={ui.busy === media.id} onclick={skip}>{ui.busy === media.id ? 'Skipping…' : 'Skip'}</button>
+			<button type="button" class="text-dim underline" onclick={() => (skipping = false)}>cancel</button>
+		</div>
 	{:else}
-		<button type="button" class="text-xs text-social underline" onclick={() => (ui.open = { mediaId: media.id, phone, view, caption })}>Lead from this flyer</button>
+		<p class="flex flex-wrap gap-3 text-xs">
+			<button type="button" class="text-social underline" onclick={() => (ui.open = { mediaId: media.id, phone, view, caption })}>Lead from this flyer</button>
+			<button type="button" class="text-dim underline" onclick={() => (skipping = true)}>Skip — not listing</button>
+		</p>
 	{/if}
 {/if}

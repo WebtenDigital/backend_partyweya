@@ -3,7 +3,8 @@
 // flyer shows.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultSource, flyerDuplicates, flyerNote, handledLine, isFlyerValue, isOwnContact, nameLikeness } from './inbox/flyer.ts';
+import { defaultSource, flyerDuplicates, flyerNote, handledLine, isFlyerValue, nameLikeness } from './inbox/flyer.ts';
+import { indexRegister, matchSender } from './inbox/match.ts';
 import { defaultNightName, type VenueNight } from './inbox/weekreview.ts';
 import { standingRule, type StandingRule } from './build/add.ts';
 
@@ -42,12 +43,17 @@ test('name likeness: shared words, ignoring the/at/and/night/live', () => {
 	assert.equal(nameLikeness('', 'x'), 0);
 });
 
-test('default source by sender: our own number → social media; anyone else → flyer', () => {
-	assert.equal(defaultSource(isOwnContact({ label: 'ROMANNI' }, 'ROMANNI')), 'SOCIAL_MEDIA');
-	assert.equal(defaultSource(isOwnContact({ label: null, person: ' romanni ' }, 'ROMANNI')), 'SOCIAL_MEDIA');
-	assert.equal(defaultSource(isOwnContact({ label: 'Fauti', person: 'Fauti' }, 'ROMANNI')), 'FLYER');
-	assert.equal(defaultSource(isOwnContact(null, 'ROMANNI')), 'FLYER');
-	assert.equal(isOwnContact({ label: '' }, ''), false); // no caller name: nobody is us
+test('default source by sender: a collector → social media; anyone else → flyer', () => {
+	assert.equal(defaultSource(true), 'SOCIAL_MEDIA');
+	assert.equal(defaultSource(false), 'FLYER');
+});
+
+test('a collector: its own kind — never unknown, whatever the register says about the number', () => {
+	const contact = (o: object) => ({ phone: '+256700000001', label: 'ROMANNI', ignored: false, act: null, venue: null, organiser: null, ...o });
+	const reg = (o: object) => indexRegister({ contacts: [contact(o)], acts: [{ id: 'a', name: 'Some Act', phone: '+256700000001' }], venues: [], organisers: [], bookingLines: [] });
+	assert.deepEqual(matchSender('+256700000001', reg({ collector: true })), { status: 'collector', label: 'ROMANNI', person: null, personRole: null });
+	assert.equal(matchSender('+256700000001', reg({ collector: false })).status, 'matched'); // without the flag: the register's match
+	assert.equal(matchSender('+256700000001', reg({ collector: true, ignored: true })).status, 'ignored'); // ignoring still wins
 });
 
 test('default name: "[act] at [venue]", or the category with nobody billed', () => {
@@ -59,6 +65,8 @@ test('default name: "[act] at [venue]", or the category with nobody billed', () 
 test('what a handled flyer shows, and what a flyer settlement is', () => {
 	assert.equal(handledLine({ action: 'ADD', eventName: 'Ivuga Band at Kyaddie', dateLabel: '20 Dec' }), '→ lead: Ivuga Band at Kyaddie, 20 Dec');
 	assert.equal(handledLine({ action: 'EVIDENCE', eventName: 'Live Band Sunday at Kyadi', dateLabel: '20 Dec' }), '→ evidence for: Live Band Sunday at Kyadi');
+	assert.equal(handledLine({ action: 'SKIP', eventName: '', dateLabel: null, reason: ' past date ' }), '→ skipped: past date');
+	assert.equal(handledLine({ action: 'SKIP', eventName: '', dateLabel: null, reason: null }), '→ skipped');
 	assert.equal(isFlyerValue({ flyer: true, mediaId: 'm', messageId: 'x', eventName: 'n' }), true);
 	assert.equal(isFlyerValue({ startTime: '20:00', lineup: [] }), false);
 	assert.equal(isFlyerValue(null), false);

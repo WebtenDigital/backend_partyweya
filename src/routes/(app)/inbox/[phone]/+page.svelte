@@ -68,7 +68,7 @@
 			<div class="min-w-0">
 				<a href="/inbox" class="font-mono text-[11px] tracking-[0.2em] text-chill uppercase">← Inbox</a>
 				<h1 class="mt-1 text-2xl font-semibold tracking-tight">
-					{#if m.status === 'matched'}{m.candidate.name}{:else if m.status === 'ambiguous'}Ambiguous{:else}{data.label ?? 'Unknown'}{/if}
+					{#if m.status === 'matched'}{m.candidate.name}{:else if m.status === 'ambiguous'}Ambiguous{:else if m.status === 'collector'}{data.label ?? data.person ?? 'Collector'}{:else}{data.label ?? 'Unknown'}{/if}
 				</h1>
 				<p class="font-mono text-xs text-dim">
 					{data.phone}
@@ -77,6 +77,8 @@
 						{#if m.via === 'contact'}<span class="ml-1 rounded border border-line px-1 text-[10px]">attached by hand</span>{/if}
 						· <button type="button" class="text-chill underline" onclick={() => (editingWho = !editingWho)}>edit who</button>
 						· <a href={m.candidate.href} class="text-chill underline">open {m.candidate.type === 'booking' ? 'the venue' : m.candidate.label.toLowerCase()} →</a>{#if m.via !== 'contact' && !changing && !data.found} · <button type="button" class="text-chill underline" onclick={() => (changing = true)}>not them? change</button>{/if}{/if}
+					{#if m.status === 'collector'}· <span class="rounded border border-chill/60 px-1 text-[10px] tracking-wider text-chill uppercase">collector</span>
+						<span class="text-[10px]">gathers flyers for PartyWeya</span>{/if}
 					{#if data.ignored}· <span class="text-social">ignored</span>{/if}
 				</p>
 			</div>
@@ -140,6 +142,10 @@
 					{#if !data.found.venues.length && !data.found.acts.length && !data.found.organisers.length}<p class="text-xs text-dim">Nothing by that name.</p>{/if}
 				{/if}
 				<div class="flex flex-wrap gap-2 pt-1">
+					<form method="POST" action="?/collector" use:enhance>
+						<input type="hidden" name="person" value={person} /><input type="hidden" name="personRole" value={personRole} />
+						<button class="btn h-11 text-sm">Collector — gathers flyers for us</button>
+					</form>
 					<form method="POST" action="?/ignore" use:enhance><input type="hidden" name="ignored" value="true" /><button class="btn h-11 text-sm">Ignore — a personal number</button></form>
 					<form method="POST" action="?/label" use:enhance class="flex gap-2">
 						<input name="label" value={data.label ?? ''} class="input h-11" placeholder="A name for this number" aria-label="Label" />
@@ -188,6 +194,7 @@
 			<p class="text-xs text-dim">{data.messages.length} message{data.messages.length === 1 ? '' : 's'} · {unreviewed} unreviewed</p>
 			<div class="flex flex-wrap gap-2">
 				{#if m.status === 'matched' && m.via === 'contact'}<form method="POST" action="?/detach" use:enhance><button class="btn h-11 text-sm">Not them</button></form>{/if}
+				{#if m.status === 'collector'}<form method="POST" action="?/detach" use:enhance><button class="btn h-11 text-sm">Not a collector</button></form>{/if}
 				{#if data.ignored}<form method="POST" action="?/ignore" use:enhance><input type="hidden" name="ignored" value="false" /><button class="btn h-11 text-sm">Stop ignoring</button></form>{/if}
 				<form method="POST" action="?/reviewAll" use:enhance><button class="btn-primary h-11 text-sm" disabled={!unreviewed}>Mark all reviewed</button></form>
 			</div>

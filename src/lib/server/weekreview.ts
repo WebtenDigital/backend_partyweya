@@ -205,7 +205,7 @@ export async function loadReview(week: string, opts: { phone?: string } = {}, db
 	let unknown = 0;
 	for (const phone of replied) {
 		const m = matchSender(phone, index);
-		if (m.status === 'ignored') continue;
+		if (m.status === 'ignored' || m.status === 'collector') continue; // a collector's flyers aren't a week to settle
 		if (m.status !== 'matched' || m.candidate.type === 'organiser') {
 			if (m.status !== 'matched') unknown++;
 			continue;
