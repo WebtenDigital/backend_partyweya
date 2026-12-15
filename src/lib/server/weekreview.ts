@@ -132,14 +132,14 @@ export async function weekNights(week: string, db: Tx = prisma): Promise<NightRo
 	return nights;
 }
 
-/** This week's settlements, keyed as the nights are. */
+/** This week's settlements, keyed as the nights are. A flyer handled ("Lead from this flyer") isn't a sender's word: left out. */
 async function weekSettlements(week: string, db: Tx): Promise<Settlement[]> {
-	const rows = await db.inboxSettlement.findMany({ where: { week: asDate(week) }, orderBy: { appliedAt: 'asc' } });
+	const rows = await db.inboxSettlement.findMany({ where: { week: asDate(week), senderKind: { not: 'flyer' }, action: { not: 'EVIDENCE' } }, orderBy: { appliedAt: 'asc' } });
 	return rows.map((s) => ({
 		senderPhone: s.senderPhone,
 		senderKind: s.senderKind as Sender['kind'],
 		key: nightKey({ residencyId: s.residencyId, occurrenceId: s.occurrenceId, date: day(s.date) }),
-		action: s.action,
+		action: s.action as Settlement['action'], // EVIDENCE is a flyer's, excluded above
 		value: s.value as Settlement['value']
 	}));
 }

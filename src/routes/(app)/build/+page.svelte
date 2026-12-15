@@ -18,6 +18,7 @@
 	} from '#lib/build/week.js';
 	import { page } from '$app/state';
 	import { offEveryWeekLine } from '#lib/build/actsOn.js';
+	import { dateKey, highlights } from '#lib/build/search.js';
 	import { enhance } from '$app/forms';
 	import { reminderAction } from '#lib/reminders.js';
 	import type { PageProps } from './$types';
@@ -102,7 +103,8 @@
 	// Arriving from “Add to the register”: show the row that was just written.
 	const highlight = $derived(page.url.searchParams.get('highlight'));
 	$effect(() => {
-		if (highlight) document.getElementById(`row-${highlight}`)?.scrollIntoView({ block: 'center' });
+		// By the row's key, or a standing night's date as "night|date" (search links that form).
+		if (highlight) (document.getElementById(`row-${highlight}`) ?? document.querySelector(`[data-datekey="${CSS.escape(highlight)}"]`))?.scrollIntoView({ block: 'center' });
 	});
 	// Set by /add when it took a turn-order act off 'every week'.
 	const offTurns = $derived((page.url.searchParams.get('offturns') ?? '').split('|').filter(Boolean));
@@ -221,11 +223,12 @@
 							{@const editor = r.kind === 'STANDING' ? `/residencies/${r.key.split('|')[0]}` : `/occurrences/${r.key}`}
 							<article
 								id="row-{r.key}"
+								data-datekey={dateKey(r)}
 								class="grid grid-cols-2 gap-x-4 gap-y-2 rounded-md border px-4 py-3 text-sm md:grid-cols-[minmax(0,1.6fr)_90px_90px_90px_110px_minmax(0,1.2fr)] md:items-center
 									{r.kind === 'STANDING' ? 'border-line bg-panel' : 'border-dated/50 bg-dated/[0.14]'}
 									{live && r.register ? `border-l-4 ${REGISTER_EDGE[r.register]}` : 'border-l-4 border-l-line'}
-									{live || r.key === highlight ? '' : 'opacity-60'}
-									{r.key === highlight ? 'ring-2 ring-chill ring-offset-2 ring-offset-ink' : ''}"
+									{live || highlights(r, highlight) ? '' : 'opacity-60'}
+									{highlights(r, highlight) ? 'ring-2 ring-chill ring-offset-2 ring-offset-ink' : ''}"
 							>
 								<div class="col-span-2 min-w-0 md:col-span-1">
 									<p class="flex flex-wrap items-center gap-2">

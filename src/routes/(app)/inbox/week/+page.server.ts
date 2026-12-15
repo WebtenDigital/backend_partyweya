@@ -5,6 +5,7 @@ import { fail, redirect } from '@sveltejs/kit';
 import { prisma } from '#lib/server/prisma.js';
 import { addForm, applyForm, loadReview, venueNights } from '#lib/server/weekreview.js';
 import { failureMessage } from '#lib/server/forms.js';
+import { flyerContext, flyerFrom, leadFromFlyer } from '#lib/server/flyer.js';
 import { defaultWeek } from '#lib/inbox/weekreview.js';
 import { kampalaToday } from '#lib/build/week.js';
 import { isWeek } from '#lib/server/register.js';
@@ -18,7 +19,9 @@ export const load: PageServerLoad = async ({ url }) => {
 		prisma.venue.findMany({ select: { id: true, name: true, zoneName: true }, orderBy: { name: 'asc' } }),
 		venueNights(week) // the Add form's duplicate guard
 	]);
-	return { ...review, venues, nights };
+	// "Lead from this flyer", under each stored image or document in the messages column.
+	const flyer = await flyerContext(review.blocks.flatMap((b) => b.messages.map((m) => m.row.id)));
+	return { ...review, venues, nights, flyer };
 };
 
 const run = async (fn: () => Promise<unknown>) => {
@@ -34,5 +37,6 @@ const run = async (fn: () => Promise<unknown>) => {
 
 export const actions: Actions = {
 	apply: async ({ request }) => run(async () => applyForm(await request.formData())),
-	add: async ({ request }) => run(async () => addForm(await request.formData()))
+	add: async ({ request }) => run(async () => addForm(await request.formData())),
+	flyer: async ({ request }) => run(async () => leadFromFlyer(flyerFrom(await request.formData())))
 };

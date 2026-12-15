@@ -106,7 +106,7 @@ test('acts taking turns: each date shows its own act, a swap wins its week, and 
 			]
 		);
 		assert.equal(n.dates[0].href, `/build?week=${mondayOf(first)}&highlight=${encodeURIComponent(`zz-srch-sundays|${first}`)}`);
-		assert.equal(n.dates[2].href, `/build?week=${mondayOf(third)}&highlight=zz-srch-sundays-swap`);
+		assert.equal(n.dates[2].href, `/build?week=${mondayOf(third)}&highlight=${encodeURIComponent(`zz-srch-sundays|${third}`)}`); // the swap's row too: night|date
 		// The swap is one of the night's shown dates: not listed again on its own.
 		assert.equal(r.nights.items.some((x) => x.key === 'o:zz-srch-sundays-swap'), false);
 

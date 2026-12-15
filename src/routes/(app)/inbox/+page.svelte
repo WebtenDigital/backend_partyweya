@@ -73,6 +73,7 @@
 							<p class="font-mono text-[11px] text-dim">
 								{time(t.lastAt)}
 								{#if t.unreviewed}<span class="ml-2 rounded-full bg-social px-1.5 py-0.5 text-[11px] font-semibold text-ink">{t.unreviewed}</span>{/if}
+								{#if data.flyers[t.phone]}<span class="ml-2 rounded-full border border-chill px-1.5 py-0.5 text-[11px] text-chill" title="Flyers not yet made a lead or attached">{data.flyers[t.phone]} flyer{data.flyers[t.phone] === 1 ? '' : 's'} to log</span>{/if}
 							</p>
 						</div>
 						<p class="font-mono text-[11px] text-dim">{t.phone}</p>

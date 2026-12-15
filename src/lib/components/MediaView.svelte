@@ -29,8 +29,20 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { mediaNote, retryable, sizeLabel, viewOf, type MediaRow } from '#lib/inbox/media.js';
+	import { flyerUi } from '#lib/inbox/flyer-ui.svelte.js';
 
-	let { messageId, kind, caption, media, compact = false }: { messageId: string; kind: string; caption: string | null; media: MediaRow | null | undefined; compact?: boolean } = $props();
+	let {
+		messageId,
+		kind,
+		caption,
+		media,
+		phone = null,
+		compact = false
+	}: { messageId: string; kind: string; caption: string | null; media: MediaRow | null | undefined; phone?: string | null; compact?: boolean } = $props();
+
+	// "Lead from this flyer": under every stored image or document, where the page offers it.
+	const ui = flyerUi();
+	const mark = $derived(media && ui ? ui.data().marks[media.id] : undefined);
 
 	const WORD: Record<string, string> = { IMAGE: 'image', VIDEO: 'video', DOCUMENT: 'document', STICKER: 'sticker' };
 	const view = $derived(media?.status === 'STORED' ? viewOf(media.mimeType) : null);
@@ -70,4 +82,11 @@
 		{WORD[kind] ?? kind.toLowerCase()}{caption ? `: ${caption}` : ''}
 		<span class={media?.status === 'FAILED' && !retryable(media) ? 'text-energy' : 'text-dim'}>— {media ? mediaNote(media) : 'media not stored'}</span>
 	</p>
+{/if}
+{#if ui && media && view && phone}
+	{#if mark}
+		<p class="text-xs"><a href={mark.href} class="text-chill underline">{mark.line}</a></p>
+	{:else}
+		<button type="button" class="text-xs text-social underline" onclick={() => (ui.open = { mediaId: media.id, phone, view, caption })}>Lead from this flyer</button>
+	{/if}
 {/if}

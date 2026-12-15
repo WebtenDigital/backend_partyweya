@@ -18,6 +18,7 @@ import { defaultWeek } from '#lib/inbox/weekreview.js';
 import { kampalaToday } from '#lib/build/week.js';
 import { isWeek } from '#lib/server/register.js';
 import { failureMessage } from '#lib/server/forms.js';
+import { flyerContext, flyerFrom, leadFromFlyer } from '#lib/server/flyer.js';
 import type { Actions, PageServerLoad } from './$types';
 
 const phoneOf = (p: string) => {
@@ -68,9 +69,12 @@ export const load: PageServerLoad = async ({ params, url }) => {
 				venueNights(week) // the Add form's duplicate guard
 			])
 		: [null, [], []];
+	// "Lead from this flyer": what's handled, and what the form offers.
+	const flyer = await flyerContext(rows.map((r) => r.id));
 
 	return {
 		week,
+		flyer,
 		weekBlocks: review?.blocks ?? [],
 		venues,
 		nights,
@@ -131,6 +135,7 @@ const run = async (fn: () => Promise<unknown>) => {
 export const actions: Actions = {
 	apply: async ({ request }) => run(async () => applyForm(await request.formData())),
 	add: async ({ request }) => run(async () => addForm(await request.formData())),
+	flyer: async ({ request }) => run(async () => leadFromFlyer(flyerFrom(await request.formData()))),
 	reviewAll: async ({ params }) => {
 		const phone = phoneOf(params.phone);
 		await prisma.inboxMessage.updateMany({ where: { contactPhone: phone, reviewedAt: null }, data: { reviewedAt: new Date() } });

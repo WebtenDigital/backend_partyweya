@@ -1,7 +1,7 @@
 // node --test src/lib/build/search.test.ts — no database needed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bestRank, buildHref, datedNight, dayLabel, fold, heldReason, inWindow, matchRank, panelShift, patternShort, relDay, standingDates } from './search.ts';
+import { bestRank, buildHref, dateKey, datedNight, highlights, dayLabel, fold, heldReason, inWindow, matchRank, panelShift, patternShort, relDay, standingDates } from './search.ts';
 import type { OccurrenceIn, ResidencyIn } from './week.ts';
 
 const TODAY = '2026-12-15'; // a Tuesday
@@ -62,7 +62,7 @@ test('standing night, acts taking turns: the next three dates, each with its tur
 		dates.map((d) => [d.date, d.state, d.acts, d.key]),
 		[
 			['2026-12-20', 'lead', ['Quintet Band', 'DJ Shiru'], 'live-band|2026-12-20'], // Quintet's turn, the resident DJ after
-			['2026-12-27', 'confirmed', ['Fauti Band'], 'swap-27'], //                       a one-week swap wins
+			['2026-12-27', 'confirmed', ['Fauti Band'], 'live-band|2026-12-27'], //          a one-week swap wins — still linked as night|date
 			['2027-01-03', 'off', [], null] //                                               cancelled: still one of its dates, shown off
 		]
 	);
@@ -94,6 +94,8 @@ test('a dated row: its date and state; cancelled reads off', () => {
 	// An override without its own lineup bills its standing night's turn.
 	const r = night({ rotation: ['Quintet Band', 'Vipi Band'], rotationAnchor: '2026-12-20' });
 	assert.deepEqual(datedNight(dated({ id: 'o27', date: '2026-12-27', residencyId: r.id, status: 'CONFIRMED' }), r).acts, ['Vipi Band']);
+	// …and links as its standing night's date, night|date — the form /build highlights by either way.
+	assert.equal(datedNight(dated({ id: 'o27', date: '2026-12-27', residencyId: r.id, status: 'CONFIRMED' }), r).key, `${r.id}|2026-12-27`);
 });
 
 test('results panel: hangs from the box’s left edge, clamped 1rem inside the viewport', () => {
@@ -107,4 +109,16 @@ test('results panel: hangs from the box’s left edge, clamped 1rem inside the v
 	assert.equal(panelShift(180, 375 - 32, 375), 16 - 180);
 	// box already left of 1rem (scrolled nav): pulled in to 1rem
 	assert.equal(panelShift(4, 300, 1280), 12);
+});
+
+test('the /build highlight: a row matches its own key, or its standing night|date', () => {
+	const override = { key: 'swap-27', residencyId: 'live-band', date: '2026-12-27' };
+	const oneOff = { key: 'nye', residencyId: undefined, date: '2026-12-31' };
+	assert.equal(dateKey(override), 'live-band|2026-12-27');
+	assert.equal(dateKey(oneOff), 'nye');
+	assert.equal(highlights(override, 'live-band|2026-12-27'), true);
+	assert.equal(highlights(override, 'swap-27'), true);
+	assert.equal(highlights(override, 'live-band|2027-01-03'), false);
+	assert.equal(highlights(oneOff, 'nye'), true);
+	assert.equal(highlights(oneOff, null), false);
 });

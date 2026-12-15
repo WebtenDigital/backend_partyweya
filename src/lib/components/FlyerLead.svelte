@@ -1,0 +1,236 @@
+<script lang="ts">
+	// "Lead from this flyer": the flyer full size on the left, the form beside it.
+	// Always a lead, on the call list. If the venue has the night on file
+	// already, the server says so and nothing is saved until you pick: attach
+	// the flyer to it as evidence, or save a new night anyway.
+	import { enhance } from '$app/forms';
+	import type { ActionResult } from '$app/forms';
+	import LineupInput from '#lib/components/LineupInput.svelte';
+	import { CATEGORIES, categoryLabel } from '#lib/build/categories.js';
+	import { ORDINALS } from '#lib/build/recurrence.js';
+	import { DAYS, isoDay } from '#lib/build/add.js';
+	import { defaultNightName } from '#lib/inbox/weekreview.js';
+	import { FLYER_SOURCES, defaultSource } from '#lib/inbox/flyer.js';
+	import { fold } from '#lib/build/search.js';
+	import type { FlyerUi, OpenFlyer } from '#lib/inbox/flyer-ui.svelte.js';
+
+	let { ui, flyer }: { ui: FlyerUi; flyer: OpenFlyer } = $props();
+	const data = $derived(ui.data());
+
+	const SOURCE_WORD: Record<string, string> = {
+		SOCIAL_MEDIA: 'Social media',
+		FLYER: 'Flyer (sent to us)',
+		PROMOTER: 'Promoter',
+		TICKETING: 'Ticketing',
+		PRESS: 'Press',
+		AUDIENCE: 'Audience'
+	};
+
+	// svelte-ignore state_referenced_locally — the overlay is re-keyed per flyer
+	let source = $state(defaultSource(data.own.includes(flyer.phone)));
+	let venueQuery = $state('');
+	let venueId = $state<string | null>(null);
+	let adding = $state(false);
+	let newVenue = $state('');
+	let newZone = $state('');
+	let repeat = $state<'once' | 'weekly' | 'fortnightly' | 'monthly'>('once');
+	let date = $state('');
+	let category = $state('');
+	let names = $state<string[]>([]);
+	let error = $state<string | null>(null);
+	let duplicates = $state<{ key: string; line: string }[]>([]);
+	let busy = $state(false);
+	let form: HTMLFormElement | undefined = $state();
+
+	const venue = $derived(data.venues.find((v) => v.id === venueId) ?? null);
+	const matches = $derived(
+		venueQuery.trim().length < 2 || venue ? [] : data.venues.filter((v) => fold(v.name).includes(fold(venueQuery))).slice(0, 8)
+	);
+	const venueName = $derived(venue?.name ?? (adding ? newVenue.trim() : ''));
+	const namePlaceholder = $derived(venueName ? defaultNightName({ lineup: names, venueName, category: category || null }) : '[act] at [venue]');
+	const day = $derived(date ? DAYS[isoDay(date)] : null);
+	const src = $derived(`/api/inbox/media/${flyer.mediaId}`);
+
+	const close = () => (ui.open = null);
+	const pick = (id: string) => {
+		venueId = id;
+		adding = false;
+		duplicates = [];
+	};
+
+	// The answer to a duplicate goes with the next submit.
+	let attachTo = $state('');
+	let separate = $state('');
+	const answer = (a: { attachTo?: string; separate?: boolean }) => {
+		attachTo = a.attachTo ?? '';
+		separate = a.separate ? '1' : '';
+		queueMicrotask(() => form?.requestSubmit());
+	};
+
+	const submit = () => {
+		busy = true;
+		error = null;
+		return async ({ result, update }: { result: ActionResult; update: (o?: { reset?: boolean }) => Promise<void> }) => {
+			busy = false;
+			attachTo = '';
+			separate = '';
+			if (result.type === 'failure') {
+				error = (result.data?.error as string) ?? 'The save failed. Nothing was written.';
+				return;
+			}
+			if (result.type === 'success') {
+				const done = result.data?.done as { duplicates?: { key: string; line: string }[]; message?: string; href?: string } | undefined;
+				if (done?.duplicates) {
+					duplicates = done.duplicates;
+					return;
+				}
+				if (done?.message) ui.notice = { message: done.message, href: done.href ?? '' };
+				await update({ reset: false });
+				close();
+				return;
+			}
+			await update();
+		};
+	};
+</script>
+
+<svelte:window onkeydown={(e) => e.key === 'Escape' && close()} />
+
+<div class="fixed inset-0 z-50 flex bg-ink/95" role="dialog" aria-modal="true" aria-label="Lead from this flyer">
+	<div class="grid h-full w-full grid-cols-1 gap-4 overflow-auto p-4 lg:grid-cols-[minmax(0,1fr)_28rem] lg:overflow-hidden">
+		<!-- The flyer, full size: it stays in view while the form is filled. -->
+		<section class="min-h-0 overflow-auto rounded border border-line bg-ink">
+			{#if flyer.view === 'image'}
+				<img src={src} alt={flyer.caption ?? 'flyer'} class="mx-auto block h-auto max-w-full" />
+			{:else if flyer.view === 'pdf'}
+				<iframe src={src} title="flyer" class="h-[85vh] w-full"></iframe>
+			{:else}
+				<p class="p-4 text-sm"><a href="{src}?download" class="text-chill underline">Download the file</a> — it can’t be shown here.</p>
+			{/if}
+			{#if flyer.caption}<p class="p-3 text-sm whitespace-pre-wrap">{flyer.caption}</p>{/if}
+		</section>
+
+		<form bind:this={form} method="POST" action="?/flyer" use:enhance={submit} class="panel min-h-0 space-y-3 overflow-auto text-sm">
+			<div class="flex items-center justify-between">
+				<h2 class="text-lg font-semibold">Lead from this flyer</h2>
+				<button type="button" class="btn" onclick={close}>Close</button>
+			</div>
+			<p class="text-xs text-dim">Saved as a lead and put on the call list.</p>
+			<input type="hidden" name="mediaId" value={flyer.mediaId} />
+			<input type="hidden" name="attachTo" value={attachTo} />
+			<input type="hidden" name="separate" value={separate} />
+
+			<!-- Venue: predictive search, or a new one with its zone. -->
+			<fieldset class="space-y-1">
+				<legend class="text-xs text-dim">Venue</legend>
+				{#if venue}
+					<input type="hidden" name="venueId" value={venue.id} />
+					<p>
+						<strong>{venue.name}</strong>{venue.zoneName ? ` · ${venue.zoneName}` : ''}
+						<button type="button" class="ml-2 text-xs text-chill underline" onclick={() => ((venueId = null), (duplicates = []))}>change</button>
+					</p>
+				{:else if adding}
+					<input name="newVenue" bind:value={newVenue} class="input h-11 w-full" placeholder="New venue’s name" required aria-label="New venue’s name" />
+					<select name="newVenueZone" bind:value={newZone} class="input h-11 w-full" aria-label="Area / zone">
+						<option value="">Area / zone — not sure</option>
+						{#each data.zones as z (z)}<option value={z}>{z}</option>{/each}
+					</select>
+					<button type="button" class="text-xs text-chill underline" onclick={() => (adding = false)}>← pick a venue on file</button>
+				{:else}
+					<input bind:value={venueQuery} class="input h-11 w-full" placeholder="Search venues" aria-label="Search venues" autocomplete="off" />
+					{#if matches.length}
+						<ul class="rounded border border-line">
+							{#each matches as v (v.id)}
+								<li><button type="button" class="w-full px-2 py-1 text-left hover:bg-line/40" onclick={() => pick(v.id)}>{v.name}<span class="text-dim">{v.zoneName ? ` · ${v.zoneName}` : ''}</span></button></li>
+							{/each}
+						</ul>
+					{/if}
+					<button type="button" class="text-xs text-social underline" onclick={() => ((adding = true), (newVenue = venueQuery.trim()))}>+ new venue</button>
+				{/if}
+			</fieldset>
+
+			<!-- When: one date, or a standing night from a start date. -->
+			<fieldset class="space-y-1">
+				<legend class="text-xs text-dim">When</legend>
+				<div class="flex flex-wrap gap-3">
+					{#each [['once', 'One date'], ['weekly', 'Weekly'], ['fortnightly', 'Every other week'], ['monthly', 'Monthly']] as [k, label] (k)}
+						<label class="flex items-center gap-1"><input type="radio" name="repeat" value={k} bind:group={repeat} />{label}</label>
+					{/each}
+				</div>
+				<label class="block">
+					<span class="text-xs text-dim">{repeat === 'once' ? 'Date' : 'Starts (its weekday sets the night)'}</span>
+					<input type="date" name="date" bind:value={date} class="input h-11 w-full" required />
+				</label>
+				{#if repeat !== 'once' && day}<p class="text-xs text-dim">{repeat === 'weekly' ? `Every ${day}` : repeat === 'fortnightly' ? `Every other ${day}, from that date` : `One ${day} a month`}</p>{/if}
+				{#if repeat === 'monthly'}
+					<select name="monthlyOrdinal" class="input h-11 w-full" required aria-label="Which one of the month">
+						<option value="">Which {day ?? 'one'} of the month?</option>
+						{#each ORDINALS as o (o)}<option value={o}>{o.toLowerCase()}</option>{/each}
+					</select>
+				{/if}
+			</fieldset>
+
+			<div class="grid grid-cols-2 gap-2">
+				<label class="block">
+					<span class="text-xs text-dim">Category</span>
+					<select name="category" bind:value={category} class="input h-11 w-full" required>
+						<option value="">Pick one</option>
+						{#each CATEGORIES as c (c)}<option value={c}>{categoryLabel(c)}</option>{/each}
+					</select>
+				</label>
+				<label class="block">
+					<span class="text-xs text-dim">Start time</span>
+					<input type="time" name="start" class="input h-11 w-full" />
+				</label>
+				<label class="block">
+					<span class="text-xs text-dim">Register</span>
+					<select name="register" class="input h-11 w-full">
+						<option value="SOCIAL">Social</option>
+						<option value="CHILL">Chill</option>
+						<option value="HIGH_ENERGY">High energy</option>
+					</select>
+				</label>
+				<label class="block">
+					<span class="text-xs text-dim">Price, as the flyer says it</span>
+					<input name="price" class="input h-11 w-full" placeholder="Entry 20K; VIP 50K" />
+				</label>
+			</div>
+
+			<div>
+				<span class="text-xs text-dim">Acts</span>
+				<LineupInput bind:names suggestions={data.suggestions} />
+			</div>
+			<label class="block">
+				<span class="text-xs text-dim">Event name — blank: {namePlaceholder}</span>
+				<input name="name" class="input h-11 w-full" placeholder={namePlaceholder} />
+			</label>
+			<div class="grid grid-cols-2 gap-2">
+				<label class="block">
+					<span class="text-xs text-dim">Source</span>
+					<select name="source" bind:value={source} class="input h-11 w-full">
+						{#each FLYER_SOURCES as s (s)}<option value={s}>{SOURCE_WORD[s]}</option>{/each}
+					</select>
+				</label>
+				<label class="block">
+					<span class="text-xs text-dim">Where seen</span>
+					<input name="whereSeen" class="input h-11 w-full" placeholder="Instagram, @venue’s story" />
+				</label>
+			</div>
+
+			{#if duplicates.length}
+				<div class="space-y-2 rounded border border-energy/50 p-2" role="alert">
+					<p class="font-semibold">Already on file?</p>
+					{#each duplicates as d (d.key)}
+						<div class="space-y-1">
+							<p>{d.line}</p>
+							<button type="button" class="btn" disabled={busy} onclick={() => answer({ attachTo: d.key })}>Already in — attach flyer as evidence</button>
+						</div>
+					{/each}
+					<button type="button" class="btn" disabled={busy} onclick={() => answer({ separate: true })}>It’s different — save anyway</button>
+				</div>
+			{/if}
+			{#if error}<p class="text-energy" role="alert">{error}</p>{/if}
+			{#if !duplicates.length}<button class="btn w-full" disabled={busy}>{busy ? 'Saving…' : 'Save the lead'}</button>{/if}
+		</form>
+	</div>
+</div>

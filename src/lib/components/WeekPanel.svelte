@@ -188,7 +188,7 @@
 							{#if m.deleted}<p class="text-dim italic">deleted by sender</p>
 							{:else if m.row.kind === 'TEXT' || m.orphan}<p class="whitespace-pre-wrap">{m.text}</p>
 							{:else if m.row.kind === 'VOICE' || m.row.kind === 'AUDIO'}<p>🎙 voice note — listen on the phone</p>
-							{:else if MEDIA[m.row.kind]}<MediaView messageId={m.row.id} kind={m.row.kind} caption={m.row.caption} media={m.row.media} compact />
+							{:else if MEDIA[m.row.kind]}<MediaView messageId={m.row.id} kind={m.row.kind} caption={m.row.caption} media={m.row.media} phone={b.sender.phone} compact />
 							{:else}<p class="text-dim">{m.row.kind.toLowerCase()}</p>{/if}
 						</li>
 					{/each}

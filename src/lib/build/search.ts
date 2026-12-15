@@ -90,6 +90,15 @@ export interface NightDate {
 	key: string | null; // the Build row's key, for &highlight= — none when it's off
 }
 
+/**
+ * A Build row's date-specific highlight: a standing night's date as
+ * "night|date" whatever row the Build makes of it (its rule, or an override's
+ * own row), a one-off by its id. /build matches either form (`highlights`).
+ */
+export const dateKey = (row: Pick<Row, 'key' | 'residencyId' | 'date'>) => (row.residencyId ? `${row.residencyId}|${row.date}` : row.key);
+export const highlights = (row: Pick<Row, 'key' | 'residencyId' | 'date'>, highlight: string | null) =>
+	!!highlight && (row.key === highlight || dateKey(row) === highlight);
+
 /** Why a standing night has no dates to show, or null. */
 export function heldReason(r: Pick<ResidencyIn, 'recurrence' | 'anchorDate' | 'monthlyOrdinal'>): string | null {
 	const p = placeOn(r, '2000-01-03');
@@ -107,7 +116,7 @@ export function standingDates(r: ResidencyIn, own: OccurrenceIn[], from: string,
 		if (!runsOn(r, d)) continue;
 		const week = mondayOf(d);
 		const row = buildWeek(week, [r], mine).find((x) => x.residencyId === r.id && x.date === d);
-		out.push({ date: d, week, state: dateState(row), acts: row?.lineup ?? [], key: row?.key ?? null });
+		out.push({ date: d, week, state: dateState(row), acts: row?.lineup ?? [], key: row ? dateKey(row) : null });
 	}
 	return out;
 }
@@ -117,7 +126,7 @@ export function datedNight(o: OccurrenceIn, rule: ResidencyIn | null): NightDate
 	const week = mondayOf(o.date);
 	if (o.status === 'CANCELLED') return { date: o.date, week, state: 'off', acts: o.lineup, key: null };
 	const row = buildWeek(week, rule ? [rule] : [], [o]).find((x) => x.key === o.id);
-	return { date: o.date, week, state: dateState(row), acts: row?.lineup ?? o.lineup, key: row ? o.id : null };
+	return { date: o.date, week, state: dateState(row), acts: row?.lineup ?? o.lineup, key: row ? dateKey(row) : null };
 }
 
 /** Does a lineup bill any of these names (folded)? */

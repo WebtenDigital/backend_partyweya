@@ -1,4 +1,6 @@
 <script lang="ts">
+	import FlyerLayer from '#lib/components/FlyerLayer.svelte';
+	import { FlyerUi, provideFlyer } from '#lib/inbox/flyer-ui.svelte.js';
 	import MediaView from '#lib/components/MediaView.svelte';
 	// One WhatsApp thread, in the messages' own time order. Ours (sent from the phone
 	// app) on the right. An edit shows its new text, a delete says so; media is named,
@@ -15,6 +17,10 @@
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+
+	// "Lead from this flyer": every MediaView on the page reads this.
+	const flyer = new FlyerUi(() => data.flyer);
+	provideFlyer(flyer);
 	const time = (iso: string) => `${shortDate(iso.slice(0, 10))} ${new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Kampala' })}`;
 	const m = $derived(data.match);
 	const unknown = $derived(m.status === 'unknown' || m.status === 'ambiguous');
@@ -203,7 +209,7 @@
 						{:else if s.row.kind === 'VOICE' || s.row.kind === 'AUDIO'}
 							<p>🎙 voice note — listen on the phone</p>
 						{:else if MEDIA[s.row.kind]}
-							<MediaView messageId={s.row.id} kind={s.row.kind} caption={s.row.caption} media={s.row.media} />
+							<MediaView messageId={s.row.id} kind={s.row.kind} caption={s.row.caption} media={s.row.media} phone={data.phone} />
 						{:else if s.row.kind === 'LOCATION'}
 							<p>📍 {s.text ?? 'a location'}</p>
 						{:else if s.row.kind === 'CONTACT'}
@@ -226,3 +232,5 @@
 		</ol>
 	</main>
 </div>
+
+<FlyerLayer ui={flyer} />

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import FlyerLayer from '#lib/components/FlyerLayer.svelte';
+	import { FlyerUi, provideFlyer } from '#lib/inbox/flyer-ui.svelte.js';
 	// The WhatsApp week review: each act's and venue's week, settled from their
 	// replies on one screen. Every write is a click; nothing is sent.
 	import HomeLogo from '#lib/components/HomeLogo.svelte';
@@ -8,6 +10,10 @@
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+
+	// "Lead from this flyer": every MediaView on the page reads this.
+	const flyer = new FlyerUi(() => data.flyer);
+	provideFlyer(flyer);
 </script>
 
 <svelte:head><title>Week review · {shortDate(data.week)}</title></svelte:head>
@@ -41,3 +47,5 @@
 		<WeekPanel blocks={data.blocks} week={data.week} venues={data.venues} nights={data.nights} />
 	</main>
 </div>
+
+<FlyerLayer ui={flyer} />
