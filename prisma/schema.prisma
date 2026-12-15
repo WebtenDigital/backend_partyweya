@@ -744,6 +744,7 @@ model InboxMessage {
   raw           Json //                 the whole event, as Telnyx sent it
   reviewedAt    DateTime?
   reviewNote    String?
+  media         InboxMedia? //          the stored image / document, if it was one (stage 1c)
   createdAt     DateTime       @default(now())
 
   @@index([contactPhone, sentAt])
@@ -836,4 +837,43 @@ model InboxSettlement {
   @@index([week, senderPhone])
   @@index([occurrenceId])
   @@index([residencyId, date])
+}
+
+// ─────────────────────────────────────────────────────────────────────
+//  INBOX MEDIA — stage 1c: images and documents, copied from Telnyx into
+//  the private Supabase Storage bucket "inbox-media" (Telnyx's own links
+//  die after 30 days). One row per message; files are deduplicated by
+//  sha256, so several rows can point at one storagePath. Kept 90 days,
+//  then the file goes (only once no unexpired row points at it) and the
+//  row stays, EXPIRED. Voice notes, audio, video and stickers aren't stored.
+// ─────────────────────────────────────────────────────────────────────
+
+enum InboxMediaStatus {
+  STORED
+  FAILED //  the fetch or upload failed: retried (attempts) until MAX_ATTEMPTS
+  EXPIRED // past expiresAt: the file deleted, the row and the message kept
+}
+
+model InboxMedia {
+  id            String           @id @default(cuid())
+  message       InboxMessage     @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  messageId     String           @unique
+  storagePath   String? //         "sha256/<hex>.jpg" — null until stored
+  mimeType      String //          as Telnyx gave it; decides inline image vs card
+  bytes         Int?
+  sha256        String? //         of the bytes we got, hex — the dedup key
+  width         Int? //            images
+  height        Int?
+  fileName      String? //         documents
+  status        InboxMediaStatus
+  storedAt      DateTime?
+  expiresAt     DateTime? //       storedAt + 90 days
+  lastError     String?
+  attempts      Int              @default(0)
+  lastAttemptAt DateTime?
+  createdAt     DateTime         @default(now())
+
+  @@index([status])
+  @@index([sha256])
+  @@index([expiresAt])
 }
