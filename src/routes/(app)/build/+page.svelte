@@ -17,6 +17,7 @@
 		type Row
 	} from '#lib/build/week.js';
 	import { page } from '$app/state';
+	import { offEveryWeekLine } from '#lib/build/actsOn.js';
 	import { enhance } from '$app/forms';
 	import { reminderAction } from '#lib/reminders.js';
 	import type { PageProps } from './$types';
@@ -103,6 +104,8 @@
 	$effect(() => {
 		if (highlight) document.getElementById(`row-${highlight}`)?.scrollIntoView({ block: 'center' });
 	});
+	// Set by /add when it took a turn-order act off 'every week'.
+	const offTurns = $derived((page.url.searchParams.get('offturns') ?? '').split('|').filter(Boolean));
 </script>
 
 <svelte:head>
@@ -165,6 +168,11 @@
 
 	{#if data.newActs.length}
 		<div class="mx-4 mt-4 rounded-md border border-line bg-panel px-4 py-2 sm:mx-6"><NewActsPrompt names={data.newActs} /></div>
+	{/if}
+	{#if offTurns.length}
+		<div class="mx-4 mt-4 rounded-md border border-line bg-panel px-4 py-2 text-sm text-dim sm:mx-6">
+			{#each offTurns as name (name)}<p>{offEveryWeekLine(name)}</p>{/each}
+		</div>
 	{/if}
 	{#if !data.gate.publishable && data.rows.length}
 		<div class="mx-4 mt-5 rounded-md border border-energy/40 bg-energy/10 px-4 py-3 text-sm sm:mx-6">

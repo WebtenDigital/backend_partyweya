@@ -139,6 +139,17 @@ export function actChoice(
 	return error ? { error } : { rotatingAct: false, rotation, rotationAnchor };
 }
 
+/** Acts that take turns can't also bill every week — the standing lineup would put
+ *  each of them on the other's turns too. Takes the turn order's acts out of the
+ *  standing lineup (by name, as ruleLineupOn compares) and says which went. */
+export function offEveryWeek(lineup: string[], rotation: string[]): { lineup: string[]; removed: string[] } {
+	const turns = new Set(rotation.map(norm));
+	return { lineup: lineup.filter((n) => !turns.has(norm(n))), removed: lineup.filter((n) => turns.has(norm(n))) };
+}
+
+/** The save confirmation for each act offEveryWeek took out. */
+export const offEveryWeekLine = (name: string) => `${name} removed from ‘every week’ — it’s in the turn order`;
+
 /** "Quintet Band and Vipi Band", "A, B and C". */
 export const rotationWords = (rot: string[]) => (rot.length <= 2 ? rot.join(' and ') : `${rot.slice(0, -1).join(', ')} and ${rot.at(-1)}`);
 

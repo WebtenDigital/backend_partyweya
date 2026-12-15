@@ -9,6 +9,7 @@
 	import PerksEditor, { toRows, type PerkRow } from '#lib/components/PerksEditor.svelte';
 	import LineupInput from '#lib/components/LineupInput.svelte';
 	import RotationEditor from '#lib/components/RotationEditor.svelte';
+	import { offEveryWeekLine } from '#lib/build/actsOn.js';
 	import PricesEditor from '#lib/components/PricesEditor.svelte';
 	import NewActsPrompt from '#lib/components/NewActsPrompt.svelte';
 	import { splitLineup } from '#lib/build/acts.js';
@@ -123,13 +124,13 @@
 		</div>
 		<div class="flex flex-wrap items-center gap-2">
 			{#if form?.error}<p class="max-w-xs text-sm text-energy">{form.error}</p>{/if}
-			{#if form?.saved && !saving}<p class="text-sm text-vetted">Saved ✓</p>{/if}
+			{#if form?.saved && !saving}<p class="text-sm text-vetted">Saved ✓</p>{#each form.offTurns ?? [] as name (name)}<p class="max-w-xs text-sm text-dim">{offEveryWeekLine(name)}</p>{/each}{/if}
 			{#if r.active}
 				<button type="button" class="btn h-11" onclick={() => (stopping = !stopping)} aria-expanded={stopping}>Deactivate</button>
 			{:else}
 				<button name="intent" value="reactivate" class="btn h-11">Reactivate</button>
 			{/if}
-			<button class="btn-primary h-11" disabled={saving}>{saving ? 'Saving…' : 'Save the rule'}</button>
+			<button class="btn-primary h-11" disabled={saving}>{saving ? 'Saving…' : 'Save the night'}</button>
 			<span class="text-sm"><ThisWeek /></span>
 		</div>
 	</header>
@@ -149,7 +150,7 @@
 	<div class="grid gap-6 px-4 py-5 sm:px-6 lg:grid-cols-[minmax(0,1fr)_320px]">
 		<main class="min-w-0 space-y-4">
 			<section class="panel space-y-3">
-				<h2 class="font-semibold">The rule</h2>
+				<h2 class="font-semibold">The night</h2>
 				<div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_200px_180px]">
 					<label class="field"><span>Event name</span><input name="eventName" class="input h-11" bind:value={fields.eventName} required /></label>
 					<label class="field"><span>Category</span>
@@ -180,7 +181,7 @@
 			<section class="panel space-y-3">
 				<h2 class="flex items-center gap-2 font-semibold">The act</h2>
 				<p class="text-xs text-dim">
-					A resident act is as stable as the start time, so it lives on the rule. Only name a week’s act in an override when
+					A resident act is as stable as the start time, so it lives on the night. Only name a week’s act in an override when
 					knowing it changes what you’d write.
 				</p>
 				{#key `${r.updatedAt}-${lineupKey}`}
@@ -219,7 +220,7 @@
 				{#if form?.newNames?.length && !saving}<NewActsPrompt names={form.newNames} />{/if}
 				{#if movedFrom}
 					<p class="rounded-md border border-chill/40 bg-chill/5 px-3 py-2 text-xs text-chill">
-						→ Moved here from the internal note <em>“{movedFrom}”</em>, which nothing could read. Save the rule to keep it.
+						→ Moved here from the internal note <em>“{movedFrom}”</em>, which nothing could read. Save the night to keep it.
 						{#if data.supply.noted}
 							{many(data.supply.noted).replace(/^./, (c) => c.toUpperCase())} other standing night{data.supply.noted === 1 ? '' : 's'}
 							still carr{data.supply.noted === 1 ? 'ies' : 'y'} a note that may be their act.

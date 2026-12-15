@@ -531,7 +531,7 @@
 					<p class="mt-3 text-xs text-dim">
 						{#if weekly}
 							A rule, so it fills every {dayName === 'week' ? 'week' : dayName} from now on. No dated rows are written.
-							{#if offerCount}Offers are saved as child rows on the rule{updating ? ', added to the ones it already has' : ''}, and expire on their own dates.{/if}
+							{#if offerCount}Offers are saved as child rows on the night{updating ? ', added to the ones it already has' : ''}, and expire on their own dates.{/if}
 						{:else if repeat === 'override'}
 							Replaces the standing night for that date only.
 						{:else if repeat === 'cancelled'}

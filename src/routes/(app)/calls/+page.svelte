@@ -41,7 +41,7 @@
 	};
 	const WHY: Record<GroupKey, string> = {
 		'this-week': 'Tier C: a night here has never been confirmed — any standing night, which blocks every window, or a dated row inside this one. Also a standing night the Sunday Build reads as lapsed this week, and a dated row missing a time, price or register. It blocks the build, so it comes first.',
-		'every-week': 'A standing night with no start time. Fixing the rule closes the gap permanently, not just for this week — so these are worth more than their count suggests.',
+		'every-week': 'A standing night with no start time. Fixing the standing night closes the gap permanently, not just for this week — so these are worth more than their count suggests.',
 		due: 'The tier its nights give it, worked out every time, never stored: A (confirmed, held 3+ months) a month after the last confirmation — the monthly sweep, which spreads itself across the weeks — and B (held under 3) a week after.',
 		sweep: 'A night attended but not called since. Being there confirms it ran, not that next week is on — only a call does.',
 		unclassified: 'Question 6 has never been asked here. Costs nothing to add to a call already happening, and it is the only thing that can produce a Chill night.'

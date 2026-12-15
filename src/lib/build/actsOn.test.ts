@@ -2,7 +2,7 @@
 // replaced — the week's, the claims', the night-out's — for every shape of night.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { actChoice, actClashes, clashNote, anchorFor, claimLineupOn, lineupOn, nextTurns, rotationError, ruleClaimLineup, ruleLineupOn, turnOn, turnsBetween, type RuleActs } from './actsOn.ts';
+import { actChoice, actClashes, clashNote, anchorFor, offEveryWeek, offEveryWeekLine, claimLineupOn, lineupOn, nextTurns, rotationError, ruleClaimLineup, ruleLineupOn, turnOn, turnsBetween, type RuleActs } from './actsOn.ts';
 
 const D = '2026-12-20';
 const rules: (RuleActs | null)[] = [
@@ -156,4 +156,16 @@ test('an act alternating between two venues: anchors set right never clash; set 
 		['Afro Club|2026-12-20', 'Fauti Band'], ['Jolly Court Hotel|2026-12-20', 'Fauti Band'],
 		['Afro Club|2027-01-03', 'Fauti Band'], ['Jolly Court Hotel|2027-01-03', 'Fauti Band']
 	]);
+});
+
+test('acts taking turns come off the standing lineup, and the save says so', () => {
+	assert.deepEqual(offEveryWeek(['Fauti Band', 'DJ Rasta', 'vipi band '], ['Vipi Band', 'Fauti Band']), {
+		lineup: ['DJ Rasta'],
+		removed: ['Fauti Band', 'vipi band ']
+	});
+	// nothing shared: untouched
+	assert.deepEqual(offEveryWeek(['DJ Rasta'], ['Vipi Band', 'Fauti Band']), { lineup: ['DJ Rasta'], removed: [] });
+	// not taking turns: nothing to remove
+	assert.deepEqual(offEveryWeek(['Fauti Band'], []), { lineup: ['Fauti Band'], removed: [] });
+	assert.equal(offEveryWeekLine('Fauti Band'), 'Fauti Band removed from ‘every week’ — it’s in the turn order');
 });

@@ -301,7 +301,7 @@
 				</div>
 
 				{#if mode === 'standing'}
-					<p class="text-xs text-dim">Fixes the rule, so the gap closes every week rather than once.</p>
+					<p class="text-xs text-dim">Fixes the standing night, so the gap closes every week rather than once.</p>
 					{#if data.residencies.length === 0}
 						<p class="text-sm text-social">No standing nights here. Log a dated night instead.</p>
 					{:else}

@@ -7,7 +7,7 @@ import { lineupFrom, lineupSuggestions, newActsParam, unclassified } from '#lib/
 import { Invalid, failureMessage, oneOf, phone, slug, text, time } from '#lib/server/forms.js';
 import { organiserFrom, organiserOptions } from '#lib/server/organisers.js';
 import { billedLineup } from '#lib/server/provenance.js';
-import { actChoice, nextTurns, ruleActs, type ActMode } from '#lib/build/actsOn.js';
+import { actChoice, nextTurns, offEveryWeek, ruleActs, type ActMode } from '#lib/build/actsOn.js';
 import { noteClashes } from '#lib/server/clashes.js';
 import { ruleProvenance, provenance as provenanceOf, saveDated } from '#lib/server/settle.js';
 import { createVenue } from '#lib/server/venues.js';
@@ -75,6 +75,7 @@ export const actions: Actions = {
 		const now = new Date();
 		const today = kampalaToday(now);
 		let landing: { week: string; highlight: string | null };
+		let offTurns: string[] = []; // taken off 'every week' because they're in the turn order
 
 		try {
 			// 5 · provenance first: it decides what everything else may claim.
@@ -168,7 +169,7 @@ export const actions: Actions = {
 					// A merge with no act given keeps the night's existing one — and is judged on it.
 					// The act's shape — "different act every week", "acts take turns" — is recorded when said;
 					// a merge that doesn't say leaves it as it was.
-					const billed = lineup.length ? lineup : (existing?.lineup ?? []);
+					let billed = lineup.length ? lineup : (existing?.lineup ?? []);
 					const said = text(f, 'actMode') as ActMode | null;
 					const shape = (
 						said === 'rotating' || said === 'turns' || said === 'resident'
@@ -182,6 +183,15 @@ export const actions: Actions = {
 								: { rotatingAct: false, rotation: [], rotationAnchor: null }
 					);
 					if ('error' in shape) throw new Invalid(shape.error);
+					// An act in the turn order can't also bill every week — it would play the other act's turns too.
+					if (shape.rotation.length) {
+						const split = offEveryWeek(billed, shape.rotation);
+						if (split.removed.length) {
+							billed = split.lineup;
+							offTurns = split.removed;
+							Object.assign(data, { lineup: billed });
+						}
+					}
 					// A rotation's claim transfers only if every turn does (ruleProvenance → ruleTransfers).
 					const turns = { ...rule, lineup: billed, ...shape };
 					Object.assign(
@@ -268,9 +278,10 @@ export const actions: Actions = {
 		}
 
 		const fresh = text(f, 'repeat') === 'cancelled' ? [] : await unclassified(lineupFrom(f) ?? []);
+		const off = offTurns.length ? `&offturns=${encodeURIComponent(offTurns.join('|'))}` : '';
 		redirect(
 			303,
-			`/build?week=${landing.week}${landing.highlight ? `&highlight=${encodeURIComponent(landing.highlight)}` : ''}${newActsParam(fresh)}`
+			`/build?week=${landing.week}${landing.highlight ? `&highlight=${encodeURIComponent(landing.highlight)}` : ''}${newActsParam(fresh)}${off}`
 		);
 	}
 };

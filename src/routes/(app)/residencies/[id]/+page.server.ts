@@ -9,7 +9,7 @@ import { billingKey, billings, lineupFrom, lineupSuggestions, unclassified } fro
 import { asDate, isoDate, kampalaDate } from '#lib/server/register.js';
 import { kampalaToday, nextMonday } from '#lib/build/week.js';
 import { reminders } from '#lib/server/reminders.js';
-import { actChoice, nextTurns, ruleActs, type ActMode } from '#lib/build/actsOn.js';
+import { actChoice, nextTurns, offEveryWeek, ruleActs, type ActMode } from '#lib/build/actsOn.js';
 import { RULE_ACTS } from '#lib/server/settle.js';
 import { clashesOn, noteClashes } from '#lib/server/clashes.js';
 import { dialNumber } from '#lib/phones.js';
@@ -95,11 +95,13 @@ export const load: PageServerLoad = async ({ params, url }) => {
 };
 
 export const actions: Actions = {
-	// Saving the rule is not a call: it changes no confirmation, claim or call
+	// Saving the night is not a call: it changes no confirmation, claim or call
 	// cadence — only a logged call says the venue confirmed it.
 	save: async ({ params, request }) => {
 		const f = await request.formData();
 		const intent = text(f, 'intent'); // 'deactivate' | 'reactivate' | null
+		let lineup = lineupFrom(f);
+		let offTurns: string[] = []; // taken off 'every week' because they're in the turn order
 		try {
 			// Stopping a night says why, so whoever looks it up later isn't left guessing.
 			const stoppedReason = text(f, 'stoppedReason');
@@ -116,12 +118,11 @@ export const actions: Actions = {
 			if (running && !/^\d{4}-\d{2}$/.test(running)) throw new Invalid('Running since: a month, like 2025-03.');
 			const seen = text(f, 'updatedAt');
 			if (!seen) throw new Invalid('Reload the page and try again.');
-			const lineup = lineupFrom(f);
 			// The act: one resident act, a different one every week, or acts that take turns (checked on the day as saved).
 			const mode = text(f, 'actMode') as ActMode | null;
 			let acts: { rotatingAct: boolean; rotation: string[]; rotationAnchor: Date | null } | undefined;
 			if (mode === 'resident' || mode === 'rotating' || mode === 'turns') {
-				const rule = await prisma.residency.findUniqueOrThrow({ where: { id: params.id }, select: { recurrence: true, anchorDate: true, monthlyOrdinal: true } });
+				const rule = await prisma.residency.findUniqueOrThrow({ where: { id: params.id }, select: { recurrence: true, anchorDate: true, monthlyOrdinal: true, lineup: true } });
 				const c = actChoice(
 					{ lineup: lineup ?? [], dayOfWeek: day, recurrence: rule.recurrence, anchorDate: rule.anchorDate ? isoDate(rule.anchorDate) : null, monthlyOrdinal: rule.monthlyOrdinal },
 					mode,
@@ -129,6 +130,11 @@ export const actions: Actions = {
 				);
 				if ('error' in c) throw new Invalid(c.error);
 				acts = { ...c, rotationAnchor: c.rotationAnchor ? asDate(c.rotationAnchor) : null };
+				// An act in the turn order can't also bill every week — it would play the other act's turns too.
+				if (c.rotation.length) {
+					const split = offEveryWeek(lineup ?? rule.lineup, c.rotation);
+					if (split.removed.length) ({ lineup, removed: offTurns } = split);
+				}
 			}
 
 			const bookingPhone = phone(f, 'bookingPhone');
@@ -168,6 +174,6 @@ export const actions: Actions = {
 			console.error(e);
 			return fail(500, { error: 'The save failed. Nothing was written.' });
 		}
-		return { saved: intent ?? 'save', newNames: await unclassified(lineupFrom(f) ?? []) };
+		return { saved: intent ?? 'save', offTurns, newNames: await unclassified(lineup ?? []) };
 	}
 };

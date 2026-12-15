@@ -130,6 +130,27 @@ test('residency page: one act, a date the night doesn’t run, or an act outside
 		assert.deepEqual([cleared.rotation, cleared.rotationAnchor, cleared.rotatingAct], [[], null, false]);
 	}));
 
+test('residency page: an act in the turn order comes off "every week", and the save says so', () =>
+	rolledBack(async (tx) => {
+		await seed(tx, { rotation: [], rotationAnchor: null });
+		const f = { actMode: 'turns', rotationOn: sun, rotationAct: Q, lineup_sent: '1' };
+		const r0 = await tx.residency.findUniqueOrThrow({ where: { id: R } });
+		const form = new FormData();
+		for (const [k, v] of Object.entries({ eventName: r0.eventName, category: r0.category, register: r0.register!, dayOfWeek: '7', updatedAt: r0.updatedAt.toISOString(), ...f })) form.set(k, v);
+		for (const n of [Q, DJ]) form.append('lineup', n);
+		form.set('rotation_sent', '1');
+		for (const n of [Q, V]) form.append('rotation', n);
+		const res = await (residencyActions.save as any)({ params: { id: R }, request: new Request('http://x/', { method: 'POST', body: form }) });
+		assert.equal(res?.status, undefined, res?.data?.error);
+		assert.deepEqual(res.offTurns, [Q]);
+		const r = await tx.residency.findUniqueOrThrow({ where: { id: R } });
+		assert.deepEqual([r.lineup, r.rotation], [[DJ], [Q, V]]);
+		assert.deepEqual(await billed(addDays(sun, 7)), [V, DJ]); // Vipi's turn no longer bills Quintet too
+		// No overlap: nothing removed, nothing said.
+		const again = await residencySave(tx, { actMode: 'turns', rotationOn: sun, rotationAct: Q }, [Q, V]);
+		assert.deepEqual(again.offTurns, []);
+	}));
+
 // ─── /add ────────────────────────────────────────────────────────────────
 
 test('/add: a weekly night whose acts take turns is saved with its order and anchor; the rule’s claim judged on every turn', () =>
@@ -151,6 +172,19 @@ test('/add: a weekly night whose acts take turns is saved with its order and anc
 		// Vipi (2nd) on this Sunday: the anchor, where Quintet (1st) plays, is the Sunday before.
 		assert.deepEqual([r.rotation, iso(r.rotationAnchor), r.rotatingAct], [[Q, V, DJ], addDays(sun, -7), false]);
 		assert.equal(r.claimType, 'FACTUAL'); // nobody in the order transfers
+		// An act billed every week and also in the order: taken off every week, and /build is told.
+		const g = new FormData();
+		for (const [k, v] of Object.entries({ ...fields, new_name: 'ZZ Alt Add Venue 3', eventName: 'ZZ Alt Added Overlap', lineup_sent: '1' })) g.set(k, v);
+		for (const n of [V, DJ]) g.append('lineup', n);
+		g.set('rotation_sent', '1');
+		for (const n of [Q, V]) g.append('rotation', n);
+		const where = await (addActions.save as any)({ request: new Request('http://x/', { method: 'POST', body: g }), url: new URL('http://x/add') }).then(
+			(r: any) => assert.fail(r?.data?.error ?? 'no redirect'),
+			(e: any) => (e?.status === 303 ? e.location : Promise.reject(e))
+		);
+		assert.match(where, new RegExp(`offturns=${encodeURIComponent(V)}`));
+		const o = await tx.residency.findFirstOrThrow({ where: { eventName: 'ZZ Alt Added Overlap' } });
+		assert.deepEqual([o.lineup, o.rotation], [[DJ], [Q, V]]);
 		// One act only: refused.
 		f.set('new_name', 'ZZ Alt Add Venue 2');
 		f.set('eventName', 'ZZ Alt Added Again');
