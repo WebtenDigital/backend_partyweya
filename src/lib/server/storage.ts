@@ -1,7 +1,7 @@
-// Supabase Storage over its REST API — upload, delete and sign, for the
-// private "inbox-media" bucket. Server only: the secret key never leaves it,
-// and the browser only ever gets a signed link that dies in minutes.
-// No client library: four calls don't need one.
+// Supabase Storage over its REST API — upload, read, delete and sign, for the
+// private "inbox-media" bucket. Server only: the secret key never leaves it;
+// the browser gets files through /api/inbox/media/[id], never a Storage link.
+// No client library: five calls don’t need one.
 
 import { BUCKET } from '#lib/inbox/media.js';
 
@@ -12,6 +12,8 @@ export interface FileStore {
 	remove(paths: string[]): Promise<void>;
 	/** A link that opens the file for `seconds`. */
 	sign(path: string, seconds: number): Promise<string>;
+	/** The file itself, streamed; null when it isn't there. */
+	get(path: string, timeoutMs?: number): Promise<{ body: ReadableStream<Uint8Array>; length: number | null } | null>;
 }
 
 export class StorageError extends Error {}
@@ -69,6 +71,17 @@ export function supabaseStore(o: { url: string; key: string; bucket?: string; fe
 				body: JSON.stringify({ prefixes: paths })
 			});
 			if (!res.ok) await fail('delete', res);
+		},
+		async get(path, timeoutMs = 20_000) {
+			// The bucket is private: read with the secret key, server side.
+			const res = await f(`${api}/object/authenticated/${bucket}/${enc(path)}`, { headers: auth, signal: AbortSignal.timeout(timeoutMs) });
+			if (res.status === 404 || res.status === 400) {
+				await res.body?.cancel();
+				return null;
+			}
+			if (!res.ok || !res.body) await fail('read', res);
+			const length = Number(res.headers.get('content-length'));
+			return { body: res.body!, length: Number.isFinite(length) && length > 0 ? length : null };
 		},
 		async sign(path, seconds) {
 			const res = await f(`${api}/object/sign/${bucket}/${enc(path)}`, {

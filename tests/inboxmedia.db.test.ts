@@ -7,7 +7,7 @@ import { generateKeyPairSync, sign } from 'node:crypto';
 import { createPrisma, type Tx } from '../src/lib/server/db.ts';
 import { handleTelnyx } from '../src/lib/server/telnyx-webhook.ts';
 import { dbStore } from '../src/lib/server/inbox.ts';
-import { expireDue, retryFailed, storeMedia, storedBytes, wantsMedia, type MediaDeps } from '../src/lib/server/media.ts';
+import { expireDue, retryFailed, serveMedia, storeMedia, storedBytes, wantsMedia, type MediaDeps } from '../src/lib/server/media.ts';
 import type { FileStore } from '../src/lib/server/storage.ts';
 import { disconnect } from './support/prisma.ts';
 
@@ -29,7 +29,11 @@ function memoryFiles() {
 	const store: FileStore = {
 		put: async (path, bytes) => void (puts.push(path), files.set(path, bytes)),
 		remove: async (paths) => paths.forEach((p) => files.delete(p)),
-		sign: async (path) => `https://signed.example/${path}`
+		sign: async (path) => `https://signed.example/${path}`,
+		get: async (path) => {
+			const b = files.get(path);
+			return b ? { body: new Blob([b as BlobPart]).stream(), length: b.length } : null;
+		}
 	};
 	return { files, puts, store };
 }
@@ -136,4 +140,34 @@ test('expiry deletes the file only when no unexpired row points at it; rows, mes
 		assert.equal(await tx.inboxSettlement.count({ where: { senderPhone: SENDER } }), 1);
 		// An expired file isn't fetched again.
 		assert.equal(await storeMedia((await messageOf(tx, 5)).id, d), 'already');
+	}));
+
+test('the media route: a stored file comes back as itself (200, its type); missing 404, expired 410, never stored 404', () =>
+	rolledBack(async (tx) => {
+		const mem = memoryFiles();
+		const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 17, 8, 0, 3, 0, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xd9]);
+		const flyer = (n: number) => imageEvent(n).replace('image/png', 'image/jpeg').replace(`${n}.png`, `${n}.jpg`);
+		const d = { db: tx, files: mem.store, fetch: (async () => new Response(jpeg as BodyInit, { status: 200 })) as typeof fetch };
+		await deliver(tx, flyer(8), d);
+		const media = (await messageOf(tx, 8)).media!;
+		const ok = await serveMedia(media.id, d);
+		assert.equal(ok.status, 200);
+		assert.equal(ok.headers.get('content-type'), 'image/jpeg');
+		assert.match(ok.headers.get('cache-control')!, /^private/);
+		assert.deepEqual(new Uint8Array(await ok.arrayBuffer()), jpeg);
+		// Asked to download: an attachment.
+		assert.match((await serveMedia(media.id, d, { download: true })).headers.get('content-disposition')!, /^attachment/);
+		// No such row: 404. The file gone from the bucket: 404, not a 500.
+		assert.equal((await serveMedia('no-such-media', d)).status, 404);
+		mem.files.clear();
+		assert.equal((await serveMedia(media.id, d)).status, 404);
+		// Expired: 410 Gone.
+		await tx.inboxMedia.update({ where: { id: media.id }, data: { status: 'EXPIRED' } });
+		const gone = await serveMedia(media.id, d);
+		assert.deepEqual([gone.status, await gone.text()], [410, 'Deleted after 90 days']);
+		// Never stored (failed): 404. Storage not set up: 503.
+		await deliver(tx, flyer(9), { ...d, fetch: down });
+		assert.equal((await serveMedia((await messageOf(tx, 9)).media!.id, d)).status, 404);
+		await tx.inboxMedia.update({ where: { id: media.id }, data: { status: 'STORED' } });
+		assert.equal((await serveMedia(media.id, { db: tx, files: null })).status, 503);
 	}));

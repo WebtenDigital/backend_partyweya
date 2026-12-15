@@ -160,3 +160,38 @@ export async function warnIfLarge(db: Tx, log: Log = console) {
 	if (total > WARN_BYTES) log.warn(`inbox media: ${sizeLabel(total)} stored — above the ${sizeLabel(WARN_BYTES)} warning line (Free plan: 1 GB)`);
 	return total;
 }
+
+/**
+ * One stored file, as the page gets it: streamed from the private bucket
+ * with its own type (200), or a plain status — 404 not stored (never, or
+ * failed), 410 expired (deleted after 90 days), 503 Storage not set up, 502
+ * Storage didn't answer. A document asked for with `download` keeps its name.
+ */
+export async function serveMedia(id: string, d: Pick<MediaDeps, 'db' | 'files'>, o: { download?: boolean } = {}): Promise<Response> {
+	const text = (status: number, message: string) => new Response(message, { status, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
+	const m = await d.db.inboxMedia.findUnique({ where: { id }, select: { status: true, storagePath: true, mimeType: true, fileName: true } });
+	if (!m) return text(404, 'No such file');
+	if (m.status === 'EXPIRED') return text(410, 'Deleted after 90 days');
+	if (m.status !== 'STORED' || !m.storagePath) return text(404, 'Not stored');
+	if (!d.files) return text(503, 'Storage isn’t configured');
+	let file: Awaited<ReturnType<FileStore['get']>>;
+	try {
+		file = await d.files.get(m.storagePath);
+	} catch (e) {
+		console.error('inbox media: read failed', { id, error: e });
+		return text(502, 'Storage didn’t answer');
+	}
+	if (!file) return text(404, 'File missing from Storage');
+	const name = (m.fileName ?? 'file').replace(/["\\\r\n]/g, '_');
+	return new Response(file.body, {
+		status: 200,
+		headers: {
+			'content-type': m.mimeType,
+			...(file.length && { 'content-length': String(file.length) }),
+			'content-disposition': `${o.download ? 'attachment' : 'inline'}; filename="${name}"; filename*=UTF-8''${encodeURIComponent(m.fileName ?? 'file')}`,
+			// Private to this browser; the same flyer on the next page view comes from its cache.
+			'cache-control': 'private, max-age=3600',
+			'x-content-type-options': 'nosniff'
+		}
+	});
+}
