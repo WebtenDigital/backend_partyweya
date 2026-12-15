@@ -63,6 +63,18 @@ export function indexRegister(r: Register) {
 	return { byPhone, contacts };
 }
 
+/**
+ * The link "edit who" writes when it names the person: a match on a venue's,
+ * act's or organiser's own number becomes attached by hand (so it holds even if
+ * the number later moves). A booking line is the night's, not anyone's — that
+ * still needs "This is them". Null when there is nothing to attach.
+ */
+export function ownNumberLink(m: Match): { venueId: string | null; actId: string | null; organiserId: string | null } | null {
+	if (m.status !== 'matched' || m.via !== 'register' || m.candidate.type === 'booking') return null;
+	const { type, id } = m.candidate;
+	return { venueId: type === 'venue' ? id : null, actId: type === 'act' ? id : null, organiserId: type === 'organiser' ? id : null };
+}
+
 export function matchSender(phone: string, index: ReturnType<typeof indexRegister>): Match {
 	const contact = index.contacts.get(phone);
 	const who: Person = { person: contact?.person ?? null, personRole: contact?.personRole ?? null };

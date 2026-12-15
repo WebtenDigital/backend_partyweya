@@ -1,5 +1,6 @@
 // One WhatsApp thread: read, review, say who it is — the record, and the person
-// on the number. Attaching and naming write only InboxContact, never the
+// on the number (naming them on a record's own number attaches it too).
+// Attaching and naming write only InboxContact, never the
 // venue, act or organiser — except the explicit "also save this number on the
 // act / venue / organiser", which copies the number and the person into the
 // record's contact fields only where those are still empty.
@@ -7,7 +8,7 @@
 import { error, fail } from '@sveltejs/kit';
 import { prisma } from '#lib/server/prisma.js';
 import { loadRegister } from '#lib/server/inbox.js';
-import { matchSender } from '#lib/inbox/match.js';
+import { matchSender, ownNumberLink } from '#lib/inbox/match.js';
 import { threadOf } from '#lib/inbox/thread.js';
 import { PERSON_ROLES, actFill, organiserFill, venueFill, venueWithNumber, type PersonRole } from '#lib/inbox/who.js';
 import { toE164 } from '#lib/phones.js';
@@ -152,12 +153,16 @@ export const actions: Actions = {
 		const link = { venueId: type === 'venue' ? id : null, actId: type === 'act' ? id : null, organiserId: type === 'organiser' ? id : null, ignored: false, ...who };
 		await prisma.inboxContact.upsert({ where: { phone }, create: { phone, ...link }, update: link });
 	},
-	// Who on this number: the person and their role. InboxContact only.
+	// Who on this number: the person and their role. InboxContact only. A number
+	// matched on a record's own number is attached to it as well, as by hand
+	// (ownNumberLink); a booking line still needs "This is them".
 	who: async ({ params, request }) => {
 		const phone = phoneOf(params.phone);
 		const who = personFrom(await request.formData());
 		if ('error' in who) return fail(400, { error: who.error });
-		await prisma.inboxContact.upsert({ where: { phone }, create: { phone, ...who }, update: who });
+		const link = who.person ? ownNumberLink(matchSender(phone, await loadRegister())) : null;
+		const data = { ...who, ...link };
+		await prisma.inboxContact.upsert({ where: { phone }, create: { phone, ...data }, update: data });
 	},
 	detach: async ({ params }) => {
 		const phone = phoneOf(params.phone);

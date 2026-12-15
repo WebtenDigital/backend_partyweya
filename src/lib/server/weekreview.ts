@@ -39,6 +39,7 @@ import {
 	blockSettled,
 	differs,
 	addedNight,
+	defaultNightName,
 	marker,
 	nightKey,
 	refOf,
@@ -455,7 +456,6 @@ export async function addNight(week: string, phone: string, input: AddInput): Pr
 		if ('error' in r) throw new Invalid(r.error);
 		rule = r;
 	}
-	const want: Wanted = { ...(rule ? { rule } : { date: input.date! }), name: input.eventName };
 	if (!input.venueId && !input.newVenue?.trim()) throw new Invalid('Which venue — pick one, or name a new one.');
 	if (sender.kind === 'venue' && input.venueId !== sender.id) throw new Invalid(`${sender.name} can add nights at ${sender.name} only.`);
 	const inWeek = (d: string) => d >= week && d <= addDays(week, 6);
@@ -464,6 +464,9 @@ export async function addNight(week: string, phone: string, input: AddInput): Pr
 
 	const venue = input.venueId ? await prisma.venue.findUnique({ where: { id: input.venueId }, select: { id: true, name: true } }) : null;
 	if (input.venueId && !venue) throw new Invalid('That venue isn’t in the register.');
+	// A blank name is the default one — and the duplicate guard looks for that name too.
+	const named = (venueName: string) => input.eventName?.trim() || defaultNightName({ lineup: sender.kind === 'act' ? [sender.name] : [], venueName, category: input.category });
+	const want: Wanted = { ...(rule ? { rule } : { date: input.date! }), name: named(venue?.name ?? input.newVenue!.trim()) };
 	const clash = venue ? clashes(await venueNights(week, prisma, venue.id), venue.id, want) : [];
 
 	// "Add [act] to this night": into its lineup, or onto that date if it rotates.
@@ -507,6 +510,7 @@ export async function addNight(week: string, phone: string, input: AddInput): Pr
 	if (clash.length && !input.separate) throw new Invalid(`${clashLine(clash[0], venue!.name)} — add to it, or create a new night anyway.`);
 
 	let venueName = venue?.name ?? input.newVenue!.trim();
+	let eventName = named(venueName);
 	const start = rule ? firstRun(rule, week) : input.date!;
 	await prisma.$transaction(async (tx) => {
 		let venueId = venue?.id ?? null;
@@ -518,7 +522,12 @@ export async function addNight(week: string, phone: string, input: AddInput): Pr
 		}
 		// An act's word confirms it (source ACT, FACTUAL), billed with the act — unless the venue is new in
 		// this step; a venue's reply adds a lead (addedNight).
-		const { how, ...lead } = addedNight(sender, { rule, date: input.date, startTime: input.startTime, eventName: input.eventName }, { newVenue: !venue, now, by: CALLER_NAME });
+		const { how, ...lead } = addedNight(
+			sender,
+			{ rule, date: input.date, startTime: input.startTime, eventName: input.eventName, venueName, category: input.category },
+			{ newVenue: !venue, now, by: CALLER_NAME }
+		);
+		eventName = lead.eventName;
 		const night: Night = {
 			...lead,
 			category: input.category,
@@ -546,7 +555,6 @@ export async function addNight(week: string, phone: string, input: AddInput): Pr
 			}
 		});
 	});
-	const eventName = input.eventName?.trim() || (sender.kind === 'act' ? sender.name : 'Night');
 	return { message: addedLine({ kind: 'created', eventName, venueName, rule, start, inWeek: inWeek(start), confirmed: confirmsAdded(sender, !venue) }) };
 }
 

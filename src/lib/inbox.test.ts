@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseEvent, type ParsedMessage } from './inbox/parse.ts';
 import { ingestAccount, ingestMessage, type InboxStore } from './inbox/ingest.ts';
-import { indexRegister, matchSender, type Register } from './inbox/match.ts';
+import { indexRegister, matchSender, ownNumberLink, type Register } from './inbox/match.ts';
 import { threadOf, type Row } from './inbox/thread.ts';
 import { actFill, asContactRole, organiserFill, PERSON_ROLES, roleWord, venueFill, venueWithNumber, whoLabel } from './inbox/who.ts';
 
@@ -178,6 +178,25 @@ test('matching: explicit contact wins; register numbers in any format; two match
 	// Read-time: a phone added to an act later re-labels old messages.
 	const later = indexRegister({ ...register, acts: [...register.acts, { id: 'new', name: 'New Act', phone: '0799 999 999' }] });
 	assert.equal((matchSender('+256799999999', later) as { candidate: { name: string } }).candidate.name, 'New Act');
+});
+
+test('"edit who" attaches a match on a record’s own number — never a booking line, an explicit link, an ambiguous or unknown number', () => {
+	const register: Register = {
+		contacts: [{ phone: '+256700000001', label: null, ignored: false, act: { id: 'clan', name: 'The Clan Band' }, venue: null, organiser: null }],
+		acts: [{ id: 'azawi', name: 'Azawi', phone: '0772 111 222' }],
+		venues: [{ id: 'villa', name: 'The Villa', phones: ['0700 000 002', '256 772 333 444'], verifiedPhone: null }],
+		organisers: [{ id: 'yp', name: 'Yeffe Party', phone: '0700 000 003' }, { id: 'two', name: 'Two', phone: '+256772333444' }],
+		bookingLines: [{ phone: '0788 999 000', venueId: 'silo', venueName: 'Silo 15' }]
+	};
+	const ix = indexRegister(register);
+	const link = (p: string) => ownNumberLink(matchSender(p, ix));
+	assert.deepEqual(link('+256772111222'), { venueId: null, actId: 'azawi', organiserId: null });
+	assert.deepEqual(link('+256700000002'), { venueId: 'villa', actId: null, organiserId: null });
+	assert.deepEqual(link('+256700000003'), { venueId: null, actId: null, organiserId: 'yp' });
+	assert.equal(link('+256788999000'), null); // a booking line: still "This is them"
+	assert.equal(link('+256700000001'), null); // already attached by hand
+	assert.equal(link('+256772333444'), null); // ambiguous: the venue and an organiser
+	assert.equal(link('+256799999999'), null); // unknown
 });
 
 // ─── Who on the number ─────────────────────────────────────────────────────

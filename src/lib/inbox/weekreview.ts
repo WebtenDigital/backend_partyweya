@@ -7,6 +7,7 @@
 import { addDays, shortDate } from '../build/week.js';
 import { DAYS, isoDay, mondayOf, patternLine, type StandingRule } from '../build/add.js';
 import { placeOn } from '../build/recurrence.js';
+import { categoryLabel } from '../build/categories.js';
 
 // ─── The week ────────────────────────────────────────────────────────────
 
@@ -350,22 +351,35 @@ export const offTurnNote = (who: SenderKind, named: string, turn: string) => `We
  * standing night (weekly, fortnightly from its start date, monthly by
  * ordinal), else `date`.
  */
+/**
+ * A night saved with its Name left blank: "[first billed act] at [venue]" —
+ * "The Gang Band at Naguru Gardens"; with nobody billed, "[Category] at
+ * [venue]" — "Live band at A&S Health Club" ("Night at …" for Other). The form
+ * shows it as the Name's placeholder, so what's saved is what was seen.
+ */
+export function defaultNightName(o: { lineup: string[]; venueName: string; category: string | null }): string {
+	const act = o.lineup.map((n) => n.trim()).find(Boolean);
+	const what = act ?? (o.category && o.category !== 'OTHER' ? categoryLabel(o.category).replace(/^Dj\b/, 'DJ') : 'Night');
+	return `${what} at ${o.venueName.trim()}`;
+}
+
 export const confirmsAdded = (sender: Pick<Sender, 'kind'>, newVenue: boolean) => sender.kind === 'act' && !newVenue;
 export function addedNight(
 	sender: Pick<Sender, 'kind' | 'name' | 'personRole'>,
-	input: { rule: StandingRule | null; date: string | null; startTime: string | null; eventName: string | null },
+	input: { rule: StandingRule | null; date: string | null; startTime: string | null; eventName: string | null; venueName: string; category: string | null },
 	opts: { newVenue: boolean; now: Date; by: string | null }
 ) {
 	const { rule } = input;
+	const lineup = sender.kind === 'act' ? [sender.name] : [];
 	return {
-		eventName: input.eventName?.trim() || (sender.kind === 'act' ? sender.name : 'Night'),
+		eventName: input.eventName?.trim() || defaultNightName({ lineup, venueName: input.venueName, category: input.category }),
 		recurrence: rule ? rule.recurrence : ('ONE_OFF' as const),
 		dayOfWeek: rule ? rule.dayOfWeek : null,
 		anchorDate: rule?.anchorDate ?? null,
 		monthlyOrdinal: rule?.monthlyOrdinal ?? null,
 		date: rule ? null : input.date,
 		startTime: input.startTime || null,
-		lineup: sender.kind === 'act' ? [sender.name] : [],
+		lineup,
 		how: { source: sourceOf(sender), confirmed: confirmsAdded(sender, opts.newVenue) ? { at: opts.now, by: opts.by } : null }
 	};
 }
@@ -462,5 +476,7 @@ export function addedLine(
 	const day = (d: string) => `${DAYS[isoDay(d)].slice(0, 3)} ${shortDate(d)}`;
 	const tail = o.inWeek ? '' : ' Not in this week, so not in the rows below.';
 	if (o.kind === 'joined') return `Added ${o.actName} to ${o.eventName} at ${o.venueName}${o.date ? ` for ${day(o.date)}` : ', every week it runs'}.${tail}`;
-	return `Saved ${o.eventName} at ${o.venueName} — ${o.rule ? `${patternLine(o.rule)}, starting ${day(o.start)}` : patternLine(null, o.start)}. ${o.confirmed ? 'Confirmed — the act told you.' : 'A lead until a call confirms it.'}${tail}`;
+	// A name that already says where (the default, "[act] at [venue]") isn't followed by the venue again.
+	const where = norm(o.eventName).endsWith(` at ${norm(o.venueName)}`) ? o.eventName : `${o.eventName} at ${o.venueName}`;
+	return `Saved ${where} — ${o.rule ? `${patternLine(o.rule)}, starting ${day(o.start)}` : patternLine(null, o.start)}. ${o.confirmed ? 'Confirmed — the act told you.' : 'A lead until a call confirms it.'}${tail}`;
 }

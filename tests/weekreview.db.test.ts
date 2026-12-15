@@ -282,7 +282,7 @@ test('An act adds a night at a new venue: a lead billed with the act; the venue 
 		const v = await tx.venue.findFirstOrThrow({ where: { name: 'ZZ Review Brand New Garden' } });
 		assert.equal(v.notes, venueNote('ACT'));
 		const o = await tx.occurrence.findFirstOrThrow({ where: { venueId: v.id } });
-		assert.deepEqual([o.eventName, o.lineup, o.status, o.source, o.startTime], ['ZZ Review Band', ['ZZ Review Band'], 'LEAD', 'ACT', '18:00']);
+		assert.deepEqual([o.eventName, o.lineup, o.status, o.source, o.startTime], ['ZZ Review Band at ZZ Review Brand New Garden', ['ZZ Review Band'], 'LEAD', 'ACT', '18:00']);
 		const s = await tx.inboxSettlement.findFirstOrThrow({ where: { senderPhone: ACT, action: 'ADD' } });
 		assert.deepEqual([s.occurrenceId, s.residencyId, [...s.messageIds].sort()], [o.id, null, [...ids.act].sort()]);
 		// In the act's rows straight away: it bills the act and falls this week.

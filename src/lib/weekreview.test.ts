@@ -8,6 +8,7 @@ import {
 	initialChoice,
 	addedNight,
 	confirmsAdded,
+	defaultNightName,
 	marker,
 	planApply,
 	refusal,
@@ -83,18 +84,36 @@ test('claim rules: an act settles only nights billing it; a venue only its own, 
 
 const NOW = new Date('2026-12-14T12:00:00+03:00');
 test('a night an act adds is confirmed by its word (ACT, billed with the act) — a lead at a venue new in that step; a venue’s reply adds a lead', () => {
-	const a = addedNight(act, { rule: null, date: '2026-12-19', startTime: null, eventName: null }, { newVenue: false, now: NOW, by: 'Rony' });
-	assert.deepEqual([a.how.confirmed, a.how.source, a.lineup, a.eventName, a.recurrence, a.startTime], [{ at: NOW, by: 'Rony' }, 'ACT', ['Revamp Band'], 'Revamp Band', 'ONE_OFF', null]); // no time: still confirmed ("needs time")
-	assert.equal(addedNight(act, { rule: null, date: '2026-12-19', startTime: null, eventName: null }, { newVenue: true, now: NOW, by: 'Rony' }).how.confirmed, null);
+	const a = addedNight(act, { rule: null, date: '2026-12-19', startTime: null, eventName: null, venueName: 'Naguru Gardens', category: 'LIVE_BAND' }, { newVenue: false, now: NOW, by: 'Rony' });
+	assert.deepEqual([a.how.confirmed, a.how.source, a.lineup, a.eventName, a.recurrence, a.startTime], [{ at: NOW, by: 'Rony' }, 'ACT', ['Revamp Band'], 'Revamp Band at Naguru Gardens', 'ONE_OFF', null]); // no time: still confirmed ("needs time")
+	assert.equal(addedNight(act, { rule: null, date: '2026-12-19', startTime: null, eventName: null, venueName: 'Naguru Gardens', category: 'LIVE_BAND' }, { newVenue: true, now: NOW, by: 'Rony' }).how.confirmed, null);
 	const weekly = standingRule('weekly', { day: 5 }) as StandingRule;
-	const v = addedNight(venue, { rule: weekly, date: null, startTime: '20:00', eventName: 'Jazz Fridays' }, { newVenue: false, now: NOW, by: 'Rony' });
+	const v = addedNight(venue, { rule: weekly, date: null, startTime: '20:00', eventName: 'Jazz Fridays', venueName: 'Naguru Gardens', category: 'LIVE_BAND' }, { newVenue: false, now: NOW, by: 'Rony' });
 	assert.deepEqual([v.how.confirmed, v.how.source, v.lineup, v.dayOfWeek, v.recurrence, v.date], [null, 'OWNER', [], 5, 'WEEKLY', null]);
 	assert.deepEqual([confirmsAdded(act, false), confirmsAdded(act, true), confirmsAdded(venue, false)], [true, false, false]);
 	// Fortnightly and monthly carry their start date and their week of the month onto the night.
-	const f = addedNight(act, { rule: standingRule('fortnightly', { day: null, anchorDate: '2026-12-25' }) as StandingRule, date: null, startTime: null, eventName: 'Jam' }, { newVenue: false, now: NOW, by: null });
+	const f = addedNight(act, { rule: standingRule('fortnightly', { day: null, anchorDate: '2026-12-25' }) as StandingRule, date: null, startTime: null, eventName: 'Jam', venueName: 'Naguru Gardens', category: 'LIVE_BAND' }, { newVenue: false, now: NOW, by: null });
 	assert.deepEqual([f.recurrence, f.dayOfWeek, f.anchorDate, f.monthlyOrdinal], ['FORTNIGHTLY', 5, '2026-12-25', null]);
-	const m = addedNight(act, { rule: standingRule('monthly', { day: 6, monthlyOrdinal: 'LAST' }) as StandingRule, date: null, startTime: null, eventName: 'Jam' }, { newVenue: false, now: NOW, by: null });
+	const m = addedNight(act, { rule: standingRule('monthly', { day: 6, monthlyOrdinal: 'LAST' }) as StandingRule, date: null, startTime: null, eventName: 'Jam', venueName: 'Naguru Gardens', category: 'LIVE_BAND' }, { newVenue: false, now: NOW, by: null });
 	assert.deepEqual([m.recurrence, m.dayOfWeek, m.anchorDate, m.monthlyOrdinal], ['MONTHLY', 6, null, 'LAST']);
+});
+
+test('a blank name: "[first act] at [venue]"; with nobody billed, "[Category] at [venue]"', () => {
+	assert.equal(defaultNightName({ lineup: ['The Gang Band', 'DJ Shiru'], venueName: 'Naguru Gardens', category: 'LIVE_BAND' }), 'The Gang Band at Naguru Gardens');
+	assert.equal(defaultNightName({ lineup: ['  ', ' Fauti Band '], venueName: ' Jolly Court Hotel ', category: null }), 'Fauti Band at Jolly Court Hotel');
+	assert.equal(defaultNightName({ lineup: [], venueName: 'A&S Health Club', category: 'LIVE_BAND' }), 'Live band at A&S Health Club');
+	assert.equal(defaultNightName({ lineup: [], venueName: 'Motiv', category: 'SPORTS_SCREENING' }), 'Sports screening at Motiv');
+	assert.equal(defaultNightName({ lineup: [], venueName: 'Motiv', category: 'OTHER' }), 'Night at Motiv');
+	assert.equal(defaultNightName({ lineup: [], venueName: 'Guvnor', category: 'DJ' }), 'DJ at Guvnor');
+	// What addedNight saves: an act's name with the venue; a venue's reply, its category; a given name stays.
+	const base = { rule: null, date: '2026-12-19', startTime: null, venueName: 'A&S Health Club', category: 'LIVE_BAND' };
+	assert.equal(addedNight(act, { ...base, eventName: '  ' }, { newVenue: false, now: NOW, by: null }).eventName, 'Revamp Band at A&S Health Club');
+	assert.equal(addedNight(venue, { ...base, eventName: null }, { newVenue: false, now: NOW, by: null }).eventName, 'Live band at A&S Health Club');
+	assert.equal(addedNight(venue, { ...base, eventName: ' Jazz Fridays ' }, { newVenue: false, now: NOW, by: null }).eventName, 'Jazz Fridays');
+	// The confirmation line doesn't say the venue twice.
+	const line = (eventName: string) => addedLine({ kind: 'created', eventName, venueName: 'A&S Health Club', rule: null, start: '2026-12-19', inWeek: true, confirmed: false });
+	assert.match(line('Live band at A&S Health Club'), /^Saved Live band at A&S Health Club — Sat/);
+	assert.match(line('Jazz Fridays'), /^Saved Jazz Fridays at A&S Health Club — Sat/);
 });
 
 test('a Sunday start date is a Sunday night — weekly and fortnightly, in any time zone', () => {
@@ -102,7 +121,7 @@ test('a Sunday start date is a Sunday night — weekly and fortnightly, in any t
 	assert.deepEqual([f.dayOfWeek, f.anchorDate, firstRun(f, WEEK)], [7, '2026-12-20', '2026-12-20']);
 	const w = standingRule('weekly', { day: 7 }) as StandingRule;
 	assert.deepEqual([w.dayOfWeek, firstRun(w, WEEK)], [7, '2026-12-20']);
-	const n = addedNight(act, { rule: f, date: null, startTime: '20:30', eventName: 'Live Band Sundays' }, { newVenue: false, now: NOW, by: null });
+	const n = addedNight(act, { rule: f, date: null, startTime: '20:30', eventName: 'Live Band Sundays', venueName: 'Naguru Gardens', category: 'LIVE_BAND' }, { newVenue: false, now: NOW, by: null });
 	assert.deepEqual([n.dayOfWeek, n.anchorDate], [7, '2026-12-20']);
 	assert.equal(patternLine(f), 'every other Sunday');
 });
