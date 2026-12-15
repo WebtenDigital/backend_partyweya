@@ -3,6 +3,7 @@
 	// straight into its write-up. The same night block as the discovery call.
 	import { enhance } from '$app/forms';
 	import HomeLogo from '#lib/components/HomeLogo.svelte';
+	import GlobalSearch from '#lib/components/GlobalSearch.svelte';
 	import NightBlock from '#lib/components/NightBlock.svelte';
 	import type { PageProps } from './$types';
 
@@ -31,6 +32,7 @@
 			<a href="/visits" class="font-mono text-[11px] tracking-[0.2em] text-chill uppercase">← Visits</a>
 			<h1 class="text-xl font-semibold tracking-tight">Add the night first</h1>
 		</div>
+		<nav class="ml-auto flex flex-wrap gap-2 text-sm"><GlobalSearch /></nav>
 	</header>
 
 	<main class="mx-auto max-w-xl space-y-3 px-4 py-4">

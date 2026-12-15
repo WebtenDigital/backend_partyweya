@@ -4,6 +4,7 @@
 	// The only screen that can write a VETTED claim; it writes no publication.
 	import { enhance } from '$app/forms';
 	import HomeLogo from '#lib/components/HomeLogo.svelte';
+	import GlobalSearch from '#lib/components/GlobalSearch.svelte';
 	import { DAYS } from '#lib/build/add.js';
 	import { dayHeading, shillings } from '#lib/build/week.js';
 	import type { PageProps } from './$types';
@@ -88,6 +89,7 @@
 			<a href={n.record} class="font-mono text-[11px] tracking-[0.2em] text-chill uppercase">← {n.eventName}</a>
 			<h1 class="text-xl font-semibold tracking-tight">The write-up</h1>
 		</div>
+		<nav class="ml-auto flex flex-wrap gap-2 text-sm"><GlobalSearch /></nav>
 	</header>
 
 	<main class="mx-auto max-w-xl space-y-3 px-4 py-4">

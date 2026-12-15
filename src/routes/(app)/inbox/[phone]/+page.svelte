@@ -7,6 +7,7 @@
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
 	import HomeLogo from '#lib/components/HomeLogo.svelte';
+	import GlobalSearch from '#lib/components/GlobalSearch.svelte';
 	import WeekPanel from '#lib/components/WeekPanel.svelte';
 	import { shortDate } from '#lib/build/week.js';
 	import { roleWord, whoLabel } from '#lib/inbox/who.js';
@@ -73,6 +74,7 @@
 				</p>
 			</div>
 		</div>
+		<nav class="ml-auto flex flex-wrap gap-2 text-sm"><GlobalSearch /></nav>
 	</header>
 
 	<main class="mx-auto max-w-3xl space-y-4 px-4 py-5">

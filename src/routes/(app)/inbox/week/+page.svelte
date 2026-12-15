@@ -2,6 +2,7 @@
 	// The WhatsApp week review: each act's and venue's week, settled from their
 	// replies on one screen. Every write is a click; nothing is sent.
 	import HomeLogo from '#lib/components/HomeLogo.svelte';
+	import GlobalSearch from '#lib/components/GlobalSearch.svelte';
 	import WeekPanel from '#lib/components/WeekPanel.svelte';
 	import { addDays, shortDate } from '#lib/build/week.js';
 	import type { PageProps } from './$types';
@@ -23,6 +24,7 @@
 		<nav class="flex flex-wrap gap-2 text-sm">
 			<a href="/inbox/week?week={addDays(data.week, -7)}" class="btn">← Previous week</a>
 			<a href="/inbox/week?week={addDays(data.week, 7)}" class="btn">Next week →</a>
+			<GlobalSearch />
 		</nav>
 	</header>
 

@@ -2,6 +2,7 @@
 	// The worklist that clears the guesswork: nights filed THEMED_NIGHT, or whose
 	// category nobody has asked. By venue, so a call session works straight down it.
 	import HomeLogo from '#lib/components/HomeLogo.svelte';
+	import GlobalSearch from '#lib/components/GlobalSearch.svelte';
 	import { categoryLabel } from '#lib/build/categories.js';
 	import { DAYS } from '#lib/build/add.js';
 	import type { PageProps } from './$types';
@@ -21,6 +22,7 @@
 				<h1 class="mt-1 text-2xl font-semibold tracking-tight">Unclassified nights</h1>
 			</div>
 		</div>
+		<nav class="ml-auto flex flex-wrap gap-2 text-sm"><GlobalSearch /></nav>
 	</header>
 
 	<main class="mx-auto max-w-3xl space-y-3 px-4 py-5">

@@ -4,6 +4,7 @@
 	// time, never by preference and never by who paid. Its own two checks, not
 	// the Sunday gate: a start time on every entry, nothing unconfirmed listed.
 	import HomeLogo from '#lib/components/HomeLogo.svelte';
+	import GlobalSearch from '#lib/components/GlobalSearch.svelte';
 	import { categoryLabel } from '#lib/build/categories.js';
 	import { addDays, dayHeading, shortDate } from '#lib/build/week.js';
 	import type { PageProps } from './$types';
@@ -31,6 +32,7 @@
 		<nav class="flex flex-wrap gap-2 text-sm">
 			<a href={here({ week: addDays(data.week, -7) })} class="btn">← Previous week</a>
 			<a href={here({ week: addDays(data.week, 7) })} class="btn">Next week →</a>
+			<GlobalSearch />
 		</nav>
 	</header>
 

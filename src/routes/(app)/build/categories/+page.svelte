@@ -2,6 +2,7 @@
 	// Every category, its standing nights and its nights this week — zeros shown,
 	// because a zero is the answer "not enough supply for a listing yet".
 	import HomeLogo from '#lib/components/HomeLogo.svelte';
+	import GlobalSearch from '#lib/components/GlobalSearch.svelte';
 	import { categoryLabel } from '#lib/build/categories.js';
 	import { addDays, shortDate } from '#lib/build/week.js';
 	import type { PageProps } from './$types';
@@ -24,6 +25,7 @@
 			<a href="/build/categories?week={addDays(data.week, -7)}" class="btn">← Previous week</a>
 			<a href="/build/categories?week={addDays(data.week, 7)}" class="btn">Next week →</a>
 			<a href="/build/categories/unclassified" class="btn">Unclassified</a>
+			<GlobalSearch />
 		</nav>
 	</header>
 

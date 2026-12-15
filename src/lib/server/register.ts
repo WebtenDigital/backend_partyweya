@@ -2,6 +2,7 @@
 
 import { prisma } from './prisma.js';
 import type { Tx } from './db.js';
+import type { Prisma } from '../../generated/prisma/client';
 import { billingKey, billings } from './acts.js';
 import { PRICE_ORDER, priceRow } from './price.js';
 import {
@@ -51,6 +52,64 @@ const venueIn = (v: VenueRow): VenueIn => ({
 	division: v.zone?.division ?? null
 });
 
+/** What a night is read with, for buildWeek: its venue and zone, perks and prices. */
+export const NIGHT_INCLUDE = { venue: { include: { zone: true } }, perks: true, prices: { orderBy: PRICE_ORDER } } as const;
+
+type ResidencyRow = Prisma.ResidencyGetPayload<{ include: typeof NIGHT_INCLUDE }>;
+type OccurrenceRow = Prisma.OccurrenceGetPayload<{ include: typeof NIGHT_INCLUDE }>;
+
+/** A Residency read with NIGHT_INCLUDE → what buildWeek takes. */
+export const residencyIn = (r: ResidencyRow): ResidencyIn => ({
+	id: r.id,
+	venue: venueIn(r.venue),
+	eventName: r.eventName,
+	category: r.category,
+	dayOfWeek: r.dayOfWeek,
+	startTime: r.startTime,
+	endTime: r.endTime,
+	prices: r.prices.map(priceRow),
+	register: r.register as Register,
+	recurrence: r.recurrence,
+	anchorDate: r.anchorDate ? isoDate(r.anchorDate) : null,
+	monthlyOrdinal: r.monthlyOrdinal,
+	claimType: r.claimType,
+	source: r.source,
+	lastConfirmed: kampalaDate(r.lastConfirmed),
+	runningSince: kampalaDate(r.runningSince),
+	firstConfirmedAt: kampalaDate(r.firstConfirmedAt),
+	rotatingAct: r.rotatingAct,
+	rotation: r.rotation,
+	rotationAnchor: r.rotationAnchor ? isoDate(r.rotationAnchor) : null,
+	attendedAt: r.attendedAt ? isoDate(r.attendedAt) : null,
+	attendedBy: r.attendedBy,
+	clearsF2: r.clearsF2,
+	lineup: r.lineup,
+	perks: r.perks.map(perkIn)
+});
+
+/** An Occurrence read with NIGHT_INCLUDE → what buildWeek takes. */
+export const occurrenceIn = (o: OccurrenceRow): OccurrenceIn => ({
+	id: o.id,
+	date: isoDate(o.date),
+	venue: venueIn(o.venue),
+	residencyId: o.residencyId,
+	eventName: o.eventName,
+	category: o.category,
+	startTime: o.startTime,
+	endTime: o.endTime,
+	prices: o.prices.map(priceRow),
+	register: o.register as Register | null,
+	claimType: o.claimType,
+	source: o.source,
+	status: o.status,
+	confirmedOn: kampalaDate(o.confirmedOn),
+	attendedAt: o.attendedAt ? isoDate(o.attendedAt) : null,
+	attendedBy: o.attendedBy,
+	clearsF2: o.clearsF2,
+	lineup: o.lineup,
+	perks: o.perks.map(perkIn)
+});
+
 /**
  * One Mon–Sun week: the active residencies it was built from, its rows and its
  * gate. `standingOnly` expands the standing nights alone — the durable rule,
@@ -59,71 +118,14 @@ const venueIn = (v: VenueRow): VenueIn => ({
 export async function loadWeek(week: string, db: Tx = prisma, { standingOnly = false } = {}) {
 	const weekEnd = addDays(week, 6);
 	const [residencies, occurrences] = await Promise.all([
-		db.residency.findMany({
-			where: { active: true },
-			include: { venue: { include: { zone: true } }, perks: true, prices: { orderBy: PRICE_ORDER } }
-		}),
+		db.residency.findMany({ where: { active: true }, include: NIGHT_INCLUDE }),
 		db.occurrence.findMany({
 			where: standingOnly ? { id: { in: [] } } : { date: { gte: asDate(week), lte: asDate(weekEnd) } },
-			include: { venue: { include: { zone: true } }, perks: true, prices: { orderBy: PRICE_ORDER } }
+			include: NIGHT_INCLUDE
 		})
 	]);
 
-	const rows = buildWeek(
-		week,
-		residencies.map(
-			(r): ResidencyIn => ({
-				id: r.id,
-				venue: venueIn(r.venue),
-				eventName: r.eventName,
-				category: r.category,
-				dayOfWeek: r.dayOfWeek,
-				startTime: r.startTime,
-				endTime: r.endTime,
-				prices: r.prices.map(priceRow),
-				register: r.register as Register,
-				recurrence: r.recurrence,
-				anchorDate: r.anchorDate ? isoDate(r.anchorDate) : null,
-				monthlyOrdinal: r.monthlyOrdinal,
-				claimType: r.claimType,
-				source: r.source,
-				lastConfirmed: kampalaDate(r.lastConfirmed),
-				runningSince: kampalaDate(r.runningSince),
-				firstConfirmedAt: kampalaDate(r.firstConfirmedAt),
-				rotatingAct: r.rotatingAct,
-				rotation: r.rotation,
-				rotationAnchor: r.rotationAnchor ? isoDate(r.rotationAnchor) : null,
-				attendedAt: r.attendedAt ? isoDate(r.attendedAt) : null,
-				attendedBy: r.attendedBy,
-				clearsF2: r.clearsF2,
-				lineup: r.lineup,
-				perks: r.perks.map(perkIn)
-			})
-		),
-		occurrences.map(
-			(o): OccurrenceIn => ({
-				id: o.id,
-				date: isoDate(o.date),
-				venue: venueIn(o.venue),
-				residencyId: o.residencyId,
-				eventName: o.eventName,
-				category: o.category,
-				startTime: o.startTime,
-				endTime: o.endTime,
-				prices: o.prices.map(priceRow),
-				register: o.register as Register | null,
-				claimType: o.claimType,
-				source: o.source,
-				status: o.status,
-				confirmedOn: kampalaDate(o.confirmedOn),
-				attendedAt: o.attendedAt ? isoDate(o.attendedAt) : null,
-				attendedBy: o.attendedBy,
-				clearsF2: o.clearsF2,
-				lineup: o.lineup,
-				perks: o.perks.map(perkIn)
-			})
-		)
-	);
+	const rows = buildWeek(week, residencies.map(residencyIn), occurrences.map(occurrenceIn));
 
 	// The billing line for every row, composed by the one SQL function.
 	const lines = await billings(rows.map((r) => r.lineup));

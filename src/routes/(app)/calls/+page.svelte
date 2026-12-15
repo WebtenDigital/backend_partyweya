@@ -1,5 +1,6 @@
 <script lang="ts">
 	import HomeLogo from '#lib/components/HomeLogo.svelte';
+	import GlobalSearch from '#lib/components/GlobalSearch.svelte';
 	import Visits from '#lib/components/Visits.svelte';
 	import Inbox from '#lib/components/Inbox.svelte';
 	import NewActsPrompt from '#lib/components/NewActsPrompt.svelte';
@@ -142,6 +143,7 @@
 					>
 				{/each}
 			</div>
+			<GlobalSearch />
 			<a href="/venues" class="btn">Venues</a>
 			<Visits />
 			<Inbox />
