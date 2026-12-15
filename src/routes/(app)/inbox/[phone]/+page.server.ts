@@ -5,6 +5,7 @@
 // act / venue / organiser", which copies the number and the person into the
 // record's contact fields only where those are still empty.
 
+import { MEDIA_ROW } from '#lib/inbox/media.js';
 import { error, fail } from '@sveltejs/kit';
 import { prisma } from '#lib/server/prisma.js';
 import { loadRegister } from '#lib/server/inbox.js';
@@ -30,7 +31,7 @@ export const load: PageServerLoad = async ({ params, url }) => {
 	const [rows, index, contact] = await Promise.all([
 		prisma.inboxMessage.findMany({
 			where: { contactPhone: phone },
-			select: { id: true, kind: true, direction: true, text: true, caption: true, mediaMeta: true, sentAt: true, editsMessageId: true, revokesMessageId: true, reviewedAt: true, reviewNote: true, raw: true }
+			select: { id: true, kind: true, direction: true, text: true, caption: true, mediaMeta: true, sentAt: true, editsMessageId: true, revokesMessageId: true, reviewedAt: true, reviewNote: true, raw: true, media: { select: MEDIA_ROW } }
 		}),
 		loadRegister(),
 		prisma.inboxContact.findUnique({ where: { phone } })

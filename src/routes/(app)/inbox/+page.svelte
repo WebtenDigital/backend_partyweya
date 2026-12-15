@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { WARN_BYTES, sizeLabel } from '#lib/inbox/media.js';
 	// The WhatsApp inbox: one thread per number, newest activity first. Receive-only —
 	// read here, apply any change by hand on the venue's or act's own page.
 	import HomeLogo from '#lib/components/HomeLogo.svelte';
@@ -48,6 +49,7 @@
 			</p>
 		{/if}
 		<p class="text-xs text-dim">Receive-only: nothing here sends a message or changes the register. Apply what a message says by hand, on the venue’s or act’s page.</p>
+		<p class="font-mono text-[10px] {data.mediaBytes > WARN_BYTES ? 'text-energy' : 'text-dim'}">Images and documents stored: {sizeLabel(data.mediaBytes)} of 1 GB · kept 90 days</p>
 
 		<nav class="flex flex-wrap gap-2 text-sm" aria-label="Filter">
 			{#each FILTERS as [key, label] (key)}

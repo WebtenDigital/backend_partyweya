@@ -1,4 +1,5 @@
 <script lang="ts">
+	import MediaView from '#lib/components/MediaView.svelte';
 	// One WhatsApp thread, in the messages' own time order. Ours (sent from the phone
 	// app) on the right. An edit shows its new text, a delete says so; media is named,
 	// not stored. Nothing here sends — or changes the register, but for the
@@ -202,7 +203,7 @@
 						{:else if s.row.kind === 'VOICE' || s.row.kind === 'AUDIO'}
 							<p>🎙 voice note — listen on the phone</p>
 						{:else if MEDIA[s.row.kind]}
-							<p>{MEDIA[s.row.kind]}{s.row.caption ? `: ${s.row.caption}` : ''} <span class="text-dim">— media not stored yet</span></p>
+							<MediaView messageId={s.row.id} kind={s.row.kind} caption={s.row.caption} media={s.row.media} />
 						{:else if s.row.kind === 'LOCATION'}
 							<p>📍 {s.text ?? 'a location'}</p>
 						{:else if s.row.kind === 'CONTACT'}

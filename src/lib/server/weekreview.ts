@@ -4,6 +4,7 @@
 // The rules (who may settle what, the markers, why a night is still a lead)
 // are lib/inbox/weekreview.ts.
 
+import { MEDIA_ROW } from '#lib/inbox/media.js';
 import { CALLER_NAME } from '$app/env/private';
 import { prisma } from './prisma.js';
 import type { Tx } from './db.js';
@@ -188,7 +189,7 @@ export async function loadReview(week: string, opts: { phone?: string } = {}, db
 	const [messages, index, nights, settlements, book] = await Promise.all([
 		db.inboxMessage.findMany({
 			where: { sentAt: { gte: from, lt: to }, ...(opts.phone && { contactPhone: opts.phone }) },
-			select: { id: true, contactPhone: true, kind: true, direction: true, text: true, caption: true, sentAt: true, editsMessageId: true, revokesMessageId: true, reviewedAt: true, reviewNote: true }
+			select: { id: true, contactPhone: true, kind: true, direction: true, text: true, caption: true, sentAt: true, editsMessageId: true, revokesMessageId: true, reviewedAt: true, reviewNote: true, media: { select: MEDIA_ROW } }
 		}),
 		loadRegister(db),
 		weekNights(week, db),

@@ -4,6 +4,8 @@
 // original never arrived stays visible as itself, so nothing goes missing.
 // Pure.
 
+import type { MediaRow } from './media.js';
+
 export interface Row {
 	id: string;
 	kind: string;
@@ -16,6 +18,7 @@ export interface Row {
 	reviewedAt: Date | string | null;
 	reviewNote: string | null;
 	raw?: unknown;
+	media?: MediaRow | null; //  a stored image / document (stage 1c)
 }
 
 export interface Shown {

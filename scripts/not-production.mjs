@@ -10,10 +10,21 @@
 
 export const PRODUCTION_REF = 'uwgqtunevdscqcpnbsvw';
 
+const WHAT = { DATABASE_URL: 'the database URL', DIRECT_URL: 'the database URL (DIRECT_URL)', PUBLIC_SUPABASE_URL: 'the Storage URL (PUBLIC_SUPABASE_URL)' };
+
+// Named URLs ({ DATABASE_URL: …, PUBLIC_SUPABASE_URL: … }) or bare ones; none → the database URLs.
 export function refuseProduction(...urls) {
-	const check = urls.length ? urls : [process.env.DATABASE_URL, process.env.DIRECT_URL];
-	if (check.some((u) => typeof u === 'string' && u.includes(PRODUCTION_REF))) {
-		console.error(`Refusing to run: the database URL is PRODUCTION (${PRODUCTION_REF}). Point .env at the dev database (PW Dev).`);
+	const named =
+		urls.length === 1 && urls[0] && typeof urls[0] === 'object'
+			? Object.entries(urls[0])
+			: urls.length
+				? urls.map((u) => ['a URL', u])
+				: [['DATABASE_URL', process.env.DATABASE_URL], ['DIRECT_URL', process.env.DIRECT_URL]];
+	const hit = named.find(([, u]) => typeof u === 'string' && u.includes(PRODUCTION_REF));
+	if (hit) {
+		const [name] = hit;
+		const fix = name === 'PUBLIC_SUPABASE_URL' ? 'Point it at PW Dev’s project.' : 'Point .env at the dev database (PW Dev).';
+		console.error(`Refusing to run: ${WHAT[name] ?? name} is PRODUCTION (${PRODUCTION_REF}). ${fix}`);
 		process.exit(1);
 	}
 }

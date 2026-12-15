@@ -25,7 +25,8 @@ export interface InboxStore {
 
 export type Outcome = 'stored' | 'duplicate_event' | 'duplicate_message';
 
-export async function ingestMessage(store: InboxStore, m: ParsedMessage, raw: unknown): Promise<Outcome> {
+/** `stored` hears the new message's id once it's in — for its media, fetched only after the message is safe. */
+export async function ingestMessage(store: InboxStore, m: ParsedMessage, raw: unknown, stored?: (id: string) => void): Promise<Outcome> {
 	if (await store.hasEvent(m.eventId)) return 'duplicate_event';
 	for (const ref of [m.messageId, m.wamid]) if (ref && (await store.findByRef(ref))) return 'duplicate_message';
 
@@ -39,6 +40,7 @@ export async function ingestMessage(store: InboxStore, m: ParsedMessage, raw: un
 	// Edits and revokes that came first, waiting for this message.
 	const refs = [m.messageId, m.wamid].filter((r): r is string => !!r);
 	if (refs.length) await store.linkWaiting(saved.id, refs);
+	stored?.(saved.id);
 	return 'stored';
 }
 

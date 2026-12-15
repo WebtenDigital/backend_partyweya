@@ -26,6 +26,9 @@ export async function handleTelnyx(o: {
 	timestamp: string | null;
 	publicKey: string;
 	store: InboxStore;
+	/** After a new message is stored: copy its image or document (stage 1c). Its failure never fails the reply. */
+	afterStore?: (messageId: string) => Promise<unknown>;
+	wantsMedia?: (m: { kind: string; mediaMeta: unknown }) => boolean;
 	log?: Log;
 	now?: Date;
 }): Promise<Reply> {
@@ -52,14 +55,23 @@ export async function handleTelnyx(o: {
 	if (event.type === 'ignore') return { status: 200, body: { ok: true, ignored: event.eventType } };
 
 	let outcome: Outcome;
+	let savedId: string | null = null;
 	try {
-		outcome = event.type === 'account' ? await ingestAccount(o.store, event, body) : await ingestMessage(o.store, event, body);
+		outcome = event.type === 'account' ? await ingestAccount(o.store, event, body) : await ingestMessage(o.store, event, body, (id) => (savedId = id));
 	} catch (e) {
 		if (isUniqueViolation(e)) outcome = 'duplicate_event';
 		else {
 			// Telnyx tries once more and then drops it: this log line may be the only copy left.
 			log.error('telnyx webhook: store failed', { eventId: event.eventId, eventType: event.eventType, rawBody: o.rawBody, error: e });
 			return { status: 500, body: { error: 'store failed' } };
+		}
+	}
+	// The message is safe; now its media. A failure here is recorded (FAILED, retried later) or logged — never a 500.
+	if (savedId && event.type === 'message' && o.afterStore && (o.wantsMedia?.(event) ?? true)) {
+		try {
+			await o.afterStore(savedId);
+		} catch (e) {
+			log.error('telnyx webhook: media not stored (the message is)', { eventId: event.eventId, error: e });
 		}
 	}
 	return { status: 200, body: { ok: true, outcome } };

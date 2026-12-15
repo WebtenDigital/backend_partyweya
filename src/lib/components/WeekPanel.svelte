@@ -1,8 +1,9 @@
 <script lang="ts" module>
 	import type { Action, Marker, NightRow, Sender, Suggestion, Why } from '#lib/inbox/weekreview.js';
+	import type { MediaRow } from '#lib/inbox/media.js';
 	export type PanelRow = NightRow & { marker: Marker; why: Why | null; suggestion?: Suggestion | null };
 	export type PanelMessage = {
-		row: { id: string; kind: string; direction: string; text: string | null; caption: string | null; sentAt: string };
+		row: { id: string; kind: string; direction: string; text: string | null; caption: string | null; sentAt: string; media?: MediaRow | null };
 		text: string | null;
 		edited: boolean;
 		deleted: boolean;
@@ -12,6 +13,7 @@
 </script>
 
 <script lang="ts">
+	import MediaView from '#lib/components/MediaView.svelte';
 	// One or more senders' weeks, each beside the nights it speaks for: choose an
 	// action per night, tick it, apply. Every write is a click, checked again on the
 	// server (the claim rules), and nothing is sent. Shared by /inbox/week and a
@@ -186,7 +188,7 @@
 							{#if m.deleted}<p class="text-dim italic">deleted by sender</p>
 							{:else if m.row.kind === 'TEXT' || m.orphan}<p class="whitespace-pre-wrap">{m.text}</p>
 							{:else if m.row.kind === 'VOICE' || m.row.kind === 'AUDIO'}<p>🎙 voice note — listen on the phone</p>
-							{:else if MEDIA[m.row.kind]}<p>{MEDIA[m.row.kind]}{m.row.caption ? `: ${m.row.caption}` : ''} <span class="text-dim">— media not stored yet</span></p>
+							{:else if MEDIA[m.row.kind]}<MediaView messageId={m.row.id} kind={m.row.kind} caption={m.row.caption} media={m.row.media} compact />
 							{:else}<p class="text-dim">{m.row.kind.toLowerCase()}</p>{/if}
 						</li>
 					{/each}

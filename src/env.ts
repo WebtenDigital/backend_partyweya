@@ -23,6 +23,18 @@ export const variables = defineEnvVars({
 		description: 'Telnyx webhook public key (base64; Mission Control → Keys & Credentials → Public Key). Optional: without it the WhatsApp webhook refuses everything and the rest of the app runs.',
 		schema: (value: string | undefined) => value?.trim() ?? ''
 	},
+	PUBLIC_SUPABASE_URL: {
+		description: 'The Supabase project URL (https://<ref>.supabase.co) — Storage for inbox media is reached through it',
+		schema: (value: string | undefined) => value?.trim().replace(/\/+$/, '') ?? ''
+	},
+	SUPABASE_SECRET_KEY: {
+		description: 'Supabase secret (service-role) key, server only: uploads to and signs links from the private "inbox-media" bucket. Optional: without it inbox media isn’t stored (messages still are).',
+		schema: (value: string | undefined) => value?.trim() ?? ''
+	},
+	CRON_SECRET: {
+		description: 'Vercel sends it as "Authorization: Bearer …" to the daily cron (/api/cron/inbox-media). Optional: without it the cron refuses.',
+		schema: (value: string | undefined) => value?.trim() ?? ''
+	},
 	SESSION_SECRET: {
 		description: 'HMAC key for the session cookie; rotate it to log everyone out',
 		schema: required('SESSION_SECRET', 32)

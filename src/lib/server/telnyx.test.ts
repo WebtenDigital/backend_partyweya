@@ -81,3 +81,27 @@ test('the webhook refuses a bad signature with 401, and answers 503 with no key 
 	assert.equal(reply.status, 401);
 	assert.equal((await handleTelnyx({ rawBody: event, signature: signed(event), timestamp: ts, publicKey: '', store: failing, log: recorder().log, now })).status, 503);
 });
+
+test('media after the message: a media failure is logged and still a 200 — the message is already stored', async () => {
+	const stored: string[] = [];
+	const store: InboxStore = { ...failing, insertMessage: async () => (stored.push('m'), { id: 'msg-1' }) };
+	const flyer = JSON.stringify({
+		data: { id: 'evt-img', event_type: 'message.received', payload: { id: 'msg-img', from: { phone_number: '+256772123456' }, body: { type: 'image', image: { url: 'https://x.example/f.jpg', mime_type: 'image/jpeg' } } } }
+	});
+	const { lines, log } = recorder();
+	const asked: string[] = [];
+	const reply = await handleTelnyx({
+		rawBody: flyer, signature: signed(flyer), timestamp: ts, publicKey: raw32.toString('base64'), now, store, log,
+		wantsMedia: () => true,
+		afterStore: async (id) => {
+			asked.push(id);
+			throw new Error('Storage is down');
+		}
+	});
+	assert.deepEqual([reply.status, stored.length, asked], [200, 1, ['msg-1']]);
+	assert.match(String(lines[0]?.args[0]), /media not stored \(the message is\)/);
+	// A text message: media isn't even looked for.
+	asked.length = 0;
+	const text = await handleTelnyx({ rawBody: event, signature: signed(event), timestamp: ts, publicKey: raw32.toString('base64'), now, store, log, wantsMedia: () => false, afterStore: async (id) => void asked.push(id) });
+	assert.deepEqual([text.status, asked], [200, []]);
+});
