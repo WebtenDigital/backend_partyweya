@@ -38,7 +38,13 @@
 	let category = $state('');
 	let names = $state<string[]>([]);
 	let error = $state<string | null>(null);
-	let duplicates = $state<{ key: string; line: string }[]>([]);
+	type Dupe = { key: string; line: string; name: string; href: string; addLabel: string | null; differs: string[] };
+	let duplicates = $state<Dupe[]>([]);
+	// The line with the night's name cut out, so the name can be its link.
+	const around = (d: Dupe) => {
+		const at = d.line.indexOf(d.name);
+		return at < 0 ? null : [d.line.slice(0, at), d.line.slice(at + d.name.length)];
+	};
 	let busy = $state(false);
 	let form: HTMLFormElement | undefined = $state();
 
@@ -60,9 +66,11 @@
 
 	// The answer to a duplicate goes with the next submit.
 	let attachTo = $state('');
+	let addToNight = $state('');
 	let separate = $state('');
-	const answer = (a: { attachTo?: string; separate?: boolean }) => {
+	const answer = (a: { attachTo?: string; add?: boolean; separate?: boolean }) => {
 		attachTo = a.attachTo ?? '';
+		addToNight = a.add ? '1' : '';
 		separate = a.separate ? '1' : '';
 		queueMicrotask(() => form?.requestSubmit());
 	};
@@ -73,13 +81,14 @@
 		return async ({ result, update }: { result: ActionResult; update: (o?: { reset?: boolean }) => Promise<void> }) => {
 			busy = false;
 			attachTo = '';
+			addToNight = '';
 			separate = '';
 			if (result.type === 'failure') {
 				error = (result.data?.error as string) ?? 'The save failed. Nothing was written.';
 				return;
 			}
 			if (result.type === 'success') {
-				const done = result.data?.done as { duplicates?: { key: string; line: string }[]; message?: string; href?: string } | undefined;
+				const done = result.data?.done as { duplicates?: Dupe[]; message?: string; href?: string } | undefined;
 				if (done?.duplicates) {
 					duplicates = done.duplicates;
 					return;
@@ -118,6 +127,7 @@
 			<p class="text-xs text-dim">Saved as a lead and put on the call list.</p>
 			<input type="hidden" name="mediaId" value={flyer.mediaId} />
 			<input type="hidden" name="attachTo" value={attachTo} />
+			<input type="hidden" name="addToNight" value={addToNight} />
 			<input type="hidden" name="separate" value={separate} />
 
 			<!-- Venue: predictive search, or a new one with its zone. -->
@@ -221,9 +231,21 @@
 				<div class="space-y-2 rounded border border-energy/50 p-2" role="alert">
 					<p class="font-semibold">Already on file?</p>
 					{#each duplicates as d (d.key)}
+						{@const parts = around(d)}
 						<div class="space-y-1">
-							<p>{d.line}</p>
-							<button type="button" class="btn" disabled={busy} onclick={() => answer({ attachTo: d.key })}>Already in — attach flyer as evidence</button>
+							<!-- A new tab: the form stays as filled. -->
+							{#if parts}
+								<p>{parts[0]}<a href={d.href} target="_blank" rel="noopener" class="text-chill underline">{d.name}</a>{parts[1]}</p>
+							{:else}
+								<p>{d.line} — <a href={d.href} target="_blank" rel="noopener" class="text-chill underline">{d.name}</a></p>
+							{/if}
+							{#if d.addLabel}
+								<button type="button" class="btn-primary w-full" disabled={busy} onclick={() => answer({ attachTo: d.key, add: true })}>{d.addLabel}</button>
+								{#if d.differs.length}<p class="text-xs text-dim">To its call note, not over what’s on file: {d.differs.join('; ')}</p>{/if}
+								<button type="button" class="btn" disabled={busy} onclick={() => answer({ attachTo: d.key })}>Attach only — change nothing on it</button>
+							{:else}
+								<button type="button" class="btn" disabled={busy} onclick={() => answer({ attachTo: d.key })}>Already in — attach flyer as evidence</button>
+							{/if}
 						</div>
 					{/each}
 					<button type="button" class="btn" disabled={busy} onclick={() => answer({ separate: true })}>It’s different — save anyway</button>

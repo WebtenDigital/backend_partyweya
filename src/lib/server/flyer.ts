@@ -13,14 +13,28 @@ import { Invalid } from './forms.js';
 import { asDate } from './register.js';
 import { createVenue } from './venues.js';
 import { createNights, type Night } from './nights.js';
-import { venueNights } from './weekreview.js';
+import { venueNights, weekNights } from './weekreview.js';
+import { addActToNight } from './settle.js';
+import { savePrices } from './price.js';
 import { noteClashes } from './clashes.js';
-import { defaultNightName, clashLine, type VenueNight, type Wanted } from '../inbox/weekreview.js';
-import { FLYER_SOURCES, flyerDuplicates, flyerNote, handledLine, isFlyerValue, type FlyerAction, type FlyerValue } from '../inbox/flyer.js';
+import { defaultNightName, clashLine, joinDate, type VenueNight, type Wanted } from '../inbox/weekreview.js';
+import {
+	FLYER_SOURCES,
+	attachAddLabel,
+	differsNote,
+	flyerAdds,
+	flyerDuplicates,
+	flyerNote,
+	handledLine,
+	isFlyerValue,
+	type FlyerAction,
+	type FlyerAdds,
+	type FlyerValue,
+	type FromFlyer
+} from '../inbox/flyer.js';
 import { firstRun, isoDay, mondayOf, standingRule, type StandingRule } from '../build/add.js';
 import { kampalaToday, shortDate } from '../build/week.js';
 import { parsePrices as readPrices } from '../build/import.js';
-import { buildHref } from '../build/search.js';
 import { lineupSuggestions } from './acts.js';
 
 const TIME = /^([01]?\d|2[0-3]):([0-5]\d)$/;
@@ -43,12 +57,17 @@ export interface FlyerInput {
 	source: string;
 	whereSeen: string | null;
 	attachTo: string | null; //         "residency:<id>" / "occurrence:<id>": already in — the flyer is its evidence
+	addToNight: boolean; //             with attachTo: also add what the night lacks (acts, start, price), note what differs
 	separate: boolean; //               it's different: save anyway
 }
 
 export interface Duplicate {
 	key: string; //   "residency:<id>" / "occurrence:<id>"
 	line: string; //  "Kyadondo already has Live Band Sunday at Kyadi, Sun, billed …"
+	name: string; //  the night's name in that line, shown as a link
+	href: string; //  its own page
+	addLabel: string | null; // "Attach + add Heaven Sam to the lineup" — null: the flyer adds nothing to it
+	differs: string[]; //       what would go to its call note
 }
 export type FlyerResult = { duplicates: Duplicate[] } | { message: string; href: string };
 
@@ -62,9 +81,40 @@ async function flyerOf(db: Tx, mediaId: string) {
 	return m;
 }
 
-/** Where a night opens: a standing night's page, or a dated row highlighted on /build. */
-const nightHref = (n: { residencyId: string | null; occurrenceId: string | null; date: string }) =>
-	n.residencyId ? `/residencies/${n.residencyId}` : buildHref({ week: mondayOf(n.date), key: n.occurrenceId });
+/** Where a night opens: its own page — a one-off's, or the standing night's. */
+const nightHref = (n: { residencyId: string | null; occurrenceId: string | null }) =>
+	n.occurrenceId ? `/occurrences/${n.occurrenceId}` : `/residencies/${n.residencyId}`;
+const pageOf = (n: VenueNight) => nightHref(n.kind === 'occurrence' ? { occurrenceId: n.id, residencyId: null } : { residencyId: n.id, occurrenceId: null });
+
+/** A matched night's price and notes, beside what the duplicate check already has. */
+async function onFileOf(db: Tx, n: VenueNight) {
+	const sel = { priceGate: true, priceAdvance: true, prices: { select: { amount: true } } } as const;
+	const row =
+		n.kind === 'occurrence'
+			? await db.occurrence.findUniqueOrThrow({ where: { id: n.id }, select: { ...sel, priceNote: true, callNote: true } })
+			: await db.residency.findUniqueOrThrow({ where: { id: n.id }, select: { ...sel, notes: true } });
+	const priceWords = 'priceNote' in row ? row.priceNote : null;
+	return {
+		night: {
+			billed: [...n.lineup, ...(n.rotation ?? [])],
+			startTime: n.startTime,
+			priced: row.prices.length > 0 || row.priceGate != null || row.priceAdvance != null || !!priceWords?.trim(),
+			amounts: row.prices.map((p) => p.amount),
+			priceWords
+		},
+		note: 'callNote' in row ? row.callNote : row.notes
+	};
+}
+
+/** The price as worded, and as price rows where every part reads as a price. */
+function readPrice(price: string | null) {
+	const read = price?.trim() ? readPrices(price) : { prices: [], bad: [] };
+	const ok = !read.bad.length;
+	return {
+		amounts: ok && read.prices.length ? read.prices.map((p) => p.amount) : null,
+		rows: (ok ? read.prices : []).map((p, sortOrder) => ({ id: null, label: p.label, amount: p.amount, timing: p.timing, availableUntil: null, perTable: p.perTable, seats: null, sortOrder }))
+	};
+}
 
 /** One flyer's settlement, recorded with its message and media as the evidence. */
 async function record(
@@ -121,21 +171,44 @@ export async function leadFromFlyer(input: FlyerInput): Promise<FlyerResult> {
 	const dupes: VenueNight[] = venue ? flyerDuplicates(await venueNights(mondayOf(start), db, venue.id), venue.id, want) : [];
 	const base = { flyer: true as const, mediaId: media.id, messageId: media.message.id, source: input.source, whereSeen: input.whereSeen?.trim() || null };
 
-	// "Already in": the flyer is that night's evidence. Nothing written to the register.
+	const price = readPrice(input.price);
+	const fromFlyer: FromFlyer = { lineup, startTime: input.startTime, price: input.price?.trim() || null, amounts: price.amounts };
+
+	// "Already in": the flyer is that night's evidence — and, with "Attach + add", what it lacked.
 	if (input.attachTo) {
 		const target = dupes.find((n) => `${n.kind}:${n.id}` === input.attachTo);
 		if (!target) throw new Invalid('That night isn’t one the venue has then — reload and try again.');
-		const date = target.kind === 'occurrence' ? target.date! : start;
+		// A standing night: the flyer's date, or (a standing flyer, or matched by name on another day) its first run.
+		const date = target.kind === 'occurrence' ? target.date! : joinDate(target, want, mondayOf(start), firstRun);
 		const ref = { residencyId: target.kind === 'residency' ? target.id : null, occurrenceId: target.kind === 'occurrence' ? target.id : null, date };
-		await prisma.$transaction((tx: Tx) => record(tx, { action: 'EVIDENCE', phone: media.message.contactPhone, sentAt: media.message.sentAt, ...ref, value: { ...base, eventName: target.eventName } }));
-		return { message: `Flyer attached as evidence for ${target.eventName}.`, href: nightHref(ref) };
+		const file = input.addToNight ? await onFileOf(db, target) : null;
+		const adds = file ? flyerAdds(file.night, fromFlyer) : null;
+		const noted = adds ? differsNote(adds.differs, input.source) : null;
+		// A date's row for the acts is made in the state the date reads now, as the week review's join does.
+		const dateConfirmed =
+			adds?.acts.length && target.kind === 'residency' && input.repeat === 'once'
+				? (await weekNights(mondayOf(date))).some((n) => n.residencyId === target.id && n.date === date && n.state === 'confirmed')
+				: false;
+		await prisma.$transaction(async (tx: Tx) => {
+			if (adds && file) await addToNight(tx, target, adds, { date, everyWeek: input.repeat !== 'once', dateConfirmed, price: price.rows, noted, note: file.note, source: input.source as Source });
+			if (adds?.acts.length) await noteClashes(tx, [date]);
+			const added = adds && (adds.acts.length || adds.startTime || adds.price) ? { acts: adds.acts, startTime: adds.startTime, price: adds.price } : undefined;
+			await record(tx, { action: 'EVIDENCE', phone: media.message.contactPhone, sentAt: media.message.sentAt, ...ref, value: { ...base, eventName: target.eventName, ...(added && { added }), ...(noted && { noted }) } });
+		});
+		return { message: `Flyer attached as evidence for ${target.eventName}${adds ? addedWords(adds) : ''}.`, href: nightHref(ref) };
 	}
-	if (dupes.length && !input.separate) return { duplicates: dupes.map((n) => ({ key: `${n.kind}:${n.id}`, line: clashLine(n, venue!.name) })) };
+	if (dupes.length && !input.separate) {
+		const duplicates: Duplicate[] = [];
+		for (const n of dupes) {
+			const adds = flyerAdds((await onFileOf(db, n)).night, fromFlyer);
+			duplicates.push({ key: `${n.kind}:${n.id}`, line: clashLine(n, venue!.name), name: n.eventName, href: pageOf(n), addLabel: attachAddLabel(adds), differs: adds.differs });
+		}
+		return { duplicates };
+	}
 
 	// A new lead. The price as worded, and parsed where it reads as prices.
 	// Parsed only when every part reads as a price; otherwise the words alone are kept.
-	const read = input.price?.trim() ? readPrices(input.price) : { prices: [], bad: [] };
-	const prices = (read.bad.length ? [] : read.prices).map((p, sortOrder) => ({ id: null, label: p.label, amount: p.amount, timing: p.timing, availableUntil: null, perTable: p.perTable, seats: null, sortOrder }));
+	const prices = price.rows;
 	let out!: { message: string; href: string };
 	await prisma.$transaction(async (tx: Tx) => {
 		let venueId = venue?.id ?? null;
@@ -174,6 +247,38 @@ export async function leadFromFlyer(input: FlyerInput): Promise<FlyerResult> {
 		out = { message: `Lead added: ${eventName}, ${rule ? `from ${shortDate(start)}` : shortDate(start)} — on the call list.`, href: nightHref(ref) };
 	});
 	return out;
+}
+
+/** "— added Heaven Sam to the lineup, start 21:00; what differs is in its call note" */
+function addedWords(a: FlyerAdds) {
+	const parts = [a.acts.length ? `${a.acts.join(', ')} to the lineup` : '', a.startTime ? `start ${a.startTime}` : '', a.price ? 'the price' : ''].filter(Boolean);
+	return `${parts.length ? ` — added ${parts.join(', ')}` : ''}${a.differs.length ? `${parts.length ? ';' : ' —'} what differs is in its call note` : ''}`;
+}
+
+/**
+ * "Attach + add": only what the night lacks goes on it. Acts the way the week
+ * review's join adds them (settle.addActToNight): a one-off's lineup; a
+ * standing night's every week from a standing flyer, else that date's row.
+ * A start time or a price only where it has none. What the flyer says
+ * otherwise goes to its call note (a standing night's notes), never over it.
+ * The night's source, status and confirmation stay as they are.
+ */
+async function addToNight(
+	tx: Tx,
+	n: VenueNight,
+	a: FlyerAdds,
+	o: { date: string; everyWeek: boolean; dateConfirmed: boolean; price: Parameters<typeof savePrices>[2]; noted: string | null; note: string | null; source: Source }
+) {
+	const who = { reported: o.source, now: new Date(), by: CALLER_NAME };
+	for (const act of a.acts)
+		await addActToNight(tx, n.kind === 'occurrence' ? { occurrenceId: n.id } : { residencyId: n.id, date: o.date, dateConfirmed: o.dateConfirmed, everyWeek: o.everyWeek }, act, who);
+	const parent = n.kind === 'occurrence' ? { occurrenceId: n.id } : { residencyId: n.id };
+	if (a.price && o.price?.length) await savePrices(tx, parent, o.price); //  it had no price rows: nothing replaced
+	const note = [o.note?.trim() || null, a.price && n.kind === 'residency' ? `Price as advertised: ${a.price}` : null, o.noted].filter(Boolean).join('\n') || null;
+	if (n.kind === 'occurrence')
+		await tx.occurrence.update({ where: { id: n.id }, data: { ...(a.startTime && { startTime: a.startTime }), ...(a.price && { priceNote: a.price }), ...(o.noted && { callNote: note }) } });
+	else if (a.startTime || a.price || o.noted)
+		await tx.residency.update({ where: { id: n.id }, data: { ...(a.startTime && { startTime: a.startTime }), ...((a.price || o.noted) && { notes: note }) } });
 }
 
 /** Refuses a flyer already made a lead, attached or skipped (a skip is undone first). */
@@ -234,7 +339,7 @@ export async function flyerMarks(messageIds: string[], db: Tx = prisma): Promise
 		}
 		out[r.value.mediaId] = {
 			line: handledLine({ action: r.action as FlyerAction, eventName: r.value.eventName, dateLabel: r.occurrenceId || r.action === 'ADD' ? shortDate(date) : null }),
-			href: nightHref({ residencyId: r.residencyId, occurrenceId: r.occurrenceId, date })
+			href: nightHref({ residencyId: r.residencyId, occurrenceId: r.occurrenceId })
 		};
 	}
 	return out;
@@ -277,6 +382,7 @@ export function flyerFrom(f: FormData): FlyerInput {
 		source: s('source') ?? '',
 		whereSeen: s('whereSeen'),
 		attachTo: s('attachTo'),
+		addToNight: s('addToNight') === '1',
 		separate: s('separate') === '1'
 	};
 }
