@@ -13,7 +13,7 @@ export const load: PageServerLoad = async ({ params, url }) => {
 	if (!isWeek(week)) redirect(307, `/build/category/${params.category}?week=${nextMonday(kampalaToday())}${mode === 'standing' ? '&mode=standing' : ''}`);
 	// The Sunday Build's own expansion — standing nights alone in STANDING ONLY, so an
 	// override never stands in for the rule it overrides.
-	const [{ weekEnd, rows }, standing] = await Promise.all([loadWeek(week, undefined, { standingOnly: mode === 'standing' }), standingCounts()]);
+	const [{ weekEnd, rows }, standing] = await Promise.all([loadWeek(week, undefined, { standingOnly: mode === 'standing', paid: true }), standingCounts()]);
 	return {
 		category: params.category,
 		week,

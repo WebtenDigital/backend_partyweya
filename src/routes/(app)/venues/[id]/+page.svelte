@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import PaidEngagements from '#lib/components/PaidEngagements.svelte';
 	import { invalidateAll } from '$app/navigation';
 	import HomeLogo from '#lib/components/HomeLogo.svelte';
 	import ThisWeek from '#lib/components/ThisWeek.svelte';
@@ -285,6 +286,7 @@
 					</ul>
 				</section>
 			{/if}
+			<PaidEngagements items={data.engagements} today={data.today} />
 		</main>
 
 		<aside class="space-y-4">

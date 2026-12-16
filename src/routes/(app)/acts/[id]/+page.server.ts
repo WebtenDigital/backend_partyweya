@@ -6,6 +6,7 @@ import { asDate, isoDate, kampalaDate } from '#lib/server/register.js';
 import { nearMatch, resolveAct } from '#lib/build/acts.js';
 import { reminders } from '#lib/server/reminders.js';
 import { kampalaToday } from '#lib/build/week.js';
+import { engagementActions, engagementsFor } from '#lib/server/paid.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
@@ -36,6 +37,7 @@ export const load: PageServerLoad = async ({ params }) => {
 	return {
 		today: kampalaToday(),
 		reminders: await reminders({ act: act.id }),
+		engagements: await engagementsFor({ actId: act.id }),
 		act: {
 			id: act.id,
 			name: act.name,
@@ -52,7 +54,6 @@ export const load: PageServerLoad = async ({ params }) => {
 			bestTimeToReach: act.bestTimeToReach,
 			phoneVerifiedAt: kampalaDate(act.phoneVerifiedAt),
 			lastContacted: kampalaDate(act.lastContacted),
-			paidClient: act.paidClient,
 			updatedAt: act.updatedAt.toISOString()
 		},
 		organisers,
@@ -74,6 +75,8 @@ async function assertFree(id: string, candidates: string[]) {
 }
 
 export const actions: Actions = {
+	// Paid engagements (paid.ts): the dated record the build pages read.
+	...engagementActions((p) => ({ actId: p.id })),
 	save: async ({ params, request }) => {
 		const f = await request.formData();
 		try {
@@ -114,8 +117,7 @@ export const actions: Actions = {
 					phone: number,
 					...(number !== current.phone && { phoneVerifiedAt: null }),
 					whatsapp: f.get('whatsapp') === 'on',
-					bestTimeToReach: text(f, 'bestTime'),
-					paidClient: f.get('paidClient') === 'on'
+					bestTimeToReach: text(f, 'bestTime')
 				}
 			});
 			if (count === 0) throw new Invalid('This act changed since you loaded the page — reload to see the latest.');

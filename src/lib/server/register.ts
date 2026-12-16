@@ -18,6 +18,7 @@ import {
 	type VenueIn
 } from '#lib/build/week.js';
 import { dialNumber } from '#lib/phones.js';
+import { markPaid } from './paid.js';
 
 // Timestamps → the Kampala calendar date; @db.Date columns are already dates.
 export const kampalaDate = (d: Date | null) => (d ? kampalaToday(d) : null);
@@ -40,14 +41,12 @@ type VenueRow = {
 	name: string;
 	phones: string[];
 	verifiedPhone: string | null;
-	paidClient: boolean;
 	zone: { name: string; division: string } | null;
 };
 const venueIn = (v: VenueRow): VenueIn => ({
 	id: v.id,
 	name: v.name,
 	phone: dialNumber(v),
-	paidClient: v.paidClient,
 	zone: v.zone?.name ?? null,
 	division: v.zone?.division ?? null
 });
@@ -84,7 +83,8 @@ export const residencyIn = (r: ResidencyRow): ResidencyIn => ({
 	attendedBy: r.attendedBy,
 	clearsF2: r.clearsF2,
 	lineup: r.lineup,
-	perks: r.perks.map(perkIn)
+	perks: r.perks.map(perkIn),
+	organiserId: r.organiserId
 });
 
 /** An Occurrence read with NIGHT_INCLUDE → what buildWeek takes. */
@@ -107,7 +107,8 @@ export const occurrenceIn = (o: OccurrenceRow): OccurrenceIn => ({
 	attendedBy: o.attendedBy,
 	clearsF2: o.clearsF2,
 	lineup: o.lineup,
-	perks: o.perks.map(perkIn)
+	perks: o.perks.map(perkIn),
+	organiserId: o.organiserId
 });
 
 /**
@@ -115,7 +116,7 @@ export const occurrenceIn = (o: OccurrenceRow): OccurrenceIn => ({
  * gate. `standingOnly` expands the standing nights alone — the durable rule,
  * with no one-offs and no overrides — through the same buildWeek.
  */
-export async function loadWeek(week: string, db: Tx = prisma, { standingOnly = false } = {}) {
+export async function loadWeek(week: string, db: Tx = prisma, { standingOnly = false, paid = false } = {}) {
 	const weekEnd = addDays(week, 6);
 	const [residencies, occurrences] = await Promise.all([
 		db.residency.findMany({ where: { active: true }, include: NIGHT_INCLUDE }),
@@ -130,6 +131,8 @@ export async function loadWeek(week: string, db: Tx = prisma, { standingOnly = f
 	// The billing line for every row, composed by the one SQL function.
 	const lines = await billings(rows.map((r) => r.lineup));
 	for (const r of rows) r.billing = r.lineup.length ? (lines.get(billingKey(r.lineup)) ?? r.lineup.join(', ')) : null;
+	// Who pays on each row's date — for the build pages that show it (paid.ts). Never changes a row's place.
+	if (paid) await markPaid(rows, db);
 
 	return { weekEnd, residencies, rows, gate: gate(week, rows) };
 }

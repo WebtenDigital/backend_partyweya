@@ -62,7 +62,7 @@ export interface Listing {
 	noStart: number;
 	unconfirmed: number;
 	unplaced: number; // a rule this week can't be placed from (no anchor, no monthly pattern)
-	paid: number; // entries whose venue is a paid client — counted, never reordered
+	paid: number; // entries paid for on their date (paid.ts) — counted, never reordered
 }
 
 /**
@@ -89,11 +89,18 @@ export function listing(rows: Row[], category: string, week: string, mode: Mode)
 		noStart: held.filter((h) => !h.row.startTime).length,
 		unconfirmed: held.filter((h) => h.row.state === 'lead' || h.row.state === 'changed').length,
 		unplaced: held.filter((h) => h.row.state === 'held').length,
-		paid: entries.filter((r) => r.venue.paidClient).length
+		paid: entries.filter((r) => r.paid?.length).length
 	};
 }
 
 /** Nights that week per category, every category present — zeros included. */
+/** Per category, the week's nights paid for on their date — information only, like the label. */
+export function paidCounts(rows: Row[]): Record<CategoryKey, number> {
+	const counts = Object.fromEntries(CATEGORIES.map((c) => [c, 0])) as Record<CategoryKey, number>;
+	for (const r of rows) if (isCategory(r.category) && r.paid?.length) counts[r.category]++;
+	return counts;
+}
+
 export function weekCounts(rows: Row[]): Record<CategoryKey, number> {
 	const counts = Object.fromEntries(CATEGORIES.map((c) => [c, 0])) as Record<CategoryKey, number>;
 	for (const r of rows) if (isCategory(r.category)) counts[r.category]++;

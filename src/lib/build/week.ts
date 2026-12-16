@@ -7,6 +7,7 @@ import { priceLabel, type PriceLabel, type PriceRow } from '../price.js';
 import { freshOn } from '../tier.js';
 import { periodOf, placeOn } from './recurrence.js';
 import { lineupOn, ruleLineupOn } from './actsOn.js';
+import type { PaidBy } from './paid.js';
 
 export type Register = 'CHILL' | 'SOCIAL' | 'HIGH_ENERGY';
 export const REGISTERS: Register[] = ['CHILL', 'SOCIAL', 'HIGH_ENERGY'];
@@ -51,7 +52,6 @@ export interface VenueIn {
 	zone: string | null;
 	division: string | null;
 	phone: string | null;
-	paidClient?: boolean; // Rule 6: a paid client's place in a published order must be deliberate
 }
 
 export interface ResidencyIn {
@@ -80,6 +80,7 @@ export interface ResidencyIn {
 	clearsF2: boolean | null; // Rule F2, judged in the room — gates recommendation, not publication
 	lineup: string[]; // the resident billing, in order
 	perks: PerkIn[];
+	organiserId?: string | null; // a promoter who runs the night, not the venue
 }
 
 export interface OccurrenceIn {
@@ -102,6 +103,7 @@ export interface OccurrenceIn {
 	clearsF2: boolean | null; // Rule F2, judged in the room — gates recommendation, not publication
 	lineup: string[]; // empty = the standing night's
 	perks: PerkIn[];
+	organiserId?: string | null; // its own, else the standing night's
 }
 
 // 'held': a standing rule that can't be placed this week (no anchor, no monthly
@@ -124,6 +126,10 @@ export interface Row {
 	register: Register | null;
 	lineup: string[];
 	billing: string | null; // the lineup as a sentence (compose_billing), filled in by the loader
+	organiserId?: string | null; // who runs it, when not the venue
+	// Who is a paying client on this row's date (paid.ts), filled in by the loader. Information
+	// only: never read by ordering, filtering, eligibility or the gate. Internal — never public.
+	paid?: PaidBy[];
 	perks: Perk[];
 	claimType: string | null;
 	source: string | null;
@@ -229,6 +235,7 @@ export function buildWeek(
 				register,
 				lineup: lineupOn(r, o.lineup, date), //  a one-week swap wins; else the rule's on that date
 				billing: null,
+				organiserId: o.organiserId ?? r.organiserId ?? null,
 				perks: resolvePerks(date, o.perks, r.perks),
 				claimType: o.claimType,
 				source: o.source,
@@ -267,6 +274,7 @@ export function buildWeek(
 			register: r.register,
 			lineup: ruleLineupOn(r, date),
 			billing: null,
+			organiserId: r.organiserId ?? null,
 			perks: resolvePerks(date, null, r.perks),
 			claimType: r.claimType,
 			source: r.source,
@@ -298,6 +306,7 @@ export function buildWeek(
 			register: o.register,
 			lineup: o.lineup,
 			billing: null,
+			organiserId: o.organiserId ?? null,
 			perks: resolvePerks(o.date, o.perks, []),
 			claimType: o.claimType,
 			source: o.source,

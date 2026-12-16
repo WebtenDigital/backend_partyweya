@@ -42,6 +42,8 @@ export const slug = (s: string) =>
 		.replace(/^-|-$/g, '');
 
 const CONSTRAINTS: Record<string, string> = {
+	paid_engagement_dates: 'It ends before it starts.',
+	paid_engagement_one_client: 'An engagement is for one venue, act or organiser.',
 	advance_cheaper_than_gate: 'The advance price has to be cheaper than the gate price.',
 	vetted_means_attended: 'VETTED needs attendance; nothing else can carry it.',
 	residency_vetted_means_attended: 'VETTED needs attendance; nothing else can carry it.',

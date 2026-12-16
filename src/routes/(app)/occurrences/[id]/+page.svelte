@@ -118,6 +118,7 @@
 						Organiser for this date{o.residency?.organiser ? ` — empty keeps the standing night’s, ${o.residency.organiser}` : ''}
 					</span>
 					{#key o.updatedAt}<OrganiserPicker name="org" organisers={data.organisers} value={o.organiserId} />{/key}
+					{#if o.organiserId}<a href="/organisers/{o.organiserId}" class="text-xs text-chill underline">organiser’s page — paid engagements →</a>{/if}
 				</div>
 				<div class="grid gap-3 sm:grid-cols-[200px_minmax(0,1fr)]">
 					<label class="field"><span>Number on the flyer</span><input name="bookingPhone" type="tel" class="input h-11 font-mono" value={o.bookingPhone ?? ''} placeholder="—" /></label>

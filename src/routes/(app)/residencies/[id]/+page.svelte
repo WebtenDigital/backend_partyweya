@@ -277,6 +277,7 @@
 				<div class="field">
 					<span>Organiser — who runs the night, if it isn’t {r.venue.name}. Routing only; a reader never sees it.</span>
 					{#key r.updatedAt}<OrganiserPicker name="org" organisers={data.organisers} value={r.organiserId} />{/key}
+					{#if r.organiserId}<a href="/organisers/{r.organiserId}" class="text-xs text-chill underline">organiser’s page — paid engagements →</a>{/if}
 				</div>
 				<div class="grid gap-3 sm:grid-cols-[200px_minmax(0,1fr)]">
 					<label class="field"><span>Number on the flyer</span><input name="bookingPhone" type="tel" class="input h-11 font-mono" value={r.bookingPhone ?? ''} placeholder="—" /></label>

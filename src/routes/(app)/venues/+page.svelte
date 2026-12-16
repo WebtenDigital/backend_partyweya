@@ -258,6 +258,7 @@
 		<nav class="flex flex-wrap gap-2 text-sm">
 			<ThisWeek />
 			<a href="/acts" class="btn">Acts</a>
+			<a href="/organisers" class="btn">Organisers</a>
 			<Visits />
 			<Inbox />
 			<a href="/build?week={data.currentWeek}" class="btn">Sunday Build</a>

@@ -24,6 +24,7 @@ import { RULE_ACTS, confirmStanding, dateRow, fillTurn, provenance as provenance
 import { ruleActs, turnOn } from '#lib/build/actsOn.js';
 import { whoToCall, type NightContact, type Who } from '#lib/build/who.js';
 import { noteClashes } from '#lib/server/clashes.js';
+import { engagementsFor } from '#lib/server/paid.js';
 import type { Actions, PageServerLoad } from './$types';
 
 const editablePerk = (p: { id: string; kind: string; label: string; condition: string | null; activeUntil: Date | null; confirmedOn: Date | null }) => ({
@@ -110,7 +111,8 @@ export const load: PageServerLoad = async ({ params, url }) => {
 				: [...venue.residencies, ...venue.occurrences].some((x) => x.clearsF2 === false)
 					? false
 					: null,
-			paidClient: venue.paidClient
+			// Paying today (a dated engagement, paid.ts) — not the old yes/no flag.
+			paidNow: (await engagementsFor({ venueId: venue.id })).filter((e) => e.state === 'active').map((e) => ({ product: e.product, endDate: e.endDate }))
 		},
 		residencies: venue.residencies.map((r) => ({
 			id: r.id,

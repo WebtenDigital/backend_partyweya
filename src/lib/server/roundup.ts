@@ -8,7 +8,7 @@ import { entryOf, ordered } from '#lib/build/roundup.js';
 
 /** The week's publishable entries in the decided order, or the checks that failed. */
 export async function brief(week: string) {
-	const { rows, gate } = await loadWeek(week);
+	const { rows, gate } = await loadWeek(week, undefined, { paid: true });
 	if (!gate.publishable) return { gate, entries: null };
 	const draft = await prisma.roundup.findUnique({ where: { week: asDate(week) }, include: { entries: true } });
 	const positions = new Map(draft?.entries.map((e) => [e.key, e.position]) ?? []);

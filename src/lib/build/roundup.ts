@@ -6,6 +6,7 @@
 // comparative judgement Rule F2 protects, and a template would forge it.
 
 import { addDays, dayHeading, recommendable, shortDate, type Register, type Row } from './week.js';
+import { paidLabel } from './paid.js';
 
 export const REGISTERS: Register[] = ['CHILL', 'SOCIAL', 'HIGH_ENERGY'];
 export const REGISTER_LABEL: Record<Register, string> = { CHILL: 'Chill', SOCIAL: 'Social', HIGH_ENERGY: 'High-Energy' };
@@ -41,7 +42,8 @@ export interface Entry {
 	eventName: string;
 	venue: string;
 	zone: string | null;
-	paidClient: boolean;
+	paidClient: boolean; // paid for on this date (paid.ts) — placed deliberately, never auto-ranked
+	paid?: string | null; // "PAID · venue + act"
 	category: string;
 	startTime: string;
 	price: string | null;
@@ -62,7 +64,8 @@ export function entryOf(r: Row): Entry {
 		eventName: r.eventName,
 		venue: r.venue.name,
 		zone: r.venue.zone,
-		paidClient: !!r.venue.paidClient,
+		paidClient: !!r.paid?.length,
+		paid: paidLabel(r.paid),
 		category: r.category,
 		startTime: r.startTime!,
 		price: r.price.entry, // derived for the row's date (lib/price.ts); "from 20K" when it has tiers

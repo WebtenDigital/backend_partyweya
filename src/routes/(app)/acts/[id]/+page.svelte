@@ -4,6 +4,7 @@
 	import ThisWeek from '#lib/components/ThisWeek.svelte';
 	import Reminders from '#lib/components/Reminders.svelte';
 	import CallPanel from '#lib/components/CallPanel.svelte';
+	import PaidEngagements from '#lib/components/PaidEngagements.svelte';
 	import { ROLES } from '#lib/build/acts.js';
 	import { shortDate } from '#lib/build/week.js';
 	import type { PageProps } from './$types';
@@ -83,8 +84,7 @@
 							<label class="flex h-11 items-center gap-2 text-sm"><input type="checkbox" name="whatsapp" class="size-5" checked={a.whatsapp} /> On WhatsApp</label>
 							<input name="bestTime" class="input h-11" value={a.bestTimeToReach ?? ''} placeholder="Best time to reach them" />
 						</div>
-						<div class="flex flex-wrap items-center justify-between gap-3 text-xs">
-							<label class="flex h-11 items-center gap-2 text-sm"><input type="checkbox" name="paidClient" class="size-5" checked={a.paidClient} /> Paid client</label>
+						<div class="flex flex-wrap items-center justify-end gap-3 text-xs">
 							<span class="font-mono text-dim">Last called <span class={a.lastContacted ? 'text-fg' : 'text-social'}>{a.lastContacted ? shortDate(a.lastContacted) : 'never'}</span></span>
 						</div>
 					</section>
@@ -123,6 +123,8 @@
 					</div>
 				</form>
 			{/key}
+			<!-- Outside the act's form: forms don't nest. -->
+			<PaidEngagements items={data.engagements} today={data.today} />
 		</main>
 
 		<aside class="space-y-4">

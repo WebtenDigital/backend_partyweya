@@ -4,6 +4,7 @@
 	// time, never by preference and never by who paid. Its own two checks, not
 	// the Sunday gate: a start time on every entry, nothing unconfirmed listed.
 	import HomeLogo from '#lib/components/HomeLogo.svelte';
+	import { paidLabel } from '#lib/build/paid.js';
 	import GlobalSearch from '#lib/components/GlobalSearch.svelte';
 	import { categoryLabel } from '#lib/build/categories.js';
 	import { addDays, dayHeading, shortDate } from '#lib/build/week.js';
@@ -71,11 +72,10 @@
 				{#each d.entries as r (r.key)}
 					<div class="grid gap-x-4 gap-y-1 rounded-md border border-line bg-panel px-3 py-2 sm:grid-cols-[minmax(0,1fr)_auto]">
 						<div class="min-w-0">
-							<p class="font-semibold">
-								{r.eventName}
-								{#if r.venue.paidClient}<span class="ml-1 rounded border border-dated/60 px-1 align-middle font-mono text-[10px] text-dated" title="Paid client — included, never reordered">PAID</span>{/if}
-							</p>
+							<p class="font-semibold">{r.eventName}</p>
 							<p class="text-sm">{r.venue.name} <span class="font-mono text-[11px] text-dim">· {r.venue.zone ?? 'NO ZONE'}</span></p>
+							<!-- Paid on this date (paid.ts): its own line, plain text — information, never a rank. -->
+							{#if paidLabel(r.paid)}<p class="font-mono text-xs text-dated" data-paid title="Paid client on this date — included, never reordered">{paidLabel(r.paid)}</p>{/if}
 							{#if r.billing}<p class="text-sm text-dim">{r.billing}</p>{/if}
 						</div>
 						<div class="font-mono text-xs sm:text-right">
@@ -94,7 +94,7 @@
 						href={h.row.residencyId ? `/residencies/${h.row.residencyId}` : `/occurrences/${h.row.key}`}
 						class="flex flex-wrap justify-between gap-2 rounded-md border border-dashed border-energy/50 px-3 py-2 text-sm hover:border-energy"
 					>
-						<span>{h.row.eventName} · {h.row.venue.name}</span>
+						<span>{h.row.eventName} · {h.row.venue.name}{#if paidLabel(h.row.paid)} <span class="font-mono text-xs text-dated" data-paid>{paidLabel(h.row.paid)}</span>{/if}</span>
 						<span class="font-mono text-xs text-energy">held out: {h.why.join(', ')}</span>
 					</a>
 				{/each}

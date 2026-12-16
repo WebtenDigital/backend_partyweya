@@ -253,7 +253,7 @@
 												<div class="min-w-0">
 													{#if e.paidClient}
 														<p class="mb-1 inline-block rounded border border-social/60 px-1.5 font-mono text-[10px] tracking-wider text-social" title="Item one is seen ~22× more than the last — place a paying client on purpose">
-															PAID CLIENT · place deliberately
+															{e.paid ?? 'PAID'} · place deliberately
 														</p>
 													{/if}
 													<p class="font-semibold">{e.eventName}</p>

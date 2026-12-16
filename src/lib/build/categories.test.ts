@@ -1,11 +1,12 @@
 // node --test src/lib/build/categories.test.ts — no database needed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CATEGORIES, listing, weekCounts } from './categories.ts';
+import { paidCounts, CATEGORIES, listing, weekCounts } from './categories.ts';
+import { paidOn } from './paid.ts';
 import { buildWeek, type OccurrenceIn, type ResidencyIn } from './week.ts';
 
 const week = '2026-11-30';
-const venue = (id: string, paidClient = false) => ({ id, name: id, zone: 'KOLOLO', division: null, phone: null, paidClient });
+const venue = (id: string) => ({ id, name: id, zone: 'KOLOLO', division: null, phone: null });
 const res = (o: Partial<ResidencyIn> & { id: string; dayOfWeek: number }): ResidencyIn => ({
 	venue: venue(o.id), eventName: o.id, category: 'LIVE_BAND', startTime: '21:00', prices: [], register: 'SOCIAL', recurrence: 'WEEKLY',
 	claimType: 'FACTUAL', source: 'OWNER', lastConfirmed: '2026-11-25', attendedAt: null, attendedBy: null, clearsF2: null, lineup: [], perks: [], ...o
@@ -54,14 +55,17 @@ test('every day Monday to Sunday is present, empty or not', () => {
 	assert.deepEqual(l.days.map((d) => d.entries.length), [0, 0, 0, 0, 0, 1, 0]);
 });
 
-test('ordered by night then start time — identical whether or not a row is a paid client', () => {
+test('ordered by night then start time — identical whether or not a row is paid for on its date', () => {
 	const nights = [res({ id: 'late', dayOfWeek: 5, startTime: '23:00' }), res({ id: 'early', dayOfWeek: 5, startTime: '19:00' }), res({ id: 'mon', dayOfWeek: 1, startTime: '22:00' })];
 	const plain = names(listing(buildWeek(week, nights, []), 'LIVE_BAND', week, 'week'));
-	const paid = nights.map((n) => (n.id === 'late' ? { ...n, venue: venue('late', true) } : n));
-	const l = listing(buildWeek(week, paid, []), 'LIVE_BAND', week, 'week');
+	const rows = buildWeek(week, nights, []);
+	const engagement = { id: 'e', venueId: 'late', actId: null, organiserId: null, product: 'Line 1', startDate: week, endDate: '2026-12-06' };
+	for (const r of rows) r.paid = paidOn(r, [engagement], () => null);
+	const l = listing(rows, 'LIVE_BAND', week, 'week');
 	assert.deepEqual(plain, ['mon', 'early', 'late']);
-	assert.deepEqual(names(l), plain);
+	assert.deepEqual(names(l), plain); //           information only: the order doesn't move
 	assert.equal(l.paid, 1);
+	assert.equal(paidCounts(rows).LIVE_BAND, 1);
 });
 
 test('the index counts every category, zeros included', () => {

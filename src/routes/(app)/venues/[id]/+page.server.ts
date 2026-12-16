@@ -6,6 +6,7 @@ import { kampalaToday } from '#lib/build/week.js';
 import { areaVocabulary, saveVenue } from '#lib/server/venues.js';
 import { dialNumber } from '#lib/phones.js';
 import { readPrediction } from '#lib/build/prediction.js';
+import { engagementActions, engagementsFor } from '#lib/server/paid.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
@@ -22,11 +23,14 @@ export const load: PageServerLoad = async ({ params }) => {
 		}
 	});
 	if (!v) error(404, 'No such venue');
-	const [zones, areas] = await Promise.all([
+	const [zones, areas, engagements] = await Promise.all([
 		prisma.zone.findMany({ where: { active: true }, orderBy: { sortOrder: 'asc' }, select: { name: true } }),
-		areaVocabulary()
+		areaVocabulary(),
+		engagementsFor({ venueId: v.id })
 	]);
 	return {
+		today: kampalaToday(),
+		engagements,
 		zones: zones.map((z) => z.name),
 		areas,
 		venue: {
@@ -84,6 +88,8 @@ export const load: PageServerLoad = async ({ params }) => {
 };
 
 export const actions: Actions = {
+	// Paid engagements (paid.ts): the dated record the build pages read.
+	...engagementActions((p) => ({ venueId: p.id })),
 	// Name, location, surroundings and zone. The same saveVenue the venue list's
 	// zone dropdown calls, so zone has one write path. The id never changes.
 	place: async ({ params, request }) => {

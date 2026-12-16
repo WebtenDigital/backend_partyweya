@@ -46,6 +46,7 @@
 					<th class="py-2 text-right font-normal">Standing</th>
 					<th class="py-2 text-right font-normal">Confirmed</th>
 					<th class="py-2 text-right font-normal">This week</th>
+					<th class="py-2 text-right font-normal" title="Nights paid for on their date — information only">Paid</th>
 					<th></th>
 				</tr>
 			</thead>
@@ -56,6 +57,7 @@
 						<td class="py-2 text-right font-mono">{c.standing}</td>
 						<td class="py-2 text-right font-mono {c.asked < c.standing ? 'text-social' : ''}">{c.asked}</td>
 						<td class="py-2 text-right font-mono">{c.nights}</td>
+						<td class="py-2 text-right font-mono" data-paid>{c.paid ? `PAID · ${c.paid}` : ''}</td>
 						<td class="py-2 text-right"><a href="/build/category/{c.key}?week={data.week}" class="inline-flex min-h-11 items-center px-2 text-chill underline">open</a></td>
 					</tr>
 				{/each}

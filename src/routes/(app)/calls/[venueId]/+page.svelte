@@ -593,7 +593,7 @@
 							<dd class="text-social">NOT ASKED YET</dd>
 						{/if}
 					</div>
-					<div class="flex justify-between"><dt>Paid client</dt><dd>{data.venue.paidClient ? 'yes' : 'no'}</dd></div>
+					<div class="flex justify-between gap-2"><dt>Paid client</dt><dd class="text-right">{data.venue.paidNow.length ? data.venue.paidNow.map((p) => `${p.product}, to ${shortDate(p.endDate)}`).join('; ') : 'no'} <a href="/venues/{data.venue.id}" class="text-chill underline">edit</a></dd></div>
 				</dl>
 			</section>
 

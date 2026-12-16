@@ -233,7 +233,8 @@ model Venue {
   lastAttended DateTime? // null = PartyWeya has never been. The basis of VETTED.
   clearsF2     Boolean? //  DEAD — the verdict is per night now (Residency / Occurrence).
   //                        Unread and unwritten; dropped in the contract step.
-  paidClient   Boolean   @default(false) // keeps concentration visible (Rule 6)
+  paidClient   Boolean   @default(false) // superseded by PaidEngagement; no page reads it — dropped in a later release
+  paidEngagements PaidEngagement[]
 
   // Facts that don't change by night: would it differ on their Tuesday and their Saturday?
   dressCode   String?
@@ -286,8 +287,9 @@ model Organiser {
   lastContacted  DateTime?
   nextContactDue DateTime?
 
-  paidClient Boolean @default(false)
+  paidClient Boolean @default(false) // superseded by PaidEngagement; no page reads it — dropped in a later release
   notes      String?
+  paidEngagements PaidEngagement[]
 
   residencies Residency[]
   occurrences Occurrence[]
@@ -646,7 +648,8 @@ model Act {
   phoneVerifiedAt DateTime? // set on a call that reaches them; cleared when the number changes
   lastContacted   DateTime?
   nextContactDue  DateTime?
-  paidClient      Boolean   @default(false)
+  paidClient      Boolean   @default(false) // superseded by PaidEngagement; no page reads it — dropped in a later release
+  paidEngagements PaidEngagement[]
   reminders       Reminder[]
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @default(now()) @updatedAt
@@ -879,4 +882,33 @@ model InboxMedia {
   @@index([status])
   @@index([sha256])
   @@index([expiresAt])
+}
+
+// ─────────────────────────────────────────────────────────────────────
+//  PAID ENGAGEMENT — a paying client, dated. A venue (Line 1 campaign, a
+//  venue bundle), an act (Band Night Promo: Pro / Grand Master Flex) or an
+//  organiser pays for a period, usually a calendar month. Exactly one of the
+//  three (checked in SQL); both dates inclusive, the end always set.
+//  Internal only: never in a public view, RLS on, no grants (migration).
+//  Information for the build pages, never an input to ranking (paid.ts).
+// ─────────────────────────────────────────────────────────────────────
+
+model PaidEngagement {
+  id          String     @id @default(cuid())
+  venue       Venue?     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  venueId     String?
+  act         Act?       @relation(fields: [actId], references: [id], onDelete: Cascade)
+  actId       String?
+  organiser   Organiser? @relation(fields: [organiserId], references: [id], onDelete: Cascade)
+  organiserId String?
+  product     String //    "Line 1 campaign", "Band Night Promo — Pro" — free text
+  startDate   DateTime   @db.Date
+  endDate     DateTime   @db.Date // default: the start month's last day
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @default(now()) @updatedAt
+
+  @@index([venueId])
+  @@index([actId])
+  @@index([organiserId])
+  @@index([startDate, endDate])
 }
