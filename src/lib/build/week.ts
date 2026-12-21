@@ -46,6 +46,12 @@ export function resolvePerks(date: string, own: PerkIn[] | null, rule: PerkIn[])
 		.map(({ kind, label, condition, activeUntil }) => ({ kind, label, condition, activeUntil }));
 }
 
+/** Acts billed on a date that the standing night doesn't bill itself: not its lineup, not its turn order. */
+export function guestsOn(rule: Pick<ResidencyIn, 'lineup' | 'rotation'>, billed: string[]): string[] {
+	const own = new Set([...rule.lineup, ...(rule.rotation ?? [])].map((n) => n.trim().toLowerCase()));
+	return billed.filter((n) => !own.has(n.trim().toLowerCase()));
+}
+
 export interface VenueIn {
 	id: string;
 	name: string;
@@ -125,6 +131,9 @@ export interface Row {
 	usualPrice: string | null; // the standing night's figure, when an override's differs
 	register: Register | null;
 	lineup: string[];
+	// Billed on this date beyond the standing night's own acts (its lineup, its turn order):
+	// a one-week guest, or a rotating night's act that week. A one-off has none — its lineup is the night.
+	guests?: string[];
 	billing: string | null; // the lineup as a sentence (compose_billing), filled in by the loader
 	organiserId?: string | null; // who runs it, when not the venue
 	// Who is a paying client on this row's date (paid.ts), filled in by the loader. Information
@@ -234,6 +243,7 @@ export function buildWeek(
 				usualPrice: usual !== price.entry ? usual : null,
 				register,
 				lineup: lineupOn(r, o.lineup, date), //  a one-week swap wins; else the rule's on that date
+				guests: guestsOn(r, lineupOn(r, o.lineup, date)),
 				billing: null,
 				organiserId: o.organiserId ?? r.organiserId ?? null,
 				perks: resolvePerks(date, o.perks, r.perks),

@@ -14,6 +14,7 @@
 
 <script lang="ts">
 	import MediaView from '#lib/components/MediaView.svelte';
+	import { OFFER_KINDS } from '#lib/build/fact.js';
 	// One or more senders' weeks, each beside the nights it speaks for: choose an
 	// action per night, tick it, apply. Every write is a click, checked again on the
 	// server (the claim rules), and nothing is sent. Shared by /inbox/week and a
@@ -157,6 +158,41 @@
 			}
 		};
 	};
+	// "Add offer" on a venue's night: one open at a time, posted by its own form (below the panel).
+	let offerAt = $state<{ phone: string; key: string; standing: boolean } | null>(null);
+	let offerKind = $state('DRINK');
+	let offerScope = $state<'date' | 'weekly'>('date');
+	let offerNote = $state<Record<string, { text: string; ok: boolean }>>({}); // by row id: the last save's line
+	let offerLabel = $state('');
+	let offerCondition = $state('');
+	let offerUntil = $state('');
+	const toggleOffer = (b: PanelBlock, r: PanelRow) => {
+		const k = id(b, r);
+		offerAt = offerAt && id(b, r) === `${offerAt.phone}|${offerAt.key}` ? null : { phone: b.sender.phone, key: r.key, standing: !!r.residencyId };
+		offerKind = 'DRINK';
+		offerScope = 'date';
+		offerLabel = offerCondition = offerUntil = '';
+		delete offerNote[k];
+	};
+	const submitOffer = () => {
+		busy = true;
+		const at = offerAt;
+		return async ({ result, update }: { result: ActionResult; update: (o?: { reset?: boolean }) => Promise<void> }) => {
+			busy = false;
+			if (!at) return;
+			const k = `${at.phone}|${at.key}`;
+			if (result.type === 'failure') {
+				offerNote[k] = { text: String(result.data?.error ?? 'The save failed. Nothing was written.'), ok: false };
+				return;
+			}
+			await update({ reset: false });
+			const done = result.type === 'success' ? (result.data?.done as { message?: string } | undefined) : undefined;
+			if (done?.message) {
+				offerNote[k] = { text: done.message, ok: true };
+				offerAt = null;
+			}
+		};
+	};
 	const matches = $derived(
 		venueQuery.trim().length < 2
 			? []
@@ -259,6 +295,26 @@
 								</div>
 							{/if}
 						{/if}
+						{#if b.sender.kind === 'venue' && !leadOnly}
+							{@const k = id(b, r)}
+							{#if offerNote[k]}<p class="text-xs {offerNote[k].ok ? 'text-vetted' : 'text-energy'}" role="status">{offerNote[k].ok ? '✓ ' : ''}{offerNote[k].text}</p>{/if}
+							{#if offerAt && `${offerAt.phone}|${offerAt.key}` === k}
+								<!-- Posted by the offer form below the panel: forms don't nest. -->
+								<div class="flex flex-wrap items-center gap-2 rounded border border-dashed border-line p-2 text-xs">
+									<select form="offer-form" name="o_kind" bind:value={offerKind} class="input h-9" aria-label="Kind of offer">{#each OFFER_KINDS as kk (kk)}<option value={kk}>{kk}</option>{/each}</select>
+									<input form="offer-form" name="o_label" bind:value={offerLabel} class="input h-9 min-w-48 flex-1" placeholder={offerKind === 'THEME' ? '80s night' : 'Half-price cocktails'} aria-label="Offer" required />
+									<input form="offer-form" name="o_condition" bind:value={offerCondition} class="input h-9 w-36" placeholder="before 9pm" aria-label="Condition" />
+									<label class="inline-flex items-center gap-1">until <input form="offer-form" type="date" name="o_until" bind:value={offerUntil} class="input h-9" aria-label="Last day" /></label>
+									{#if r.residencyId}
+										<label class="inline-flex items-center gap-1"><input form="offer-form" type="radio" name="o_scope" value="date" bind:group={offerScope} /> this date</label>
+										<label class="inline-flex items-center gap-1"><input form="offer-form" type="radio" name="o_scope" value="weekly" bind:group={offerScope} /> every week</label>
+									{/if}
+									<button form="offer-form" class="btn h-9 text-xs" disabled={busy}>Save offer</button>
+								</div>
+							{:else}
+								<button type="button" class="text-xs text-chill underline" onclick={() => toggleOffer(b, r)}>Add offer</button>
+							{/if}
+						{/if}
 					</div>
 				{/each}
 				<div class="flex flex-wrap items-center gap-2 pt-1">
@@ -356,3 +412,10 @@
 	{/each}
 </form>
 {#each blocks as b (b.sender.phone)}<form id="add-{b.sender.phone}" method="POST" action="?/add" use:enhance={submitAdd(b.sender.phone)}></form>{/each}
+{#if offerAt}
+	<form id="offer-form" method="POST" action="?/offer" use:enhance={submitOffer}>
+		<input type="hidden" name="week" value={week} />
+		<input type="hidden" name="phone" value={offerAt.phone} />
+		<input type="hidden" name="key" value={offerAt.key} />
+	</form>
+{/if}

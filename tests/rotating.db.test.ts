@@ -8,6 +8,8 @@ import { addDays, nextMonday } from '../src/lib/build/week.ts';
 import { loadOwed } from '../src/lib/server/queue.ts';
 import { use, reset, disconnect } from './support/prisma.ts';
 import { actions } from '../src/routes/(app)/calls/[venueId]/+page.server.ts';
+import { loadWeek } from '../src/lib/server/register.ts';
+import { oneFact } from '../src/lib/build/fact.ts';
 
 const db = createPrisma(process.env.DIRECT_URL ?? process.env.DATABASE_URL!);
 after(async () => {
@@ -139,4 +141,20 @@ test('through the call screen: a rotating night with a transferring resident cla
 		await save(v.id, call(r.id, { s_rotating: '1' }, { s_guest: [act.name] }));
 		assert.equal((await tx.residency.findUniqueOrThrow({ where: { id: r.id } })).claimType, 'FACTUAL');
 		assert.equal((await tx.occurrence.findFirstOrThrow({ where: { residencyId: r.id } })).claimType, 'TRANSFERRED');
+	}));
+
+test('through the call screen: a guest beside a resident band goes on this week’s lineup only — the one fact reads the guest', () =>
+	rolledBack(async (tx) => {
+		const { v, r } = await setup(tx, 'guest', { lineup: ['ZZ Rot House Band'] });
+		await save(v.id, call(r.id, {}, { s_lineup: ['ZZ Rot House Band'], s_guest: ['ZZ Rot Heaven Sam'] }));
+		const rule = await tx.residency.findUniqueOrThrow({ where: { id: r.id } });
+		assert.deepEqual([rule.lineup, rule.rotatingAct], [['ZZ Rot House Band'], false]); // the rule collects no names
+		const thu = addDays(week, 3);
+		const row = await tx.occurrence.findFirstOrThrow({ where: { residencyId: r.id, date: new Date(`${thu}T00:00:00Z`) } });
+		assert.deepEqual(row.lineup, ['ZZ Rot Heaven Sam', 'ZZ Rot House Band']);
+		const built = (await loadWeek(week, tx)).rows.find((x) => x.residencyId === r.id && x.date === thu)!;
+		assert.deepEqual(oneFact(built), { kind: 'guest', text: 'Guest: ZZ Rot Heaven Sam' });
+		// Next week: the resident alone, no guest.
+		const next = (await loadWeek(addDays(week, 7), tx)).rows.find((x) => x.residencyId === r.id)!;
+		assert.equal(oneFact(next), null);
 	}));

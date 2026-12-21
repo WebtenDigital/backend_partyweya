@@ -58,6 +58,14 @@ export interface FlyerAdded {
 	acts: string[];
 	startTime: string | null;
 	price: string | null; //    as the flyer words it
+	offer?: FlyerOffer | null; // an offer the night didn't have
+}
+/** An offer as the flyer shows it. */
+export interface FlyerOffer {
+	kind: string; //            DRINK · FOOD · ENTRY · THEME · OTHER
+	label: string;
+	condition: string | null;
+	until: string | null;
 }
 export const isFlyerValue = (v: unknown): v is FlyerValue => !!v && typeof v === 'object' && (v as { flyer?: unknown }).flyer === true;
 
@@ -79,6 +87,7 @@ export interface OnFile {
 	priced: boolean; //         any price at all: rows, gate, advance or the words
 	amounts: number[]; //       its price rows' amounts
 	priceWords: string | null; // a one-off's price as advertised
+	offers?: { kind: string; label: string }[]; // its offers (the standing night's, and that date's)
 }
 /** What the form says. `amounts`: the price read as prices — null when any part doesn't read. */
 export interface FromFlyer {
@@ -86,6 +95,7 @@ export interface FromFlyer {
 	startTime: string | null;
 	price: string | null;
 	amounts: number[] | null;
+	offer?: FlyerOffer | null;
 }
 export interface FlyerAdds extends FlyerAdded {
 	differs: string[]; //       "starts 22:00 on the flyer, 21:00 on file" — for the call note, never written over the night
@@ -116,7 +126,9 @@ export function flyerAdds(night: OnFile, flyer: FromFlyer): FlyerAdds {
 			if (!agrees) differs.push(`price on the flyer: ${words}${night.priceWords ? ` (on file: ${night.priceWords})` : ''}`);
 		}
 	}
-	return { acts, startTime, price, differs };
+	// An offer the night doesn't have — the same type and wording counts as had. Added beside its others, never instead.
+	const offer = flyer.offer && !(night.offers ?? []).some((o) => o.kind === flyer.offer!.kind && same(o.label, flyer.offer!.label)) ? flyer.offer : null;
+	return { acts, startTime, price, offer, differs };
 }
 
 const listed = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
@@ -126,7 +138,8 @@ export function attachAddLabel(a: FlyerAdds): string | null {
 	const parts = [
 		a.acts.length ? `${listed(a.acts)} to the lineup` : '',
 		a.startTime ? `the start time (${a.startTime})` : '',
-		a.price ? `the price (${a.price})` : ''
+		a.price ? `the price (${a.price})` : '',
+		a.offer ? `the ${a.offer.kind === 'THEME' ? 'theme' : 'offer'} (${a.offer.label})` : ''
 	].filter(Boolean);
 	if (parts.length) return `Attach + add ${listed(parts)}${a.differs.length ? ', and note what differs' : ''}`;
 	return a.differs.length ? 'Attach + note what differs for a call' : null;

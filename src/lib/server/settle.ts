@@ -16,6 +16,7 @@ import { Invalid, slug } from './forms.js';
 import { asDate, isoDate } from './register.js';
 import { anchorFor, claimLineupOn, lineupOn, ruleActs, ruleLineupOn, type RuleActs } from '../build/actsOn.js';
 import { savePrices, type ParsedPrice } from './price.js';
+import { addPerks, type ParsedPerk } from './perks.js';
 
 /** What a standing night's act needs — its lineup, and for acts that take turns, the rotation and the rule's dates — read for actsOn.ts. */
 export const RULE_ACTS = {
@@ -318,4 +319,69 @@ export async function addActToNight(
 		}
 	});
 	return { occurrenceId: id, residencyId: night.residencyId, lineup };
+}
+
+/** An offer as a sender or a flyer names it: "Half-price cocktails", before 9pm, until a date. */
+export interface OfferIn {
+	kind: string; //            DRINK · FOOD · ENTRY · THEME · OTHER
+	label: string;
+	condition: string | null;
+	until: string | null; //    YYYY-MM-DD, its last day; null = until told otherwise
+}
+
+/**
+ * An offer added to a night already on file (the week review's "Add offer", a
+ * flyer's "Attach + add"). A one-off's own offers; a standing night's every
+ * week (`everyWeek`), else that date's row — made, if need be, in the state the
+ * date already reads, so an offer neither confirms a lead nor undoes a
+ * confirmation. The same offer already there is not added twice. `heard`: the
+ * sender said so (its own confirmation, as on a call); a flyer's isn't one.
+ */
+export async function addOfferToNight(
+	tx: Tx,
+	night: { occurrenceId: string } | { residencyId: string; date: string; dateConfirmed: boolean; everyWeek: boolean },
+	offer: OfferIn,
+	who: Who & { heard: boolean }
+): Promise<{ occurrenceId: string | null; residencyId: string | null; added: boolean }> {
+	const perk = {
+		id: null,
+		kind: offer.kind as ParsedPerk['kind'],
+		label: offer.label.trim(),
+		condition: offer.condition?.trim() || null,
+		activeUntil: offer.until ? asDate(offer.until) : null,
+		sortOrder: 0,
+		scope: null,
+		confirmed: who.heard
+	};
+	const heard = who.heard ? { at: who.now, by: who.by ?? CALLER_NAME } : null;
+	const on = async (parent: { occurrenceId: string } | { residencyId: string }) => ({
+		occurrenceId: 'occurrenceId' in parent ? parent.occurrenceId : null,
+		residencyId: 'residencyId' in parent ? parent.residencyId : null,
+		added: (await addPerks(tx, parent, [perk], heard)) > 0
+	});
+	if ('occurrenceId' in night) return on({ occurrenceId: night.occurrenceId });
+	if (night.everyWeek) return on({ residencyId: night.residencyId });
+
+	const found = await tx.occurrence.findFirst({ where: { residencyId: night.residencyId, date: asDate(night.date) }, select: { id: true, status: true } });
+	if (found?.status === 'CANCELLED') throw new Invalid(`That night is off on ${night.date} — nothing to add the offer to.`);
+	if (found) return { ...(await on({ occurrenceId: found.id })), residencyId: night.residencyId };
+	const r = await tx.residency.findUniqueOrThrow({ where: { id: night.residencyId }, select: { venueId: true, eventName: true, category: true, source: true, claimType: true, lastConfirmed: true } });
+	let id = `${night.residencyId}-${night.date}`;
+	if (await tx.occurrence.findUnique({ where: { id } })) id = `${id}-offer`;
+	// Nothing of its own but the offer: every other field falls through to the standing night.
+	await tx.occurrence.create({
+		data: {
+			id,
+			venueId: r.venueId,
+			residencyId: night.residencyId,
+			date: asDate(night.date),
+			eventName: r.eventName,
+			category: r.category,
+			source: r.source,
+			claimType: r.claimType,
+			...(night.dateConfirmed ? { status: 'CONFIRMED', confirmedOn: r.lastConfirmed ?? who.now, confirmedBy: who.by ?? CALLER_NAME } : { status: 'LEAD' })
+		}
+	});
+	if (night.dateConfirmed) await fillTurn(tx, id);
+	return { ...(await on({ occurrenceId: id })), residencyId: night.residencyId };
 }

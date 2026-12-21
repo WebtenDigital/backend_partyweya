@@ -84,6 +84,7 @@ const input = (o: Partial<FlyerInput> & { mediaId: string }): FlyerInput => ({
 	whereSeen: null,
 	attachTo: null,
 	addToNight: false,
+	offer: null,
 	separate: false,
 	...o
 });
@@ -297,7 +298,7 @@ test('attach + add, a one-off: the act it lacks joins; its start and price stay,
 		assert.equal(s.occurrenceId, id);
 		const v = s.value as { source: string; added: unknown; noted: string };
 		assert.equal(v.source, 'SOCIAL_MEDIA');
-		assert.deepEqual(v.added, { acts: ['ZZ Heaven Sam'], startTime: null, price: null });
+		assert.deepEqual(v.added, { acts: ['ZZ Heaven Sam'], startTime: null, price: null, offer: null });
 		assert.match(v.noted, /^Flyer \(social media\) differs: /);
 		assert.deepEqual(await flyerMarks([f.messageId], tx).then((m) => m[f.mediaId]), { line: '→ evidence for: ZZ Saturday Gig', href: `/occurrences/${id}` });
 	}));
@@ -328,6 +329,33 @@ test('attach + add, a standing night from a dated flyer: the act on that date’
 		const s = await tx.inboxSettlement.findFirstOrThrow({ where: { messageIds: { has: f.messageId } } });
 		assert.equal(s.residencyId, SUNDAYS);
 		assert.equal(s.date.toISOString().slice(0, 10), sun);
-		assert.deepEqual((s.value as { added: unknown }).added, { acts: ['ZZ Heaven Sam'], startTime: '21:00', price: 'Entry 10K' });
+		assert.deepEqual((s.value as { added: unknown }).added, { acts: ['ZZ Heaven Sam'], startTime: '21:00', price: 'Entry 10K', offer: null });
 		assert.equal((s.value as { noted?: string }).noted, undefined);
+	}));
+
+test('offers: a new lead carries the flyer’s offer (not heard); attach + add puts one the night lacks on that date, never twice', () =>
+	rolledBack(async (tx) => {
+		await seed(tx);
+		const f = await flyer(tx, OWN);
+		const out = await leadFromFlyer(input({ mediaId: f.mediaId, lineup: ['ZZ Guest Band'], offer: { kind: 'DRINK', label: 'Two-for-one cocktails', condition: 'before 10pm', until: null } }));
+		assert.ok('message' in out);
+		const o = await tx.occurrence.findFirstOrThrow({ where: { venueId: VENUE, date: new Date(`${sat}T00:00:00Z`) }, include: { perks: true } });
+		assert.deepEqual(o.perks.map((p) => [p.kind, p.label, p.condition, p.confirmedOn]), [['DRINK', 'Two-for-one cocktails', 'before 10pm', null]]);
+
+		// The standing Sunday has no offers: attach + add offers the theme, on that Sunday only.
+		const g = await flyer(tx, OWN);
+		const form = { mediaId: g.mediaId, date: sun, eventName: 'ZZ Live Band Sundays', startTime: null, offer: { kind: 'THEME', label: 'All-white party', condition: null, until: null } };
+		const asked = await leadFromFlyer(input(form));
+		assert.ok('duplicates' in asked);
+		assert.equal(asked.duplicates[0].addLabel, 'Attach + add the theme (All-white party)');
+		const done = await leadFromFlyer(input({ ...form, attachTo: `residency:${SUNDAYS}`, addToNight: true }));
+		assert.ok('message' in done);
+		assert.match(done.message, /added the theme “All-white party”/);
+		const row = await tx.occurrence.findFirstOrThrow({ where: { residencyId: SUNDAYS, date: new Date(`${sun}T00:00:00Z`) }, include: { perks: true } });
+		assert.equal(row.status, 'LEAD');
+		assert.deepEqual(row.perks.map((p) => [p.kind, p.label, p.confirmedOn]), [['THEME', 'All-white party', null]]);
+		assert.equal(await tx.perk.count({ where: { residencyId: SUNDAYS } }), 0, 'a dated flyer: that date only');
+		const s = await tx.inboxSettlement.findFirstOrThrow({ where: { messageIds: { has: g.messageId } } });
+		assert.deepEqual((s.value as { added: { offer: unknown } }).added.offer, form.offer);
+		assert.equal((s.value as { source: string }).source, 'SOCIAL_MEDIA');
 	}));

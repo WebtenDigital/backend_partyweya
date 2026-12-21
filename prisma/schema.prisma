@@ -134,6 +134,7 @@ enum PerkKind {
   DRINK
   FOOD
   ENTRY
+  THEME // "80s night", "all-white party" — the night's theme, the last of the one fact (fact.ts)
   OTHER
 }
 
@@ -230,10 +231,10 @@ model Venue {
   register            Register? //         the JUDGED register: written only by a visit write-up
   registerJudgedAt    DateTime? //         set with it; a phone answer never touches either
 
-  lastAttended DateTime? // null = PartyWeya has never been. The basis of VETTED.
-  clearsF2     Boolean? //  DEAD — the verdict is per night now (Residency / Occurrence).
+  lastAttended    DateTime? // null = PartyWeya has never been. The basis of VETTED.
+  clearsF2        Boolean? //  DEAD — the verdict is per night now (Residency / Occurrence).
   //                        Unread and unwritten; dropped in the contract step.
-  paidClient   Boolean   @default(false) // superseded by PaidEngagement; no page reads it — dropped in a later release
+  paidClient      Boolean          @default(false) // superseded by PaidEngagement; no page reads it — dropped in a later release
   paidEngagements PaidEngagement[]
 
   // Facts that don't change by night: would it differ on their Tuesday and their Saturday?
@@ -251,19 +252,19 @@ model Venue {
   noProgrammeAt   DateTime?
   contactAttempts Int       @default(0) //    no-answers in a row; 0 on any contact. At 4: unreachable
   lastAttemptAt   DateTime? //                the last no-answer: discovery tries again the next working day
-  notes          String?
+  notes           String?
 
   residencies Residency[]
   occurrences Occurrence[]
   reminders   Reminder[]
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @default(now()) @updatedAt
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @default(now()) @updatedAt
+  inboxContacts InboxContact[] // a WhatsApp number attached by hand on /inbox
 
   @@index([zoneName])
   @@index([nextContactDue])
   @@index([areas], type: Gin) // "which venues are in Bukoto"
-  inboxContacts InboxContact[] // a WhatsApp number attached by hand on /inbox
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -277,18 +278,18 @@ model Organiser {
   id   String @id //     "kellen", "blankets-and-wine"
   name String @unique
 
-  contactName String?
-  role        ContactRole?
-  phone       String?
+  contactName     String?
+  role            ContactRole?
+  phone           String?
   phoneVerifiedAt DateTime? // set on a call that reaches them; cleared when the number changes
-  whatsapp    Boolean      @default(false)
+  whatsapp        Boolean      @default(false)
 
   // A promoter's night is called about with the promoter, so the cadence lives here, not on the venue.
   lastContacted  DateTime?
   nextContactDue DateTime?
 
-  paidClient Boolean @default(false) // superseded by PaidEngagement; no page reads it — dropped in a later release
-  notes      String?
+  paidClient      Boolean          @default(false) // superseded by PaidEngagement; no page reads it — dropped in a later release
+  notes           String?
   paidEngagements PaidEngagement[]
 
   residencies Residency[]
@@ -296,8 +297,8 @@ model Organiser {
   acts        Act[] // acts they represent
   reminders   Reminder[]
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @default(now()) @updatedAt
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @default(now()) @updatedAt
   inboxContacts InboxContact[]
 }
 
@@ -326,10 +327,10 @@ model Residency {
   categoryAskedAt DateTime? // when the venue said what kind of night it is (or we saw it);
   //                           null = the category was inferred (the import, the name)
   offersAskedAt   DateTime? // when "anything that comes with it?" was answered — "nothing" included
-  dayOfWeek Int //        1 = Monday … 7 = Sunday
-  startTime String? //    "19:00" — local wall-clock, no timezone arithmetic.
+  dayOfWeek       Int //        1 = Monday … 7 = Sunday
+  startTime       String? //    "19:00" — local wall-clock, no timezone arithmetic.
   //                      Nullable: 9 of 20 standing nights don't have it yet.
-  endTime   String?
+  endTime         String?
 
   priceGate    Int? //    renamed from costGate
   priceAdvance Int? //    back since 11 Nov 2026: the call script asks it (question 3) of
@@ -340,15 +341,15 @@ model Residency {
   //                      to 14 HIGH_ENERGY / 6 SOCIAL / 0 CHILL by being copied
   //                      from the category. Making it required forces the call.
 
-  recurrence    Recurrence @default(WEEKLY)
+  recurrence     Recurrence      @default(WEEKLY)
   anchorDate     DateTime?       @db.Date // FORTNIGHTLY: any date it actually ran; its week's parity decides
   monthlyOrdinal MonthlyOrdinal? //         MONTHLY: with dayOfWeek, "the last Friday"
-  runningSince  DateTime? //  the durability signal: a year beats a month
-  active        Boolean    @default(true)
-  stoppedReason String? //   why it was deactivated — asked for on Deactivate
-  stoppedAt     DateTime? // when
+  runningSince   DateTime? //  the durability signal: a year beats a month
+  active         Boolean         @default(true)
+  stoppedReason  String? //   why it was deactivated — asked for on Deactivate
+  stoppedAt      DateTime? // when
 
-  lastConfirmed DateTime? // drives the monthly sweep
+  lastConfirmed    DateTime? // drives the monthly sweep
   // Our FIRST confirmation — set once by a trigger whenever lastConfirmed is
   // first written, never overwritten. Three months of our own confirmations is
   // what makes a night tier A even when nobody asked how long it has run.
@@ -356,26 +357,26 @@ model Residency {
 
   // When we were last in the room — the night attended, not the day it was logged.
   // Not lastConfirmed (when we last heard it's on). Rule F5 ages a vouch out from here.
-  attendedAt DateTime? @db.Date
-  attendedBy String? //  initials, like confirmedBy — who stood in the room
-  clearsF2   Boolean? // Rule F2, judged in the room: gates RECOMMENDATION, not publication
-  claimType     ClaimType? // what PartyWeya may say about the standing night
-  source        Source? //    who confirmed it; only ATTENDED can carry VETTED
-  notes         String? // internal — never public
-  lineup        String[]   @default([]) // the billing as advertised, in order — authoritative; resolved to Acts by name
+  attendedAt     DateTime?  @db.Date
+  attendedBy     String? //  initials, like confirmedBy — who stood in the room
+  clearsF2       Boolean? // Rule F2, judged in the room: gates RECOMMENDATION, not publication
+  claimType      ClaimType? // what PartyWeya may say about the standing night
+  source         Source? //    who confirmed it; only ATTENDED can carry VETTED
+  notes          String? // internal — never public
+  lineup         String[]   @default([]) // the billing as advertised, in order — authoritative; resolved to Acts by name
   // A different act every week — a RECORDED answer, never inferred from an empty
   // lineup (empty is also what never-asked looks like). Not exclusive with
   // `lineup`: a house band plus a weekly guest is the common Kampala shape. The
   // week's act goes on that date's Occurrence, never here. Never tier A
   // (tier.ts); never TRANSFERRED without that date's named lineup (SQL trigger).
-  rotatingAct   Boolean    @default(false)
+  rotatingAct    Boolean    @default(false)
   // Acts that take turns, in order, as they bill themselves (resolved through
   // act aliases like lineup). Empty, or 2+ with an anchor; never with
   // rotatingAct. The turn on a date counts the night's own recurrence from the
   // anchor (lib/build/actsOn.ts; SQL rotation_act() for the trigger). A cancelled
   // week still uses a turn. The rest of `lineup` bills alongside, the turn first.
-  rotation       String[]  @default([])
-  rotationAnchor DateTime? @db.Date // a date the night falls on when rotation[0] plays
+  rotation       String[]   @default([])
+  rotationAnchor DateTime?  @db.Date // a date the night falls on when rotation[0] plays
 
   occurrences  Occurrence[]
   perks        Perk[]
@@ -425,10 +426,10 @@ model Occurrence {
   startTime String? //    nullable while LEAD; the public view requires it
   endTime   String?
 
-  priceGate    Int?
-  priceAdvance Int? //    must be cheaper than priceGate — checked in SQL below
-  priceNote    String? // "165K PRE | 190K AT THE GATE" — the tiers as advertised
-  callNote     String? // why this night needs a call — set by the sheet import's NEEDS A CALL
+  priceGate     Int?
+  priceAdvance  Int? //    must be cheaper than priceGate — checked in SQL below
+  priceNote     String? // "165K PRE | 190K AT THE GATE" — the tiers as advertised
+  callNote      String? // why this night needs a call — set by the sheet import's NEEDS A CALL
   //                      ("Quicket says 17:00, Instagram says midnight"); cleared when a call confirms it
   offersAskedAt DateTime? // as Residency's: "no offers" is an answer, not a gap
 
@@ -448,20 +449,20 @@ model Occurrence {
   attendedBy String? //  initials, like confirmedBy — who stood in the room
 
   // ── the visit write-up (/attend), on the night actually attended ──
-  clearsF2          Boolean? //          Rule F2 for THIS night; gates recommendation
-  predictedRegister Register? //         snapshot: the venue's guess as it stood at the visit
-  predictedFrom     ConversationTest? // snapshot: the raw question-6 answer behind it
+  clearsF2             Boolean? //          Rule F2 for THIS night; gates recommendation
+  predictedRegister    Register? //         snapshot: the venue's guess as it stood at the visit
+  predictedFrom        ConversationTest? // snapshot: the raw question-6 answer behind it
   observedConversation ConversationTest? // the room's answer, observed — optional; never written to Venue
-  arrivedAt         String? //           "HH:MM", like startTime
-  leftAt            String?
-  actualStartTime   String? //           what was true, beside what the register said
-  actualPrice       Int?
-  actualLineup      String[]  @default([])
-  mismatches        String[]  @default([]) // "start: said 21:30, opened 23:00" — plain, no score
-  vettedNote        String? //           the comparative sentence, written that night
-  costEntry         Int?
-  costTransport     Int?
-  costSpend         Int?
+  arrivedAt            String? //           "HH:MM", like startTime
+  leftAt               String?
+  actualStartTime      String? //           what was true, beside what the register said
+  actualPrice          Int?
+  actualLineup         String[]          @default([])
+  mismatches           String[]          @default([]) // "start: said 21:30, opened 23:00" — plain, no score
+  vettedNote           String? //           the comparative sentence, written that night
+  costEntry            Int?
+  costTransport        Int?
+  costSpend            Int?
 
   publications Publication[]
   perks        Perk[]
@@ -543,13 +544,13 @@ model Visit {
 // ─────────────────────────────────────────────────────────────────────
 
 model Roundup {
-  week      DateTime @id @db.Date // the build week's Monday
-  intro     String   @default("")
-  pointer   String   @default("") // the Rule F6 line naming all three moods
-  tags      String[] @default([]) // the seven editable tag slots, in order
-  tiktok    String[] @default([]) // entry keys proposed / chosen for the reduced cut
+  week      DateTime       @id @db.Date // the build week's Monday
+  intro     String         @default("")
+  pointer   String         @default("") // the Rule F6 line naming all three moods
+  tags      String[]       @default([]) // the seven editable tag slots, in order
+  tiktok    String[]       @default([]) // entry keys proposed / chosen for the reduced cut
   entries   RoundupEntry[]
-  updatedAt DateTime @default(now()) @updatedAt
+  updatedAt DateTime       @default(now()) @updatedAt
 }
 
 model RoundupEntry {
@@ -643,19 +644,19 @@ model Act {
   // Internal contact, laid out like the venue's. Never reaches public_events.
   contactName     String?
   phone           String?
-  whatsapp        Boolean   @default(false)
+  whatsapp        Boolean          @default(false)
   bestTimeToReach String?
   phoneVerifiedAt DateTime? // set on a call that reaches them; cleared when the number changes
   lastContacted   DateTime?
   nextContactDue  DateTime?
-  paidClient      Boolean   @default(false) // superseded by PaidEngagement; no page reads it — dropped in a later release
+  paidClient      Boolean          @default(false) // superseded by PaidEngagement; no page reads it — dropped in a later release
   paidEngagements PaidEngagement[]
   reminders       Reminder[]
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @default(now()) @updatedAt
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @default(now()) @updatedAt
+  inboxContacts   InboxContact[]
 
   @@index([aliases], type: Gin)
-  inboxContacts InboxContact[]
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -723,18 +724,18 @@ enum InboxKind {
 }
 
 model InboxMessage {
-  id            String         @id @default(cuid())
-  telnyxEventId String         @unique // data.id — a retried delivery is a duplicate
-  messageId     String?        @unique // payload.id — the same message under two event ids is a duplicate
-  wamid         String? //              Meta's id (body.foreign_id); dedupe and edit/revoke links read it too
-  direction     InboxDirection
-  contactPhone  String //               E.164: the sender, or for an echo the recipient
-  eventType     String
-  kind          InboxKind
-  text          String?
-  caption       String?
-  mediaMeta     Json? //                whatever id / url / mime Telnyx gave — nothing downloaded in stage 1
-  refersTo      String? //              an edit's / revoke's original, as given (Telnyx UUID or wamid) —
+  id               String         @id @default(cuid())
+  telnyxEventId    String         @unique // data.id — a retried delivery is a duplicate
+  messageId        String?        @unique // payload.id — the same message under two event ids is a duplicate
+  wamid            String? //              Meta's id (body.foreign_id); dedupe and edit/revoke links read it too
+  direction        InboxDirection
+  contactPhone     String //               E.164: the sender, or for an echo the recipient
+  eventType        String
+  kind             InboxKind
+  text             String?
+  caption          String?
+  mediaMeta        Json? //                whatever id / url / mime Telnyx gave — nothing downloaded in stage 1
+  refersTo         String? //              an edit's / revoke's original, as given (Telnyx UUID or wamid) —
   //                                    kept so one that arrives before its original is linked when it lands
   editsMessage     InboxMessage?  @relation("InboxEdits", fields: [editsMessageId], references: [id], onDelete: SetNull)
   editsMessageId   String?
@@ -742,13 +743,13 @@ model InboxMessage {
   revokesMessage   InboxMessage?  @relation("InboxRevokes", fields: [revokesMessageId], references: [id], onDelete: SetNull)
   revokesMessageId String?
   revokes          InboxMessage[] @relation("InboxRevokes")
-  sentAt        DateTime //             the message's own time: threads are ordered by it, not by arrival
-  receivedAt    DateTime
-  raw           Json //                 the whole event, as Telnyx sent it
-  reviewedAt    DateTime?
-  reviewNote    String?
-  media         InboxMedia? //          the stored image / document, if it was one (stage 1c)
-  createdAt     DateTime       @default(now())
+  sentAt           DateTime //             the message's own time: threads are ordered by it, not by arrival
+  receivedAt       DateTime
+  raw              Json //                 the whole event, as Telnyx sent it
+  reviewedAt       DateTime?
+  reviewNote       String?
+  media            InboxMedia? //          the stored image / document, if it was one (stage 1c)
+  createdAt        DateTime       @default(now())
 
   @@index([contactPhone, sentAt])
   @@index([wamid])
@@ -775,19 +776,19 @@ enum InboxPersonRole {
 // lives on the number: one act or venue can have several numbers, each a
 // different person — and who said something decides how much it counts.
 model InboxContact {
-  phone       String     @id // E.164
+  phone       String           @id // E.164
   label       String?
   person      String? //            "Moses" — their name as we know them
   personRole  InboxPersonRole? //   blank = not told
-  venue       Venue?     @relation(fields: [venueId], references: [id], onDelete: SetNull)
+  venue       Venue?           @relation(fields: [venueId], references: [id], onDelete: SetNull)
   venueId     String?
-  act         Act?       @relation(fields: [actId], references: [id], onDelete: SetNull)
+  act         Act?             @relation(fields: [actId], references: [id], onDelete: SetNull)
   actId       String?
-  organiser   Organiser? @relation(fields: [organiserId], references: [id], onDelete: SetNull)
+  organiser   Organiser?       @relation(fields: [organiserId], references: [id], onDelete: SetNull)
   organiserId String?
-  ignored     Boolean    @default(false) // a personal number: hidden from the inbox
-  collector   Boolean    @default(false) // gathers flyers for PartyWeya (our own numbers, a friend forwarding): not a sender to settle
-  createdAt   DateTime   @default(now())
+  ignored     Boolean          @default(false) // a personal number: hidden from the inbox
+  collector   Boolean          @default(false) // gathers flyers for PartyWeya (our own numbers, a friend forwarding): not a sender to settle
+  createdAt   DateTime         @default(now())
 }
 
 model InboxAccountEvent {
@@ -824,6 +825,7 @@ enum SettleAction {
   REANCHOR // a rotation night: the order has moved — this date is that act's turn
   EVIDENCE // a flyer attached to a night already on file: nothing written to the register
   SKIP //     a flyer not listed ("past date"): no night — the one action with none
+  OFFER //    an offer a sender named, added to the night — not an Apply of their block
 }
 
 model InboxSettlement {

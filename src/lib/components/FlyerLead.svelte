@@ -12,6 +12,7 @@
 	import { defaultNightName } from '#lib/inbox/weekreview.js';
 	import { FLYER_SOURCES, defaultSource } from '#lib/inbox/flyer.js';
 	import { fold } from '#lib/build/search.js';
+	import { OFFER_KINDS } from '#lib/build/fact.js';
 	import type { FlyerUi, OpenFlyer } from '#lib/inbox/flyer-ui.svelte.js';
 
 	let { ui, flyer }: { ui: FlyerUi; flyer: OpenFlyer } = $props();
@@ -37,6 +38,7 @@
 	let date = $state('');
 	let category = $state('');
 	let names = $state<string[]>([]);
+	let offerKind = $state('DRINK');
 	let error = $state<string | null>(null);
 	type Dupe = { key: string; line: string; name: string; href: string; addLabel: string | null; differs: string[] };
 	let duplicates = $state<Dupe[]>([]);
@@ -210,6 +212,20 @@
 				<span class="text-xs font-medium text-fg">Acts</span>
 				<LineupInput bind:names suggestions={data.suggestions} />
 			</div>
+			<!-- An offer the flyer shows — optional. With a new night it goes on it; with "Attach + add", only if the night lacks it. -->
+			<fieldset class="space-y-1">
+				<legend class="text-xs font-medium text-fg">Offer on the flyer — optional</legend>
+				<div class="grid grid-cols-[7rem_minmax(0,1fr)] gap-2">
+					<select name="o_kind" bind:value={offerKind} class="input h-11 w-full" aria-label="Kind of offer">
+						{#each OFFER_KINDS as k (k)}<option value={k}>{k}</option>{/each}
+					</select>
+					<input name="o_label" class="input h-11 w-full placeholder:text-dim" placeholder={offerKind === 'THEME' ? '80s night' : 'Half-price cocktails'} aria-label="Offer" />
+				</div>
+				<div class="grid grid-cols-2 gap-2">
+					<input name="o_condition" class="input h-11 w-full placeholder:text-dim" placeholder="before 9pm" aria-label="Condition" />
+					<label class="flex items-center gap-2 text-xs">until <input type="date" name="o_until" class="input h-11 w-full" aria-label="Last day" /></label>
+				</div>
+			</fieldset>
 			<label class="block">
 				<span class="text-xs font-medium text-fg">Event name — blank: {namePlaceholder}</span>
 				<input name="name" class="input placeholder:text-dim h-11 w-full" placeholder={namePlaceholder} />

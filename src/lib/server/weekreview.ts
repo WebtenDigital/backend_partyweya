@@ -25,6 +25,7 @@ import { clashesOn, noteClashes } from './clashes.js';
 import { clashNote } from '../build/actsOn.js';
 import { firstRun, isoDay, mondayOf, standingRule, type StandingRule } from '../build/add.js';
 import { toE164 } from '../phones.js';
+import { offerFrom } from '../build/fact.js';
 import {
 	addedLine,
 	bills,
@@ -134,7 +135,8 @@ export async function weekNights(week: string, db: Tx = prisma): Promise<NightRo
 
 /** This week's settlements, keyed as the nights are. A flyer handled ("Lead from this flyer") isn't a sender's word: left out. */
 async function weekSettlements(week: string, db: Tx): Promise<Settlement[]> {
-	const rows = await db.inboxSettlement.findMany({ where: { week: asDate(week), senderKind: { not: 'flyer' }, action: { not: 'EVIDENCE' } }, orderBy: { appliedAt: 'asc' } });
+	// A flyer's evidence and an added offer aren't a sender's account of a night: neither settles nor applies a block.
+	const rows = await db.inboxSettlement.findMany({ where: { week: asDate(week), senderKind: { not: 'flyer' }, action: { notIn: ['EVIDENCE', 'OFFER'] } }, orderBy: { appliedAt: 'asc' } });
 	return rows.map((s) => ({
 		senderPhone: s.senderPhone,
 		senderKind: s.senderKind as Sender['kind'],
@@ -616,6 +618,61 @@ export async function applyForm(f: FormData) {
 	let written = 0;
 	for (const [phone, choices] of byPhone) written += await applyBlock(week, phone, choices);
 	return written;
+}
+
+/**
+ * "Add offer" on a venue's night: an offer the venue named in its reply —
+ * on that date, or every week on a standing night. The venue's word, so it
+ * counts as heard (the offer's own confirmation); the night's own state
+ * doesn't move. Recorded as an OFFER settlement with the messages as evidence.
+ */
+export async function addOffer(week: string, phone: string, key: string, input: ReturnType<typeof offerFrom>): Promise<{ message: string }> {
+	if ('error' in input) throw new Invalid(input.error);
+	const review = await loadReview(week, { phone });
+	const block = review.blocks.find((b) => b.sender.phone === phone);
+	if (!block) throw new Invalid('That sender has nothing this week.');
+	const { sender } = block;
+	if (sender.kind !== 'venue') throw new Invalid('Offers are the venue’s to say — add one from a venue’s reply.');
+	const row = block.rows.find((r) => r.key === key);
+	if (!row) throw new Invalid('A night changed since the page loaded — reload and try again.');
+	if (row.venueId !== sender.id) throw new Invalid(`${row.eventName} isn’t at ${sender.name}.`);
+	if (sender.via !== 'contact' || !sender.person)
+		throw new Invalid(`${sender.name}’s word settles a night only from a number attached by hand with a person on it — this one can only add leads.`);
+	const everyWeek = !!row.residencyId && input.scope === 'weekly';
+	const now = new Date();
+	const done = await prisma.$transaction(async (tx) => {
+		const night = row.residencyId
+			? { residencyId: row.residencyId, date: row.date, dateConfirmed: row.state === 'confirmed', everyWeek }
+			: { occurrenceId: row.occurrenceId! };
+		const r = await settle.addOfferToNight(tx, night, input, { reported: 'OWNER', now, by: CALLER_NAME, heard: true });
+		await tx.inboxSettlement.create({
+			data: {
+				week: asDate(week),
+				senderPhone: sender.phone,
+				senderKind: sender.kind,
+				residencyId: row.residencyId,
+				occurrenceId: row.residencyId ? null : row.occurrenceId,
+				date: asDate(row.date),
+				action: 'OFFER',
+				value: { offer: { kind: input.kind, label: input.label, condition: input.condition, until: input.until }, everyWeek, added: r.added } as never,
+				messageIds: block.messageIds,
+				appliedBy: CALLER_NAME
+			}
+		});
+		return r;
+	});
+	const what = `${input.kind === 'THEME' ? 'Theme: ' : ''}${input.label}${input.condition ? `, ${input.condition}` : ''}`;
+	if (!done.added) return { message: `${row.eventName} already has “${what}” — nothing added.` };
+	return { message: `Offer added to ${row.eventName}: ${what} — ${everyWeek ? 'every week' : `${shortDate(row.date)} only`}${input.until ? `, until ${shortDate(input.until)}` : ''}.` };
+}
+
+export async function offerForm(f: FormData) {
+	const s = (k: string) => String(f.get(k) ?? '').trim() || null;
+	const week = s('week');
+	const phone = s('phone');
+	const key = s('key');
+	if (!week || !phone || !key) throw new Invalid('Which week, whose reply, and which night?');
+	return addOffer(week, phone, key, offerFrom({ kind: s('o_kind'), label: s('o_label'), condition: s('o_condition'), until: s('o_until'), scope: s('o_scope') }));
 }
 
 const REPEATS = new Set<Repeat>(['once', 'weekly', 'fortnightly', 'monthly']);

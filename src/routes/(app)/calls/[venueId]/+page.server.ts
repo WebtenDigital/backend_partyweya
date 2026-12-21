@@ -343,8 +343,9 @@ export const actions: Actions = {
 					// Acts that take turns already say who's on each week: never both (Residency_rotation_check).
 					const rotatingAct = rule.rotation.length ? false : f.has('s_rotating') ? f.get('s_rotating') === '1' : rule.rotatingAct;
 					const resident = sLineup?.length ? sLineup : rule.lineup;
-					// This week's act on a rotating night: that date's, never the rule's.
-					const guest = rotatingAct ? (lineupFrom(f, 's_guest') ?? []) : [];
+					// This week's act on a rotating night, or a guest beside the resident: that date's, never the rule's.
+					// Acts that take turns name theirs through the turn instead.
+					const guest = rule.rotation.length ? [] : (lineupFrom(f, 's_guest') ?? []);
 					const thisWeek = addDays(isWeek(week) ? week : nextMonday(today), rule.dayOfWeek - 1);
 					// Question 5, asked only while the category is still an inference.
 					const category = oneOf(Category, text(f, 's_category'), 'category');

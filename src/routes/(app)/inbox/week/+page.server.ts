@@ -3,7 +3,7 @@
 
 import { fail, redirect } from '@sveltejs/kit';
 import { prisma } from '#lib/server/prisma.js';
-import { addForm, applyForm, loadReview, venueNights } from '#lib/server/weekreview.js';
+import { addForm, applyForm, offerForm, loadReview, venueNights } from '#lib/server/weekreview.js';
 import { failureMessage } from '#lib/server/forms.js';
 import { flyerContext, flyerFrom, leadFromFlyer, skipFlyer, unskipFlyer } from '#lib/server/flyer.js';
 import { defaultWeek } from '#lib/inbox/weekreview.js';
@@ -38,6 +38,7 @@ const run = async (fn: () => Promise<unknown>) => {
 export const actions: Actions = {
 	apply: async ({ request }) => run(async () => applyForm(await request.formData())),
 	add: async ({ request }) => run(async () => addForm(await request.formData())),
+	offer: async ({ request }) => run(async () => offerForm(await request.formData())),
 	flyer: async ({ request }) => run(async () => leadFromFlyer(flyerFrom(await request.formData()))),
 	skip: async ({ request }) =>
 		run(async () => {

@@ -33,6 +33,7 @@
 	// `confirm`: the offer's own confirmation — new ones are confirmed by being
 	// heard; an existing one only when the caller ticks it as still on.
 	import { dayHeading, shortDate } from '#lib/build/week.js';
+	import { OFFER_KINDS } from '#lib/build/fact.js';
 
 	let {
 		perks = [],
@@ -52,7 +53,7 @@
 		confirm?: boolean;
 	} = $props();
 
-	const KINDS = ['FOOD', 'DRINK', 'ENTRY', 'OTHER'];
+	const KINDS = OFFER_KINDS;
 	// "Anything that comes with it?" — "no" is an answer, recorded, so it isn't asked again next call.
 	let none = $state(false);
 	const offered = $derived(rows.some((r) => r.label.trim()));

@@ -357,7 +357,7 @@
 									{:else if rotating}
 										“Who’s on this week?”
 									{:else if residency?.lineup.length}
-										“Still {residency.lineup.join(', ')}?”
+										“Still {residency.lineup.join(', ')}? Anyone joining them this week?”
 									{:else}
 										“Who plays — is there a resident act, or is it different every week?”
 									{/if}
@@ -395,11 +395,11 @@
 										onclick={() => (rotating = !rotating)}>{rotating ? '✓ ' : ''}Different act every week</button
 									>
 								{/if}
-								{#if rotating && thisWeek}
-									<!-- Asked every week. It goes on that date, never the standing night: the rule must not collect names. -->
+								{#if !takesTurns && thisWeek}
+									<!-- This week's act, or a guest beside the resident: on that date only, never the standing night — the rule must not collect names. -->
 									<div class="field">
-										<span>This week’s act — {dayHeading(thisWeek)}<NotAsked when={!thisWeeksAct.length} /></span>
-										<LineupInput bind:this={guestEl} name="s_guest" value={[]} bind:names={guest} suggestions={data.suggestions} placeholder={thisWeeksAct.length ? `on file: ${thisWeeksAct.join(', ')}` : 'Named — or it transfers nothing'} onresolved={() => formEl.requestSubmit()} />
+										<span>{rotating ? 'This week’s act' : 'A guest this week — on this date’s lineup only'} — {dayHeading(thisWeek)}{#if rotating}<NotAsked when={!thisWeeksAct.length} />{/if}</span>
+										<LineupInput bind:this={guestEl} name="s_guest" value={[]} bind:names={guest} suggestions={data.suggestions} placeholder={thisWeeksAct.length ? `on file: ${thisWeeksAct.join(', ')}` : rotating ? 'Named — or it transfers nothing' : 'Nobody extra — leave it blank'} onresolved={() => formEl.requestSubmit()} />
 									</div>
 								{/if}
 							</div>

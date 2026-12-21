@@ -7,7 +7,10 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPrisma, type Tx } from '../src/lib/server/db.ts';
 import { addDays, kampalaToday, nextMonday } from '../src/lib/build/week.ts';
-import { applyBlock, addNight, loadReview, whyByVenue, type AddInput } from '../src/lib/server/weekreview.ts';
+import { applyBlock, addNight, addOffer, loadReview, whyByVenue, type AddInput } from '../src/lib/server/weekreview.ts';
+import { loadWeek } from '../src/lib/server/register.ts';
+import { oneFact } from '../src/lib/build/fact.ts';
+import { offerFrom } from '../src/lib/build/fact.ts';
 import type { Choice } from '../src/lib/inbox/weekreview.ts';
 import { venueNote } from '../src/lib/server/import.ts';
 import { use, reset, disconnect } from './support/prisma.ts';
@@ -434,4 +437,43 @@ test('A Sunday start date makes a Sunday night — weekly and fortnightly — an
 			/already has ZZ Hall Sundays/
 		);
 		assert.equal(await tx.residency.count({ where: { venueId: 'zz-wr-hall', dayOfWeek: 6 } }), 0, 'no Saturday copy');
+	}));
+
+const offer = (o: Partial<Parameters<typeof offerFrom>[0]> = {}) => offerFrom({ kind: 'DRINK', label: 'Half-price cocktails', condition: 'before 9pm', until: null, scope: 'date', ...o });
+
+test('Add offer: the venue’s word on that date’s row, in the state the date reads; an OFFER settlement with its messages; the one fact reads it', () =>
+	rolledBack(async (tx) => {
+		const ids = await seed(tx);
+		const out = await addOffer(week, OWNER, key.sat, offer());
+		assert.match(out.message, /^Offer added to ZZ Saturday Session: Half-price cocktails, before 9pm — .* only\.$/);
+		const o = await dated(tx, R2, sat);
+		assert.equal(o!.status, 'LEAD'); //                           unconfirmed before, unconfirmed after
+		const [p] = await tx.perk.findMany({ where: { occurrenceId: o!.id } });
+		assert.deepEqual([p.kind, p.label, p.condition, p.confirmedBy !== null], ['DRINK', 'Half-price cocktails', 'before 9pm', true]); // heard from the venue
+		assert.equal(await tx.perk.count({ where: { residencyId: R2 } }), 0, 'this date only: the standing night untouched');
+		const [s] = await settlements(tx, OWNER);
+		assert.deepEqual([s.action, s.senderKind, s.residencyId, s.date.toISOString().slice(0, 10)], ['OFFER', 'venue', R2, sat]);
+		assert.deepEqual(s.messageIds, ids.owner);
+		// The one fact, as the build pages read it.
+		const row = (await loadWeek(week, tx)).rows.find((r) => r.key === o!.id);
+		assert.deepEqual(oneFact(row!), { kind: 'offer', text: 'Half-price cocktails, before 9pm' });
+		// Not an Apply: the review still has the block to settle.
+		const review = await loadReview(week, { phone: OWNER }, tx);
+		assert.ok(review.blocks.some((b) => b.sender.phone === OWNER));
+		// The same offer again isn't added twice.
+		assert.match((await addOffer(week, OWNER, key.sat, offer())).message, /already has/);
+		assert.equal(await tx.perk.count({ where: { occurrenceId: o!.id } }), 1);
+	}));
+
+test('Add offer every week goes on the standing night; a theme too; an act, a nameless number, another venue’s night are refused', () =>
+	rolledBack(async (tx) => {
+		await seed(tx);
+		await addOffer(week, OWNER, key.fri, offer({ kind: 'THEME', label: '80s night', condition: null, scope: 'weekly' }));
+		assert.deepEqual((await tx.perk.findMany({ where: { residencyId: R1 } })).map((p) => [p.kind, p.label]), [['THEME', '80s night']]);
+		assert.equal(await dated(tx, R1, fri), null, 'every week: no dated row');
+		await assert.rejects(addOffer(week, ACT, key.fri, offer()), /venue’s to say/);
+		await assert.rejects(addOffer(week, NAMELESS, key.sat, offer()), /can only add leads/);
+		await assert.rejects(addOffer(week, OWNER, key.wed, offer()), /reload and try again/);
+		await assert.rejects(addOffer(week, OWNER, key.sat, offer({ label: '' })), /What the offer is/);
+		assert.equal(await tx.inboxSettlement.count({ where: { senderPhone: { in: [ACT, NAMELESS] } } }), 0);
 	}));

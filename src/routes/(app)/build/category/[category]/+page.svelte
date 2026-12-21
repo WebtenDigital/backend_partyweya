@@ -4,6 +4,7 @@
 	// time, never by preference and never by who paid. Its own two checks, not
 	// the Sunday gate: a start time on every entry, nothing unconfirmed listed.
 	import HomeLogo from '#lib/components/HomeLogo.svelte';
+	import { oneFact } from '#lib/build/fact.js';
 	import { paidLabel } from '#lib/build/paid.js';
 	import GlobalSearch from '#lib/components/GlobalSearch.svelte';
 	import { categoryLabel } from '#lib/build/categories.js';
@@ -77,6 +78,8 @@
 							<!-- Paid on this date (paid.ts): its own line, plain text — information, never a rank. -->
 							{#if paidLabel(r.paid)}<p class="font-mono text-xs text-dated" data-paid title="Paid client on this date — included, never reordered">{paidLabel(r.paid)}</p>{/if}
 							{#if r.billing}<p class="text-sm text-dim">{r.billing}</p>{/if}
+							<!-- The one fact (fact.ts): its own line, after the billing. -->
+							{#if oneFact(r)}<p class="text-sm text-chill" data-fact>One fact: {oneFact(r)?.text}</p>{/if}
 						</div>
 						<div class="font-mono text-xs sm:text-right">
 							<p>{r.startTime}{r.endTime ? `–${r.endTime}` : ''} · {r.price.entry ?? 'no price'}</p>

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { attendanceVerdict, vouchExpiry, vouchState } from '#lib/build/vouch.js';
+	import { oneFact } from '#lib/build/fact.js';
 	import HomeLogo from '#lib/components/HomeLogo.svelte';
 	import ThisWeek from '#lib/components/ThisWeek.svelte';
 	import Visits from '#lib/components/Visits.svelte';
@@ -243,6 +244,7 @@
 									<p class="mt-0.5 text-fg/70">{r.venue.name}</p>
 									<p class="font-mono text-[10px] tracking-wider text-dim">{r.venue.zone ?? 'UNZONED'}</p>
 									{#if r.billing}<p class="mt-1 text-xs text-fg/80">{r.billing}</p>{/if}
+									{#if oneFact(r)}<p class="mt-1 text-xs text-chill" data-fact>One fact: {oneFact(r)?.text}</p>{/if}
 									<div class="mt-1 flex flex-wrap items-center gap-1">
 										{#each r.perks as p, i (i)}
 												{@const ending = p.activeUntil != null && p.activeUntil <= data.weekEnd}

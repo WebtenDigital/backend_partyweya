@@ -79,7 +79,7 @@ const said = (o: { lineup?: string[]; startTime?: string | null; price?: string 
 
 test('attach + add: only what the night lacks — acts not billed, a start or a price it has none of', () => {
 	const a = flyerAdds(file(), said({ lineup: ['fauti band', 'Heaven Sam', 'Heaven  Sam'], startTime: '21:00', price: 'Entry 20K', amounts: [20000] }));
-	assert.deepEqual(a, { acts: ['Heaven Sam'], startTime: '21:00', price: 'Entry 20K', differs: [] }); // Fauti billed already; Heaven Sam once
+	assert.deepEqual(a, { acts: ['Heaven Sam'], startTime: '21:00', price: 'Entry 20K', offer: null, differs: [] }); // Fauti billed already; Heaven Sam once
 	assert.equal(attachAddLabel(a), 'Attach + add Heaven Sam to the lineup, the start time (21:00) and the price (Entry 20K)');
 	assert.equal(attachAddLabel(flyerAdds(file(), said({ lineup: ['Heaven Sam'] }))), 'Attach + add Heaven Sam to the lineup');
 	// An act that takes turns there is billed already.
@@ -102,4 +102,14 @@ test('attach + add: never over what the night has — a different start or price
 	assert.deepEqual(flyerAdds(file({ priced: true, amounts: [50000, 20000] }), said({ price: 'Entry 20K; VIP 50K', amounts: [20000, 50000] })).differs, []);
 	// A price it has as a gate fee only (no rows) still counts as having one: words that don't read as prices are a difference.
 	assert.deepEqual(flyerAdds(file({ priced: true }), said({ price: 'Free before 10' })).differs, ['price on the flyer: Free before 10']);
+});
+
+test('attach + add: an offer the night lacks is offered; one it has (same type and wording) is not', () => {
+	const offer = { kind: 'DRINK', label: 'Half-price cocktails', condition: 'before 9pm', until: null };
+	const had = file({ offers: [{ kind: 'DRINK', label: 'half-price  cocktails' }] });
+	assert.equal(flyerAdds(had, said({ ...{}, lineup: [] , offer } as never)).offer, null);
+	const a = flyerAdds(file({ offers: [{ kind: 'FOOD', label: 'Half-price cocktails' }] }), { ...said(), offer });
+	assert.deepEqual(a.offer, offer); // another type with the same words is another offer
+	assert.equal(attachAddLabel(a), 'Attach + add the offer (Half-price cocktails)');
+	assert.equal(attachAddLabel(flyerAdds(file(), { ...said({ lineup: ['Heaven Sam'] }), offer: { kind: 'THEME', label: '80s night', condition: null, until: null } })), 'Attach + add Heaven Sam to the lineup and the theme (80s night)');
 });

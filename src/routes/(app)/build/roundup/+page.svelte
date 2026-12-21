@@ -258,6 +258,7 @@
 													{/if}
 													<p class="font-semibold">{e.eventName}</p>
 													<p class="text-sm">{e.venue}{e.zone ? ` · ${zoneLabel(e.zone)}` : ''}</p>
+													{#if e.fact}<p class="text-xs text-chill" data-fact>One fact: {e.fact}</p>{/if}
 													<p class="font-mono text-xs">
 														{e.startTime}{e.price ? ` · ${e.price}` : ''} · <span class={REGISTER_TONE[e.register]}>{REGISTER_LABEL[e.register]}</span>
 													</p>
