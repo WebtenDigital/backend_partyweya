@@ -841,6 +841,7 @@ model InboxSettlement {
   messageIds   String[]     @default([]) // the InboxMessages it came from: the evidence
   appliedAt    DateTime     @default(now())
   appliedBy    String //                CALLER_NAME
+  suggestionId String? //               the InboxSuggestion it came from (stage 2), if any — ACCEPTED as suggested, or EDITED first
 
   @@index([week, senderPhone])
   @@index([occurrenceId])
@@ -884,6 +885,88 @@ model InboxMedia {
   @@index([status])
   @@index([sha256])
   @@index([expiresAt])
+}
+
+// ─────────────────────────────────────────────────────────────────────
+//  SUGGESTIONS — stage 2: Claude reads one sender's week of messages and
+//  stored flyers and pre-fills the week review. A suggestion is a pre-fill,
+//  never a write: nothing reaches the register until Apply, which goes
+//  through settle.ts exactly as a hand-made choice does and records the
+//  suggestion on its InboxSettlement. One run per sender per read; a re-run
+//  replaces that sender's OPEN and STALE suggestions, and keeps the rest
+//  (ACCEPTED / EDITED / DISMISSED) as history. Internal only: RLS on, no grants.
+// ─────────────────────────────────────────────────────────────────────
+
+enum SuggestAction {
+  CONFIRM
+  TIME //       confirm + time
+  PRICE //      set price (free included)
+  LINEUP //     this week's lineup / who's on
+  OFF //        off this week
+  REMOVE //     no longer plays here
+  ADD //        a night the register doesn't have (no target)
+  OFFER //      an offer or theme on a night
+  FLYER_LEAD // a collector's flyer: "Lead from this flyer", pre-filled
+}
+
+enum SuggestConfidence {
+  EXACT
+  LIKELY
+  UNSURE
+}
+
+enum SuggestStatus {
+  OPEN
+  ACCEPTED //  applied as suggested
+  EDITED //    applied after a change
+  DISMISSED
+  STALE //     the sender wrote again after the run: re-read
+}
+
+model InboxSuggestionRun {
+  id               String            @id @default(cuid())
+  contactPhone     String //            E.164 — the sender (InboxContact's key; a register match has no contact row)
+  week             DateTime          @db.Date // the Monday
+  lastMessageId    String? //           the newest of the sender's messages the run read
+  lastMessageAt    DateTime?
+  model            String
+  inputTokens      Int               @default(0) // uncached input
+  outputTokens     Int               @default(0)
+  cacheReadTokens  Int               @default(0)
+  cacheWriteTokens Int               @default(0)
+  costUsd          Float             @default(0) // estimated from the token counts
+  notes            String[]          @default([]) // "for YSM": not actions — and "couldn't use: …" from the server checks
+  mediaSent        Int               @default(0)
+  mediaOmitted     Int               @default(0) // stored flyers past the 8 sent
+  error            String? //           the run failed: "Couldn't read — retry"
+  startedAt        DateTime          @default(now())
+  finishedAt       DateTime?
+  suggestions      InboxSuggestion[]
+
+  @@index([week, contactPhone])
+}
+
+model InboxSuggestion {
+  id                 String             @id @default(cuid())
+  week               DateTime           @db.Date
+  contactPhone       String
+  run                InboxSuggestionRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  runId              String
+  residencyId        String? //           the row it belongs to: a standing night's date…
+  occurrenceId       String? //           …or a dated night; both null for a new night or a flyer
+  date               DateTime?          @db.Date
+  action             SuggestAction
+  payload            Json //               the values the action's form needs
+  confidence         SuggestConfidence
+  reason             String
+  evidenceMessageIds String[]           @default([])
+  status             SuggestStatus      @default(OPEN)
+  dismissReason      String?
+  decidedAt          DateTime? //         accepted, edited or dismissed
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  @@index([week, contactPhone, status])
 }
 
 // ─────────────────────────────────────────────────────────────────────

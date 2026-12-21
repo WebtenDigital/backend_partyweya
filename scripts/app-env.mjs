@@ -24,7 +24,7 @@ registerHooks({
 		if (specifier === '$app/env/private') {
 			// Scripts use the session pooler, as migrations do.
 			const env = { ...process.env, DATABASE_URL: process.env.DIRECT_URL ?? process.env.DATABASE_URL };
-			const names = ['DATABASE_URL', 'CALLER_NAME', 'PUBLIC_SUPABASE_URL', 'SUPABASE_SECRET_KEY', 'CRON_SECRET', 'TELNYX_PUBLIC_KEY', 'ADMIN_PASSWORD', 'SESSION_SECRET'];
+			const names = ['DATABASE_URL', 'CALLER_NAME', 'PUBLIC_SUPABASE_URL', 'SUPABASE_SECRET_KEY', 'CRON_SECRET', 'TELNYX_PUBLIC_KEY', 'ADMIN_PASSWORD', 'SESSION_SECRET', 'ANTHROPIC_API_KEY', 'SUGGEST_MODEL'];
 			const value = (k) => (env[k] ?? '').trim().replace(k === 'PUBLIC_SUPABASE_URL' ? /\/+$/ : '', '');
 			const src = names.map((k) => `export const ${k} = ${JSON.stringify(value(k))};`).join('');
 			return { url: `data:text/javascript,${encodeURIComponent(src)}`, shortCircuit: true };

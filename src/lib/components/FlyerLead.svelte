@@ -29,16 +29,19 @@
 
 	// svelte-ignore state_referenced_locally — the overlay is re-keyed per flyer
 	let source = $state(defaultSource(data.own.includes(flyer.phone)));
+	// A collector-flyer suggestion fills the form; every field stays editable. The overlay is re-keyed per flyer.
+	// svelte-ignore state_referenced_locally
+	const pre = flyer.prefill;
 	let venueQuery = $state('');
-	let venueId = $state<string | null>(null);
-	let adding = $state(false);
-	let newVenue = $state('');
+	let venueId = $state<string | null>(pre?.venueId ?? null);
+	let adding = $state(!!pre && !pre.venueId);
+	let newVenue = $state(pre && !pre.venueId ? pre.venueName : '');
 	let newZone = $state('');
-	let repeat = $state<'once' | 'weekly' | 'fortnightly' | 'monthly'>('once');
-	let date = $state('');
-	let category = $state('');
-	let names = $state<string[]>([]);
-	let offerKind = $state('DRINK');
+	let repeat = $state<'once' | 'weekly' | 'fortnightly' | 'monthly'>(pre?.repeat ?? 'once');
+	let date = $state(pre?.date ?? '');
+	let category = $state(pre?.category ?? '');
+	let names = $state<string[]>(pre?.acts ?? []);
+	let offerKind = $state(pre?.offer?.kind ?? 'DRINK');
 	let error = $state<string | null>(null);
 	type Dupe = { key: string; line: string; name: string; href: string; addLabel: string | null; differs: string[] };
 	let duplicates = $state<Dupe[]>([]);
@@ -127,6 +130,8 @@
 				<button type="button" class="btn" onclick={close}>Close</button>
 			</div>
 			<p class="text-xs text-dim">Saved as a lead and put on the call list.</p>
+			{#if pre}<p class="rounded border border-chill/40 bg-chill/5 px-2 py-1 text-xs">Filled from Claude’s reading of the flyer — check it against the flyer before saving.</p>
+				<input type="hidden" name="suggestionId" value={pre.suggestionId} />{/if}
 			<input type="hidden" name="mediaId" value={flyer.mediaId} />
 			<input type="hidden" name="attachTo" value={attachTo} />
 			<input type="hidden" name="addToNight" value={addToNight} />
@@ -192,7 +197,7 @@
 				</label>
 				<label class="block">
 					<span class="text-xs font-medium text-fg">Start time</span>
-					<input type="time" name="start" class="input placeholder:text-dim h-11 w-full" />
+					<input type="time" name="start" value={pre?.startTime ?? ''} class="input placeholder:text-dim h-11 w-full" />
 				</label>
 				<label class="block">
 					<span class="text-xs font-medium text-fg">Register</span>
@@ -204,7 +209,7 @@
 				</label>
 				<label class="block">
 					<span class="text-xs font-medium text-fg">Price, as the flyer says it</span>
-					<input name="price" class="input placeholder:text-dim h-11 w-full" placeholder="Entry 20K; VIP 50K" />
+					<input name="price" value={pre?.price ?? ''} class="input placeholder:text-dim h-11 w-full" placeholder="Entry 20K; VIP 50K" />
 				</label>
 			</div>
 
@@ -219,16 +224,16 @@
 					<select name="o_kind" bind:value={offerKind} class="input h-11 w-full" aria-label="Kind of offer">
 						{#each OFFER_KINDS as k (k)}<option value={k}>{k}</option>{/each}
 					</select>
-					<input name="o_label" class="input h-11 w-full placeholder:text-dim" placeholder={offerKind === 'THEME' ? '80s night' : 'Half-price cocktails'} aria-label="Offer" />
+					<input name="o_label" value={pre?.offer?.label ?? ''} class="input h-11 w-full placeholder:text-dim" placeholder={offerKind === 'THEME' ? '80s night' : 'Half-price cocktails'} aria-label="Offer" />
 				</div>
 				<div class="grid grid-cols-2 gap-2">
-					<input name="o_condition" class="input h-11 w-full placeholder:text-dim" placeholder="before 9pm" aria-label="Condition" />
-					<label class="flex items-center gap-2 text-xs">until <input type="date" name="o_until" class="input h-11 w-full" aria-label="Last day" /></label>
+					<input name="o_condition" value={pre?.offer?.condition ?? ''} class="input h-11 w-full placeholder:text-dim" placeholder="before 9pm" aria-label="Condition" />
+					<label class="flex items-center gap-2 text-xs">until <input type="date" name="o_until" value={pre?.offer?.until ?? ''} class="input h-11 w-full" aria-label="Last day" /></label>
 				</div>
 			</fieldset>
 			<label class="block">
 				<span class="text-xs font-medium text-fg">Event name — blank: {namePlaceholder}</span>
-				<input name="name" class="input placeholder:text-dim h-11 w-full" placeholder={namePlaceholder} />
+				<input name="name" value={pre?.name ?? ''} class="input placeholder:text-dim h-11 w-full" placeholder={namePlaceholder} />
 			</label>
 			<div class="grid grid-cols-2 gap-2">
 				<label class="block">

@@ -35,6 +35,14 @@ export const variables = defineEnvVars({
 		description: 'Vercel sends it as "Authorization: Bearer …" to the daily cron (/api/cron/inbox-media). Optional: without it the cron refuses.',
 		schema: (value: string | undefined) => value?.trim() ?? ''
 	},
+	ANTHROPIC_API_KEY: {
+		description: 'Anthropic API key, server only: "Read replies" on /inbox/week (stage 2). Optional: without it reading is off and the week review works by hand.',
+		schema: (value: string | undefined) => value?.trim() ?? ''
+	},
+	SUGGEST_MODEL: {
+		description: 'The Claude model that reads the week’s replies. Default claude-sonnet-5-5.',
+		schema: (value: string | undefined) => value?.trim() || 'claude-sonnet-5-5'
+	},
 	SESSION_SECRET: {
 		description: 'HMAC key for the session cookie; rotate it to log everyone out',
 		schema: required('SESSION_SECRET', 32)

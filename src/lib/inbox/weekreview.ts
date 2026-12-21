@@ -54,6 +54,10 @@ export interface NightRow {
 	rotation: string[]; //       acts that take turns on its standing night (empty: none)
 	turn: string | null; //      whose turn the date is by the order — the billing may differ (a swap)
 	clashes?: string[]; //       "Fauti Band is also on at Jolly Court Hotel this date"
+	area?: string | null; //     the venue's zone
+	category?: string;
+	price?: string | null; //    as published that date: "20K", "Free"; null — not asked yet
+	offers?: string[]; //        running offers and themes: "DRINK: Half-price cocktails, before 9pm"
 }
 
 /** The night a settlement or a write is about. */
@@ -211,20 +215,13 @@ export const strongestWhy = (whys: (Why | null)[]): Why | null =>
 
 // ─── Choices, suggestions, applying ─────────────────────────────────────
 
-/** Stage 2 will fill this from the message; nothing does yet. */
-export interface Suggestion {
-	action: Action;
-	value?: string;
-	reason: string;
-	tick: boolean;
-}
-
 export interface Choice {
 	key: string;
 	action: Action | null;
 	value: string; //   a time "21:00", a price "Entry 20K", a lineup "A, B"
 	scope: 'date' | 'standing'; // a time: this week only, or the standing night's
 	ticked: boolean;
+	suggestionId?: string | null; // the suggestion it was filled from (stage 2), recorded on the settlement
 }
 
 const ACTION_WORD: Record<Action, string> = {
@@ -246,24 +243,12 @@ export function actionLabel(a: Action, row: Pick<NightRow, 'residencyId' | 'rota
 	return turn ? `not their turn — night stays on (${turn}’s turn)` : actionWord(a);
 }
 
-/** A row's starting choice: what's suggested, pre-ticked when the suggestion says so — otherwise nothing chosen. */
-export function initialChoice(row: Pick<NightRow, 'key' | 'startTime'>, suggestion?: Suggestion | null): Choice {
-	return {
-		key: row.key,
-		action: suggestion?.action ?? null,
-		value: suggestion?.value ?? (suggestion?.action === 'TIME' ? (row.startTime ?? '') : ''),
-		scope: 'date',
-		ticked: !!suggestion?.tick
-	};
-}
-
-/** "Suggested: confirm + time 22:00 · the act says doors at ten" */
-export const suggestionLine = (s: Suggestion) => `Suggested: ${actionWord(s.action)}${s.value ? ` ${s.value}` : ''} · ${s.reason}`;
-
 /** What "Apply" writes: every ticked row with an action — and only those. Unticked rows and Leave-less silence write nothing. */
-export type Planned = { key: string; action: Action; value: string; scope: 'date' | 'standing' };
+export type Planned = { key: string; action: Action; value: string; scope: 'date' | 'standing'; suggestionId?: string | null };
 export function planApply(choices: Choice[]): Planned[] {
-	return choices.filter((c) => c.ticked && c.action).map((c) => ({ key: c.key, action: c.action!, value: c.value.trim(), scope: c.scope }));
+	return choices
+		.filter((c) => c.ticked && c.action)
+		.map((c) => ({ key: c.key, action: c.action!, value: c.value.trim(), scope: c.scope, ...(c.suggestionId && { suggestionId: c.suggestionId }) }));
 }
 
 /** A block is settled when every night in it has been settled — or deliberately left — by this sender this week. */

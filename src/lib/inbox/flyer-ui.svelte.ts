@@ -18,11 +18,26 @@ export interface FlyerData {
 	zones: string[];
 	suggestions: Suggestion[];
 }
+/** What a collector-flyer suggestion (stage 2) fills the form with — checked against the flyer before saving. */
+export interface FlyerPrefill {
+	suggestionId: string;
+	venueId: string | null;
+	venueName: string;
+	repeat: 'once' | 'weekly';
+	date: string;
+	startTime: string | null;
+	price: string | null;
+	acts: string[];
+	name: string | null;
+	category: string | null;
+	offer: { kind: string; label: string; condition: string | null; until: string | null } | null;
+}
 export interface OpenFlyer {
 	mediaId: string;
 	phone: string;
 	view: 'image' | 'pdf' | 'file';
 	caption: string | null;
+	prefill?: FlyerPrefill;
 }
 
 export class FlyerUi {

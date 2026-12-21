@@ -1,7 +1,7 @@
 <script lang="ts" module>
-	import type { Action, Marker, NightRow, Sender, Suggestion, Why } from '#lib/inbox/weekreview.js';
+	import type { Action, Marker, NightRow, Sender, Why } from '#lib/inbox/weekreview.js';
 	import type { MediaRow } from '#lib/inbox/media.js';
-	export type PanelRow = NightRow & { marker: Marker; why: Why | null; suggestion?: Suggestion | null };
+	export type PanelRow = NightRow & { marker: Marker; why: Why | null };
 	export type PanelMessage = {
 		row: { id: string; kind: string; direction: string; text: string | null; caption: string | null; sentAt: string; media?: MediaRow | null };
 		text: string | null;
@@ -19,8 +19,10 @@
 	// action per night, tick it, apply. Every write is a click, checked again on the
 	// server (the claim rules), and nothing is sent. Shared by /inbox/week and a
 	// thread's own page.
-	import { enhance } from '$app/forms';
+	import { enhance, deserialize } from '$app/forms';
 	import type { ActionResult } from '$app/forms';
+	import { invalidateAll } from '$app/navigation';
+	import { choiceFrom, chip, fillsRow, type RunView, type SuggestionView } from '#lib/inbox/suggest.js';
 	import {
 		actionsFor,
 		actionLabel,
@@ -29,9 +31,7 @@
 		bills,
 		clashLine,
 		clashes,
-		initialChoice,
 		joinLabel,
-		suggestionLine,
 		type Choice,
 		type VenueNight,
 		type Wanted
@@ -50,15 +50,72 @@
 		blocks,
 		week,
 		venues,
-		nights
-	}: { blocks: PanelBlock[]; week: string; venues: { id: string; name: string; zoneName: string | null }[]; nights: VenueNight[] } = $props();
+		nights,
+		suggestions = {},
+		runs = {},
+		reader = null
+	}: {
+		blocks: PanelBlock[];
+		week: string;
+		venues: { id: string; name: string; zoneName: string | null }[];
+		nights: VenueNight[];
+		// Stage 2: Claude's reading of each sender's week, by phone — a pre-fill, never a write.
+		suggestions?: Record<string, SuggestionView[]>;
+		runs?: Record<string, RunView>;
+		reader?: { status: Record<string, string>; reread: (phone: string) => void } | null;
+	} = $props();
 
-	// The choices, per night per sender — seeded from a suggestion when there is one (stage 2).
+	// The choices, per night per sender — filled from an open suggestion when there is one (stage 2).
 	const id = (b: PanelBlock, r: PanelRow) => `${b.sender.phone}|${r.key}`;
+	const mine = (b: PanelBlock) => suggestions[b.sender.phone] ?? [];
+	const rowSuggestion = (b: PanelBlock, r: PanelRow) => mine(b).find((s) => s.key === r.key && fillsRow(s)) ?? null;
+	const rowOffers = (b: PanelBlock, r: PanelRow) => mine(b).filter((s) => s.key === r.key && s.action === 'OFFER');
+	const newNights = (b: PanelBlock) => mine(b).filter((s) => s.action === 'ADD');
 	let choices = $state<Record<string, Choice>>({});
 	$effect.pre(() => {
-		for (const b of blocks) for (const r of b.rows) if (!choices[id(b, r)]) choices[id(b, r)] = initialChoice(r, r.suggestion);
+		for (const b of blocks)
+			for (const r of b.rows) {
+				const k = id(b, r);
+				const s = rowSuggestion(b, r);
+				const open = s?.status === 'OPEN' ? s.id : null;
+				const c = choices[k];
+				// A fresh read refills a row nobody has chosen on, or one still holding an older suggestion.
+				if (!c || ((c.suggestionId ?? null) !== open && (!c.action || c.suggestionId))) choices[k] = choiceFrom(r.key, s);
+			}
 	});
+
+	// "from: Mon 09:12" — the message a suggestion came from, lit up on the left.
+	let lit = $state<string | null>(null);
+	function show(messageId: string) {
+		lit = messageId;
+		document.getElementById(`msg-${messageId}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+	}
+	// Dismiss, with an optional reason: a fetch, since the rows sit inside the apply form.
+	let dismissing = $state<string | null>(null);
+	let dismissWhy = $state('');
+	let dismissError = $state<string | null>(null);
+	async function dismiss(sid: string) {
+		const body = new FormData();
+		body.set('id', sid);
+		body.set('reason', dismissWhy);
+		busy = true;
+		try {
+			const res = await fetch('?/dismiss', { method: 'POST', body, headers: { 'x-sveltekit-action': 'true' } });
+			const result = deserialize(await res.text());
+			if (result.type === 'failure') dismissError = String(result.data?.error ?? 'Couldn’t dismiss it.');
+			else {
+				dismissing = null;
+				dismissWhy = '';
+				dismissError = null;
+				await invalidateAll();
+			}
+		} catch {
+			dismissError = 'No connection — nothing changed.';
+		} finally {
+			busy = false;
+		}
+	}
+	const CONF: Record<string, string> = { EXACT: 'text-vetted', LIKELY: 'text-chill', UNSURE: 'text-social' };
 	function choose(b: PanelBlock, r: PanelRow, action: Action) {
 		if (action === 'REMOVE' && !confirm(`Take ${b.sender.name} off ${r.eventName} for good — every week, not just this one?`)) return;
 		const c = choices[id(b, r)];
@@ -82,7 +139,7 @@
 			await update({ reset: false });
 			busy = false;
 			// Applied rows are written: clear their choices so they read their new state.
-			for (const k of Object.keys(choices)) if (choices[k].ticked) choices[k] = { ...choices[k], action: null, ticked: false, value: '' };
+			for (const k of Object.keys(choices)) if (choices[k].ticked) choices[k] = { ...choices[k], action: null, ticked: false, value: '', suggestionId: null };
 		};
 	};
 
@@ -105,6 +162,9 @@
 	let addCategory = $state('OTHER');
 	let separate = $state(false); // "Create a new night anyway", past the duplicate guard
 	let joinScope = $state<'date' | 'standing'>('date'); // joining a standing night: this week only, unless "every week"
+	let addStart = $state('');
+	let asLead = $state(false); //                 a suggested night saved as a lead even from an act (outside the week)
+	let addSuggestion = $state<string | null>(null); // the suggestion the form was filled from
 	let added = $state<Record<string, string>>({}); // the last save's confirmation, per sender
 	const REPEAT_WORDS = [
 		['once', 'this date only'],
@@ -113,7 +173,9 @@
 		['monthly', 'monthly']
 	] as const;
 	function resetAdd() {
-		venueQuery = venueId = addDay = addDate = anchorDate = addName = '';
+		venueQuery = venueId = addDay = addDate = anchorDate = addName = addStart = '';
+		asLead = false;
+		addSuggestion = null;
 		repeat = 'once';
 		addCategory = 'OTHER';
 		ordinal = 'LAST';
@@ -125,6 +187,26 @@
 		resetAdd();
 		addFor = opening ? phone : null;
 		if (opening) delete added[phone];
+	}
+	/** "Fill Add a night" from a suggested new night: every field stays editable. */
+	function fillAdd(b: PanelBlock, s: SuggestionView) {
+		const n = s.payload.night;
+		if (!n) return;
+		resetAdd();
+		addFor = b.sender.phone;
+		delete added[b.sender.phone];
+		if (b.sender.kind === 'act') {
+			venueQuery = n.venueName;
+			venueId = n.venueId ?? '';
+		}
+		repeat = n.repeat;
+		if (n.repeat === 'once') addDate = n.date;
+		else addDay = String(n.day);
+		addStart = s.payload.startTime ?? '';
+		addName = n.name ?? '';
+		addCategory = n.category ?? 'OTHER';
+		asLead = n.lead;
+		addSuggestion = s.id;
 	}
 	// The duplicate guard, live: the chosen venue's nights on that weekday or date.
 	const open = $derived(blocks.find((b) => b.sender.phone === addFor));
@@ -166,13 +248,28 @@
 	let offerLabel = $state('');
 	let offerCondition = $state('');
 	let offerUntil = $state('');
+	let offerSuggestion = $state<string | null>(null);
 	const toggleOffer = (b: PanelBlock, r: PanelRow) => {
 		const k = id(b, r);
 		offerAt = offerAt && id(b, r) === `${offerAt.phone}|${offerAt.key}` ? null : { phone: b.sender.phone, key: r.key, standing: !!r.residencyId };
 		offerKind = 'DRINK';
 		offerScope = 'date';
 		offerLabel = offerCondition = offerUntil = '';
+		offerSuggestion = null;
 		delete offerNote[k];
+	};
+	/** "Fill offer" from a suggestion: the offer form opened on that night, filled in. */
+	const fillOffer = (b: PanelBlock, r: PanelRow, s: SuggestionView) => {
+		const o = s.payload.offer;
+		if (!o) return;
+		offerAt = { phone: b.sender.phone, key: r.key, standing: !!r.residencyId };
+		offerKind = o.kind;
+		offerScope = o.scope === 'weekly' && r.residencyId ? 'weekly' : 'date';
+		offerLabel = o.label;
+		offerCondition = o.condition ?? '';
+		offerUntil = o.until ?? '';
+		offerSuggestion = s.id;
+		delete offerNote[id(b, r)];
 	};
 	const submitOffer = () => {
 		busy = true;
@@ -200,6 +297,30 @@
 	);
 </script>
 
+{#snippet sourced(s: SuggestionView)}
+	<!-- Where it came from, and Dismiss (with an optional reason). -->
+	<p class="flex flex-wrap items-center gap-x-2 gap-y-1">
+		{#each s.evidence as e (e.id)}<button type="button" class="text-chill underline" onclick={() => show(e.id)}>from: {time(e.at)}</button>{/each}
+		{#if dismissing === s.id}
+			<input bind:value={dismissWhy} class="input h-8 min-w-40 flex-1 text-xs" placeholder="Why — optional" aria-label="Why dismiss" />
+			<button type="button" class="btn h-8 text-xs" disabled={busy} onclick={() => dismiss(s.id)}>Dismiss</button>
+			<button type="button" class="text-dim underline" onclick={() => ((dismissing = null), (dismissError = null))}>cancel</button>
+			{#if dismissError}<span class="text-energy">{dismissError}</span>{/if}
+		{:else}
+			<button type="button" class="text-dim underline" onclick={() => ((dismissing = s.id), (dismissWhy = ''), (dismissError = null))}>Dismiss</button>
+		{/if}
+	</p>
+{/snippet}
+
+{#snippet suggested(s: SuggestionView)}
+	<p>
+		<span class="font-semibold {s.status === 'STALE' ? 'text-dim' : 'text-chill'}">✦ {chip(s)}</span>
+		<span class="font-mono text-[10px] uppercase {CONF[s.confidence]}">{s.confidence.toLowerCase()}</span>
+		{#if s.status === 'STALE'}<span class="text-dim">· new messages — re-read</span>{/if}
+	</p>
+	<p class="text-dim">{s.reason}</p>
+{/snippet}
+
 <form method="POST" action="?/apply" use:enhance={submit} class="space-y-4">
 	<input type="hidden" name="week" value={week} />
 	{#if blocks.length > 1}
@@ -211,6 +332,7 @@
 
 	{#each blocks as b (b.sender.phone)}
 		{@const leadOnly = b.sender.kind === 'venue' && (b.sender.via !== 'contact' || !b.sender.person)}
+		{@const run = runs[b.sender.phone]}
 		<section class="panel grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] {b.settled ? 'opacity-70' : ''}">
 			<!-- What they said -->
 			<div class="min-w-0 space-y-2">
@@ -219,7 +341,7 @@
 				<ol class="space-y-1.5 text-sm">
 					{#each b.messages as m (m.row.id)}
 						{@const ours = m.row.direction === 'OUT_ECHO'}
-						<li class="rounded border px-2 py-1 {ours ? 'ml-6 border-chill/40 bg-chill/10' : 'border-line bg-ink/40'}">
+						<li id="msg-{m.row.id}" class="rounded border px-2 py-1 {ours ? 'ml-6 border-chill/40 bg-chill/10' : 'border-line bg-ink/40'} {lit === m.row.id ? 'ring-2 ring-chill' : ''}">
 							<p class="font-mono text-[10px] text-dim">{ours ? 'you, from phone · ' : ''}{time(m.row.sentAt)}{m.edited ? ' · edited' : ''}</p>
 							{#if m.deleted}<p class="text-dim italic">deleted by sender</p>
 							{:else if m.row.kind === 'TEXT' || m.orphan}<p class="whitespace-pre-wrap">{m.text}</p>
@@ -234,6 +356,25 @@
 
 			<!-- The nights they speak for -->
 			<div class="min-w-0 space-y-2">
+				{#if reader || run}
+					<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+						{#if reader?.status[b.sender.phone] === 'reading'}<span class="text-chill">Reading…</span>
+						{:else if reader}<button type="button" class="text-chill underline" disabled={busy} onclick={() => reader.reread(b.sender.phone)}>{run ? 'Re-read' : 'Read'}</button>{/if}
+						{#if run && !run.error}<span class="text-dim">read {time(run.at)}{run.stale ? ' · new messages since — re-read' : ''}</span>{/if}
+					</div>
+				{/if}
+				{#if run?.error}
+					<p class="rounded border border-energy/50 bg-energy/5 px-2 py-1 text-xs" role="alert">
+						Couldn’t read — {#if reader}<button type="button" class="text-chill underline" onclick={() => reader.reread(b.sender.phone)}>retry</button>{:else}retry{/if}
+						<span class="text-dim">({run.error})</span>
+					</p>
+				{/if}
+				{#if run && !run.error && run.notes.length}
+					<div class="rounded border border-social/40 bg-social/5 px-2 py-1 text-xs">
+						<p class="font-semibold">For YSM</p>
+						<ul class="list-disc pl-4">{#each run.notes as n, i (i)}<li>{n}</li>{/each}</ul>
+					</div>
+				{/if}
 				{#if leadOnly}
 					<p class="rounded border border-social/50 bg-social/5 px-2 py-1 text-xs">
 						Not attached by hand with a person — this number’s word can’t settle {b.sender.name}’s nights. Attach it on the thread, or add leads.
@@ -242,6 +383,7 @@
 				{#if !b.rows.length}<p class="text-sm text-dim">No nights on file this week{b.sender.kind === 'act' ? ' billing this act' : ''}.</p>{/if}
 				{#each b.rows as r (r.key)}
 					{@const c = choices[id(b, r)]}
+					{@const sug = rowSuggestion(b, r)}
 					<div class="space-y-1 rounded border border-line px-2 py-1.5 text-sm {c?.ticked ? 'border-chill/60 bg-chill/5' : ''}">
 						<input type="hidden" name="c_phone" value={b.sender.phone} />
 						<input type="hidden" name="c_key" value={r.key} />
@@ -249,6 +391,7 @@
 						<input type="hidden" name="c_value" value={c?.value ?? ''} />
 						<input type="hidden" name="c_scope" value={c?.scope ?? 'date'} />
 						<input type="hidden" name="c_tick" value={c?.ticked ? '1' : ''} />
+						<input type="hidden" name="c_sugg" value={c?.suggestionId ?? ''} />
 						<div class="flex flex-wrap items-baseline justify-between gap-x-3">
 							<p class="min-w-0">
 								<span class="font-mono text-[11px] text-dim">{dayHeading(r.date).slice(0, 3)} {shortDate(r.date)}</span>
@@ -263,7 +406,19 @@
 						{#if r.rotation.length >= 2 && r.residencyId}<p class="text-xs text-dim">Acts take turns ({r.rotation.join(' → ')}) — by the order it’s {r.turn ?? '—'}’s turn{r.lineup[0] && r.turn && r.lineup[0] !== r.turn ? `; billed ${r.lineup[0]} this week` : ''}.</p>{/if}
 						{#each r.clashes ?? [] as line (line)}<p class="text-xs text-energy">⚠ {line}</p>{/each}
 						{#if r.marker}<p class="font-mono text-[10px] {MARK[r.marker.status]}">{r.marker.who}: {r.marker.status}{r.marker.detail ? ` — ${r.marker.detail}` : ''}</p>{/if}
-						{#if r.suggestion}<p class="text-xs text-chill">{suggestionLine(r.suggestion)}</p>{/if}
+						{#if sug}
+							<div class="space-y-0.5 rounded border px-2 py-1 text-xs {sug.status === 'STALE' ? 'border-line opacity-60' : 'border-chill/40 bg-chill/5'}">
+								{@render suggested(sug)}
+								{@render sourced(sug)}
+							</div>
+						{/if}
+						{#each rowOffers(b, r) as o (o.id)}
+							<div class="space-y-0.5 rounded border px-2 py-1 text-xs {o.status === 'STALE' ? 'border-line opacity-60' : 'border-chill/40 bg-chill/5'}">
+								{@render suggested(o)}
+								{#if !leadOnly}<button type="button" class="text-chill underline" onclick={() => fillOffer(b, r, o)}>Fill “Add offer”</button>{/if}
+								{@render sourced(o)}
+							</div>
+						{/each}
 						{#if c}
 							<div class="flex flex-wrap items-center gap-1">
 								<label class="mr-1 inline-flex h-9 items-center gap-1 text-xs"><input type="checkbox" bind:checked={c.ticked} disabled={!c.action} /> tick</label>
@@ -317,6 +472,13 @@
 						{/if}
 					</div>
 				{/each}
+				{#each newNights(b) as s (s.id)}
+					<div class="space-y-0.5 rounded border border-dashed px-2 py-1 text-xs {s.status === 'STALE' ? 'border-line opacity-60' : 'border-chill/50'}">
+						{@render suggested(s)}
+						<button type="button" class="text-chill underline" onclick={() => fillAdd(b, s)}>Fill “Add a night”</button>
+						{@render sourced(s)}
+					</div>
+				{/each}
 				<div class="flex flex-wrap items-center gap-2 pt-1">
 					<button name="only" value={b.sender.phone} class="btn h-11 text-sm" disabled={busy}>Apply chosen</button>
 					<button type="button" class="h-11 text-sm text-chill underline" onclick={() => toggleAdd(b.sender.phone)}>Add a night</button>
@@ -328,6 +490,8 @@
 					<div class="space-y-2 rounded border border-dashed border-line p-2 text-xs">
 						<input type="hidden" form={f} name="week" value={week} />
 						<input type="hidden" form={f} name="phone" value={b.sender.phone} />
+						{#if addSuggestion}<input type="hidden" form={f} name="suggestionId" value={addSuggestion} /><p class="text-chill">Filled from a suggestion — check it, then save.</p>{/if}
+						{#if asLead}<input type="hidden" form={f} name="asLead" value="1" />{/if}
 						{#if b.sender.kind === 'venue'}
 							<input type="hidden" form={f} name="venueId" value={b.sender.id} />
 							<p>At {b.sender.name}</p>
@@ -358,7 +522,7 @@
 							{/if}
 						</div>
 						<div class="flex flex-wrap gap-2">
-							<input form={f} name="start" class="input h-9 w-20 font-mono" placeholder="21:00" aria-label="Start time (optional)" />
+							<input form={f} name="start" bind:value={addStart} class="input h-9 w-20 font-mono" placeholder="21:00" aria-label="Start time (optional)" />
 							<input form={f} name="name" class="input h-9 min-w-56" placeholder={defaultName || 'Name — blank: “[act] at [venue]”'} aria-label="Name" bind:value={addName} />
 							<select form={f} name="category" class="input h-9" aria-label="Category" bind:value={addCategory}>{#each CATEGORIES as k (k)}<option value={k}>{categoryLabel(k)}</option>{/each}</select>
 							<select form={f} name="register" class="input h-9" aria-label="Register" required>
@@ -400,10 +564,12 @@
 							</div>
 						{:else}
 							{#if separate && clash.length}<input type="hidden" form={f} name="duplicate" value="separate" /><p class="text-dim">A new night alongside {clash.map((n) => n.eventName).join(', ')}.</p>{/if}
-							<button form={f} class="btn h-9 text-xs" disabled={busy}>{b.sender.kind === 'act' && addVenueId ? 'Save — confirmed' : 'Save as a lead'}</button>
+							<button form={f} class="btn h-9 text-xs" disabled={busy}>{b.sender.kind === 'act' && addVenueId && !asLead ? 'Save — confirmed' : 'Save as a lead'}</button>
 						{/if}
 						{#if b.sender.kind === 'act'}
-							<p class="text-dim">{addVenueId ? `Billed with ${b.sender.name}. Confirmed — the act told you.` : 'New venue — a lead until a call confirms it.'}</p>
+							<p class="text-dim">
+								{addVenueId && !asLead ? `Billed with ${b.sender.name}. Confirmed — the act told you.` : addVenueId ? `Billed with ${b.sender.name}. A lead — outside this week, so a call confirms it.` : 'New venue — a lead until a call confirms it.'}
+							</p>
 						{/if}
 					</div>
 				{/if}
@@ -417,5 +583,6 @@
 		<input type="hidden" name="week" value={week} />
 		<input type="hidden" name="phone" value={offerAt.phone} />
 		<input type="hidden" name="key" value={offerAt.key} />
+		{#if offerSuggestion}<input type="hidden" name="suggestionId" value={offerSuggestion} />{/if}
 	</form>
 {/if}

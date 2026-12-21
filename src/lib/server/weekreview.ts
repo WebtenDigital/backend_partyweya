@@ -26,6 +26,8 @@ import { clashNote } from '../build/actsOn.js';
 import { firstRun, isoDay, mondayOf, standingRule, type StandingRule } from '../build/add.js';
 import { toE164 } from '../phones.js';
 import { offerFrom } from '../build/fact.js';
+import { useSuggestion, suggestionOf } from './suggest/store.js';
+import { appliedAs } from '../inbox/suggest.js';
 import {
 	addedLine,
 	bills,
@@ -103,7 +105,11 @@ export async function weekNights(week: string, db: Tx = prisma): Promise<NightRo
 			state: r.state === 'publishable' || r.state === 'needs-time' ? 'confirmed' : 'lead',
 			missing: r.missing,
 			...turns(residencyId, r.date),
-			clashes: clashLines(nightKey({ residencyId, occurrenceId, date: r.date }))
+			clashes: clashLines(nightKey({ residencyId, occurrenceId, date: r.date })),
+			area: r.venue.zone,
+			category: r.category,
+			price: r.price.asked ? [r.price.entry, ...r.price.tables].filter(Boolean).join(' · ') || null : null,
+			offers: r.perks.map((k) => `${k.kind}: ${k.label}${k.condition ? `, ${k.condition}` : ''}${k.activeUntil ? ` (until ${k.activeUntil})` : ''}`)
 		};
 	});
 	// buildWeek drops a cancelled date; here it stays, as "off", so the off is visible.
@@ -306,6 +312,12 @@ export async function applyBlock(week: string, phone: string, choices: Choice[],
 				}
 				// The write itself: which settle.ts function each action calls (lib/inbox/weekreview.ts).
 				const value = await writeAction(tx, writes, row, { ...p, prices }, sender);
+				// Filled from a suggestion (stage 2): applied as suggested, or changed first. Same write either way.
+				const suggested = await suggestionOf(tx, p.suggestionId);
+				const suggestionId =
+					suggested && nightKey({ residencyId: suggested.residencyId, occurrenceId: suggested.occurrenceId, date: suggested.date ? day(suggested.date) : '' }) === row.key
+						? await useSuggestion(tx, suggested.id, { week, phone: sender.phone, status: appliedAs(suggested, p) })
+						: null;
 				await tx.inboxSettlement.create({
 					data: {
 						week: asDate(week),
@@ -317,7 +329,8 @@ export async function applyBlock(week: string, phone: string, choices: Choice[],
 						action: p.action as SettleAction,
 						value: (value ?? (p.action === 'PRICE' ? { price: p.value } : undefined)) as never,
 						messageIds: block.messageIds,
-						appliedBy: CALLER_NAME
+						appliedBy: CALLER_NAME,
+						suggestionId
 					}
 				});
 				// Named for an act whose turn it isn't (by the order): a disagreement, for Wednesday's call.
@@ -436,6 +449,8 @@ export interface AddInput {
 	joinScope?: JoinScope; //         a standing night: this week only (default) or every week
 	separate: boolean; //             a new night though the venue already has one then
 	turnMove?: 'swap' | 'reanchor' | null; // an act of a turn-taking night, on another act's turn: this week only, or the order has moved
+	asLead?: boolean; //              saved as a lead even from an act's word (a suggested night outside the week)
+	suggestionId?: string | null; //  the suggestion it was filled from (stage 2)
 }
 
 /**
@@ -502,7 +517,9 @@ export async function addNight(week: string, phone: string, input: AddInput): Pr
 					action: 'ADD',
 					value: { startTime: target.startTime, lineup: done.lineup, joined: true } as never,
 					messageIds: evidence,
-					appliedBy: CALLER_NAME
+					appliedBy: CALLER_NAME,
+					// A suggested new night that turned out to be one on file: changed before it was saved.
+					suggestionId: await useSuggestion(tx, input.suggestionId, { week, phone: sender.phone, status: 'EDITED', now })
 				}
 			});
 		});
@@ -528,7 +545,7 @@ export async function addNight(week: string, phone: string, input: AddInput): Pr
 		const { how, ...lead } = addedNight(
 			sender,
 			{ rule, date: input.date, startTime: input.startTime, eventName: input.eventName, venueName, category: input.category },
-			{ newVenue: !venue, now, by: CALLER_NAME }
+			{ newVenue: !venue || !!input.asLead, now, by: CALLER_NAME }
 		);
 		eventName = lead.eventName;
 		const night: Night = {
@@ -554,11 +571,28 @@ export async function addNight(week: string, phone: string, input: AddInput): Pr
 				action: 'ADD',
 				value: { startTime: night.startTime, lineup: night.lineup } as never,
 				messageIds: evidence,
-				appliedBy: CALLER_NAME
+				appliedBy: CALLER_NAME,
+				suggestionId: await addedSuggestion(tx, input, { week, phone: sender.phone, now, start })
 			}
 		});
 	});
-	return { message: addedLine({ kind: 'created', eventName, venueName, rule, start, inWeek: inWeek(start), confirmed: confirmsAdded(sender, !venue) }) };
+	return {
+		message: addedLine({ kind: 'created', eventName, venueName, rule, start, inWeek: inWeek(start), confirmed: confirmsAdded(sender, !venue) && !input.asLead })
+	};
+}
+
+/** A suggested night, saved: as suggested (same venue, date, repeat and start) — or changed first. */
+async function addedSuggestion(tx: Tx, input: AddInput, o: { week: string; phone: string; now: Date; start: string }) {
+	const s = await suggestionOf(tx, input.suggestionId);
+	if (!s) return null;
+	const n = (s.payload as { night?: { venueId: string | null; venueName: string; date: string; repeat: string } }).night;
+	const start = (s.payload as { startTime?: string }).startTime ?? null;
+	const same =
+		!!n &&
+		(n.venueId ? input.venueId === n.venueId : !input.venueId && input.newVenue?.trim().toLowerCase() === n.venueName.trim().toLowerCase()) &&
+		(n.repeat === 'weekly' ? input.repeat === 'weekly' && input.day === isoDay(n.date) : input.repeat === 'once' && input.date === n.date) &&
+		(input.startTime ?? null) === start;
+	return useSuggestion(tx, s.id, { week: o.week, phone: o.phone, status: same ? 'ACCEPTED' : 'EDITED', now: o.now });
 }
 
 /**
@@ -605,14 +639,14 @@ export async function applyForm(f: FormData) {
 	const week = String(f.get('week') ?? '');
 	if (!/^\d{4}-\d{2}-\d{2}$/.test(week)) throw new Invalid('Which week?');
 	const list = (k: string) => f.getAll(k).map(String);
-	const [phones, keys, actions, values, scopes, ticks] = ['c_phone', 'c_key', 'c_action', 'c_value', 'c_scope', 'c_tick'].map(list);
+	const [phones, keys, actions, values, scopes, ticks, suggested] = ['c_phone', 'c_key', 'c_action', 'c_value', 'c_scope', 'c_tick', 'c_sugg'].map(list);
 	const only = String(f.get('only') ?? '') || null;
 	const byPhone = new Map<string, Choice[]>();
 	keys.forEach((key, i) => {
 		const phone = phones[i];
 		if (only && phone !== only) return;
 		const action = ACTIONS.has(actions[i]) ? (actions[i] as Choice['action']) : null;
-		const choice: Choice = { key, action, value: values[i] ?? '', scope: scopes[i] === 'standing' ? 'standing' : 'date', ticked: ticks[i] === '1' };
+		const choice: Choice = { key, action, value: values[i] ?? '', scope: scopes[i] === 'standing' ? 'standing' : 'date', ticked: ticks[i] === '1', suggestionId: suggested[i] || null };
 		byPhone.set(phone, [...(byPhone.get(phone) ?? []), choice]);
 	});
 	let written = 0;
@@ -626,7 +660,7 @@ export async function applyForm(f: FormData) {
  * counts as heard (the offer's own confirmation); the night's own state
  * doesn't move. Recorded as an OFFER settlement with the messages as evidence.
  */
-export async function addOffer(week: string, phone: string, key: string, input: ReturnType<typeof offerFrom>): Promise<{ message: string }> {
+export async function addOffer(week: string, phone: string, key: string, input: ReturnType<typeof offerFrom>, suggestionId: string | null = null): Promise<{ message: string }> {
 	if ('error' in input) throw new Invalid(input.error);
 	const review = await loadReview(week, { phone });
 	const block = review.blocks.find((b) => b.sender.phone === phone);
@@ -656,7 +690,8 @@ export async function addOffer(week: string, phone: string, key: string, input: 
 				action: 'OFFER',
 				value: { offer: { kind: input.kind, label: input.label, condition: input.condition, until: input.until }, everyWeek, added: r.added } as never,
 				messageIds: block.messageIds,
-				appliedBy: CALLER_NAME
+				appliedBy: CALLER_NAME,
+				suggestionId: await offeredSuggestion(tx, suggestionId, input, { week, phone: sender.phone, key, now })
 			}
 		});
 		return r;
@@ -666,13 +701,22 @@ export async function addOffer(week: string, phone: string, key: string, input: 
 	return { message: `Offer added to ${row.eventName}: ${what} — ${everyWeek ? 'every week' : `${shortDate(row.date)} only`}${input.until ? `, until ${shortDate(input.until)}` : ''}.` };
 }
 
+/** A suggested offer, saved: as suggested (kind, wording, condition, last day, scope) — or changed first. */
+async function offeredSuggestion(tx: Tx, id: string | null, input: { kind: string; label: string; condition: string | null; until: string | null; scope: string }, o: { week: string; phone: string; key: string; now: Date }) {
+	const s = await suggestionOf(tx, id);
+	if (!s || nightKey({ residencyId: s.residencyId, occurrenceId: s.occurrenceId, date: s.date ? day(s.date) : '' }) !== o.key) return null;
+	const want = (s.payload as { offer?: typeof input }).offer;
+	const same = !!want && (['kind', 'label', 'condition', 'until', 'scope'] as const).every((k) => (want[k] ?? null) === (input[k] ?? null));
+	return useSuggestion(tx, s.id, { week: o.week, phone: o.phone, status: same ? 'ACCEPTED' : 'EDITED', now: o.now });
+}
+
 export async function offerForm(f: FormData) {
 	const s = (k: string) => String(f.get(k) ?? '').trim() || null;
 	const week = s('week');
 	const phone = s('phone');
 	const key = s('key');
 	if (!week || !phone || !key) throw new Invalid('Which week, whose reply, and which night?');
-	return addOffer(week, phone, key, offerFrom({ kind: s('o_kind'), label: s('o_label'), condition: s('o_condition'), until: s('o_until'), scope: s('o_scope') }));
+	return addOffer(week, phone, key, offerFrom({ kind: s('o_kind'), label: s('o_label'), condition: s('o_condition'), until: s('o_until'), scope: s('o_scope') }), s('suggestionId'));
 }
 
 const REPEATS = new Set<Repeat>(['once', 'weekly', 'fortnightly', 'monthly']);
@@ -705,6 +749,8 @@ export async function addForm(f: FormData) {
 		join: join || null,
 		joinScope: s('joinScope') === 'standing' ? 'standing' : 'date',
 		separate: s('duplicate') === 'separate',
-		turnMove: move === 'swap' ? 'swap' : move === 'reanchor' ? 'reanchor' : null
+		turnMove: move === 'swap' ? 'swap' : move === 'reanchor' ? 'reanchor' : null,
+		asLead: s('asLead') === '1',
+		suggestionId: s('suggestionId')
 	});
 }

@@ -34,6 +34,7 @@
 		"#lib/*": "./src/lib/*"
 	},
 	"dependencies": {
+		"@anthropic-ai/sdk": "^1.23.0",
 		"@prisma/adapter-pg": "7.10.0",
 		"@prisma/client": "7.10.0",
 		"@resvg/resvg-js": "^2.6.2",

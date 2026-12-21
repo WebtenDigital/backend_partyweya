@@ -6,7 +6,11 @@
 	import HomeLogo from '#lib/components/HomeLogo.svelte';
 	import GlobalSearch from '#lib/components/GlobalSearch.svelte';
 	import WeekPanel from '#lib/components/WeekPanel.svelte';
+	import MediaView from '#lib/components/MediaView.svelte';
 	import { addDays, shortDate } from '#lib/build/week.js';
+	import { chip, tallyLine, type SuggestionView } from '#lib/inbox/suggest.js';
+	import { viewOf } from '#lib/inbox/media.js';
+	import { invalidateAll } from '$app/navigation';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -14,6 +18,98 @@
 	// "Lead from this flyer": every MediaView on the page reads this.
 	const flyer = new FlyerUi(() => data.flyer);
 	provideFlyer(flyer);
+
+	// "Read replies" (stage 2): Claude reads each sender due a read, one request each, and the page
+	// shows how each went. A pre-fill only — nothing reaches the register without Apply.
+	type Progress = { phone: string; name: string; state: 'waiting' | 'reading' | 'done' | 'failed'; line: string };
+	let progress = $state<Progress[]>([]);
+	let status = $state<Record<string, string>>({});
+	let readingAll = $state(false);
+	let readError = $state<string | null>(null);
+
+	async function readOne(phone: string): Promise<{ ok: boolean; line: string }> {
+		status[phone] = 'reading';
+		try {
+			const res = await fetch('/inbox/week/read', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ week: data.week, phone }) });
+			const r = await res.json();
+			status[phone] = r.ok ? 'done' : 'failed';
+			return r.ok
+				? { ok: true, line: `${r.suggestions} suggestion${r.suggestions === 1 ? '' : 's'}${r.notes ? `, ${r.notes} note${r.notes === 1 ? '' : 's'}` : ''} · about $${Number(r.costUsd).toFixed(3)}` }
+				: { ok: false, line: `couldn’t read — ${r.error ?? 'failed'}` };
+		} catch {
+			status[phone] = 'failed';
+			return { ok: false, line: 'couldn’t read — no connection' };
+		}
+	}
+	async function readAll() {
+		readingAll = true;
+		readError = null;
+		try {
+			const res = await fetch(`/inbox/week/read?week=${data.week}`);
+			const { due } = (await res.json()) as { due: { phone: string; name: string }[] };
+			progress = due.map((d) => ({ ...d, state: 'waiting', line: '' }));
+			if (!due.length) readError = 'Nothing new to read — every sender’s been read since their last message.';
+			// One after another: one sender failing never stops the rest.
+			for (const p of progress) {
+				p.state = 'reading';
+				const r = await readOne(p.phone);
+				p.state = r.ok ? 'done' : 'failed';
+				p.line = r.line;
+				await invalidateAll(); // their suggestions appear as each finishes
+			}
+		} catch {
+			readError = 'No connection — nothing was read.';
+		} finally {
+			readingAll = false;
+		}
+	}
+	const reader = $derived(
+		data.reading
+			? {
+					status,
+					reread: async (phone: string) => {
+						await readOne(phone);
+						await invalidateAll();
+					}
+				}
+			: null
+	);
+	const flyerSuggestions = (phone: string, messageId: string): SuggestionView[] =>
+		(data.suggestions[phone] ?? []).filter((s) => s.action === 'FLYER_LEAD' && s.payload.flyerMessageId === messageId);
+	function openPrefilled(phone: string, m: (typeof data.collectorBlocks)[number]['flyers'][number], s: SuggestionView) {
+		const n = s.payload.night!;
+		flyer.open = {
+			mediaId: m.media!.id,
+			phone,
+			view: viewOf(m.media!.mimeType),
+			caption: m.caption,
+			prefill: {
+				suggestionId: s.id,
+				venueId: n.venueId,
+				venueName: n.venueName,
+				repeat: n.repeat,
+				date: n.date,
+				startTime: s.payload.startTime ?? null,
+				price: s.payload.price ?? null,
+				acts: n.acts,
+				name: n.name,
+				category: n.category,
+				offer: s.payload.offer ?? null
+			}
+		};
+	}
+	let flyerDismiss = $state<string | null>(null);
+	let flyerDismissWhy = $state('');
+	async function dismissFlyer(id: string) {
+		const body = new FormData();
+		body.set('id', id);
+		body.set('reason', flyerDismissWhy);
+		await fetch('?/dismiss', { method: 'POST', body, headers: { 'x-sveltekit-action': 'true' } });
+		flyerDismiss = null;
+		flyerDismissWhy = '';
+		await invalidateAll();
+	}
+	const time = (iso: string) => new Date(iso).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Kampala' });
 </script>
 
 <svelte:head><title>Week review · {shortDate(data.week)}</title></svelte:head>
@@ -43,8 +139,78 @@
 		{#if data.unknown}
 			<p class="text-sm"><a href="/inbox?filter=unknown" class="text-social underline">{data.unknown} unknown sender{data.unknown === 1 ? '' : 's'} this week</a> — say who they are on the thread to bring them here.</p>
 		{/if}
+		{#if data.reading}
+			<div class="panel space-y-2">
+				<div class="flex flex-wrap items-center gap-3">
+					<button type="button" class="btn-primary h-11 text-sm" disabled={readingAll} onclick={readAll}>{readingAll ? 'Reading…' : 'Read replies'}</button>
+					<p class="text-xs text-dim">
+						Claude reads each sender with messages newer than their last read, and fills the rows below. A pre-fill only — nothing reaches the register until you Apply. Only an
+						exact plain Confirm arrives ticked.
+					</p>
+				</div>
+				{#if readError}<p class="text-xs text-social">{readError}</p>{/if}
+				{#if progress.length}
+					<ul class="space-y-0.5 text-xs">
+						{#each progress as p (p.phone)}
+							<li>
+								<span class={p.state === 'failed' ? 'text-energy' : p.state === 'done' ? 'text-vetted' : p.state === 'reading' ? 'text-chill' : 'text-dim'}>
+									{p.state === 'waiting' ? '·' : p.state === 'reading' ? '…' : p.state === 'done' ? '✓' : '✗'}
+								</span>
+								{p.name}{p.line ? ` — ${p.line}` : p.state === 'reading' ? ' — reading' : ''}
+							</li>
+						{/each}
+					</ul>
+				{/if}
+			</div>
+		{/if}
 		{#if !data.blocks.length}<p class="panel text-sm text-dim">No act or venue has replied this week yet.</p>{/if}
-		<WeekPanel blocks={data.blocks} week={data.week} venues={data.venues} nights={data.nights} />
+		<WeekPanel blocks={data.blocks} week={data.week} venues={data.venues} nights={data.nights} suggestions={data.suggestions} runs={data.runs} {reader} />
+
+		{#each data.collectorBlocks as c (c.phone)}
+			{@const run = data.runs[c.phone]}
+			<!-- A collector's flyers: leads, never confirmations. -->
+			<section class="panel space-y-2">
+				<div class="flex flex-wrap items-baseline justify-between gap-2">
+					<p class="text-lg font-semibold">{c.name} <span class="font-mono text-[10px] tracking-wider text-dim">COLLECTOR · FLYERS ARE LEADS</span></p>
+					{#if reader}
+						{#if status[c.phone] === 'reading'}<span class="text-xs text-chill">Reading…</span>
+						{:else}<button type="button" class="text-xs text-chill underline" onclick={() => reader.reread(c.phone)}>{run ? 'Re-read' : 'Read'}</button>{/if}
+					{/if}
+				</div>
+				{#if run?.error}<p class="text-xs text-energy" role="alert">Couldn’t read — retry <span class="text-dim">({run.error})</span></p>{/if}
+				{#if run && !run.error && run.notes.length}
+					<div class="rounded border border-social/40 bg-social/5 px-2 py-1 text-xs">
+						<p class="font-semibold">For YSM</p>
+						<ul class="list-disc pl-4">{#each run.notes as n, i (i)}<li>{n}</li>{/each}</ul>
+					</div>
+				{/if}
+				<div class="grid gap-3 sm:grid-cols-2">
+					{#each c.flyers as m (m.id)}
+						<div class="space-y-1 rounded border border-line p-2 text-xs">
+							<p class="font-mono text-[10px] text-dim">{time(m.sentAt)}</p>
+							<MediaView messageId={m.id} kind={m.kind} caption={m.caption} media={m.media} phone={c.phone} compact />
+							{#each flyerSuggestions(c.phone, m.id) as s (s.id)}
+								<div class="space-y-0.5 rounded border px-2 py-1 {s.status === 'STALE' ? 'border-line opacity-60' : 'border-chill/40 bg-chill/5'}">
+									<p class="font-semibold text-chill">✦ {chip(s)} <span class="font-mono text-[10px] uppercase text-dim">{s.confidence.toLowerCase()}</span></p>
+									<p class="text-dim">{s.reason}</p>
+									<p class="flex flex-wrap items-center gap-3">
+										{#if m.media}<button type="button" class="text-chill underline" onclick={() => openPrefilled(c.phone, m, s)}>Open “Lead from this flyer”, filled in</button>{/if}
+										{#if flyerDismiss === s.id}
+											<input bind:value={flyerDismissWhy} class="input h-8 min-w-40 flex-1 text-xs" placeholder="Why — optional" aria-label="Why dismiss" />
+											<button type="button" class="btn h-8 text-xs" onclick={() => dismissFlyer(s.id)}>Dismiss</button>
+										{:else}
+											<button type="button" class="text-dim underline" onclick={() => ((flyerDismiss = s.id), (flyerDismissWhy = ''))}>Dismiss</button>
+										{/if}
+									</p>
+								</div>
+							{/each}
+						</div>
+					{/each}
+				</div>
+			</section>
+		{/each}
+
+		{#if data.tally.runs}<p class="border-t border-line pt-3 font-mono text-[11px] text-dim">{tallyLine(data.tally)}</p>{/if}
 	</main>
 </div>
 

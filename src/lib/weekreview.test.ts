@@ -7,7 +7,6 @@ import {
 	actionLabel,
 	blockSettled,
 	defaultWeek,
-	initialChoice,
 	addedNight,
 	confirmsAdded,
 	defaultNightName,
@@ -17,7 +16,6 @@ import {
 	rowsFor,
 	sourceOf,
 	strongestWhy,
-	suggestionLine,
 	weekWindow,
 	whyUnconfirmed,
 	writeAction,
@@ -317,14 +315,6 @@ test('why unconfirmed: left, left out, no reply — and nothing once it is settl
 });
 
 // ─── Stage 2's hook ──────────────────────────────────────────────────────
-test('a suggestion renders as a line and pre-ticks its row when it says to; none leaves the row unchosen', () => {
-	const s = { action: 'TIME' as const, value: '22:00', reason: 'the act says doors at ten', tick: true };
-	assert.equal(suggestionLine(s), 'Suggested: confirm + time 22:00 · the act says doors at ten');
-	assert.deepEqual(initialChoice(fri, s), { key: fri.key, action: 'TIME', value: '22:00', scope: 'date', ticked: true });
-	assert.equal(initialChoice(fri, { ...s, tick: false }).ticked, false);
-	assert.deepEqual(initialChoice(fri, null), { key: fri.key, action: null, value: '', scope: 'date', ticked: false });
-});
-
 // ─── Acts that take turns ────────────────────────────────────────────────
 
 const quintet: Sender = { phone: '+256700000003', kind: 'act', id: 'quintet', name: 'Quintet Band', names: ['Quintet Band'], person: 'Joe', personRole: 'BAND_LEADER', via: 'contact' };

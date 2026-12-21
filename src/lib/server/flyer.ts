@@ -37,6 +37,7 @@ import { offerFrom } from '../build/fact.js';
 import { firstRun, isoDay, mondayOf, standingRule, type StandingRule } from '../build/add.js';
 import { kampalaToday, shortDate } from '../build/week.js';
 import { parsePrices as readPrices } from '../build/import.js';
+import { useSuggestion } from './suggest/store.js';
 import { lineupSuggestions } from './acts.js';
 
 const TIME = /^([01]?\d|2[0-3]):([0-5]\d)$/;
@@ -62,6 +63,7 @@ export interface FlyerInput {
 	addToNight: boolean; //             with attachTo: also add what the night lacks (acts, start, price, offer), note what differs
 	offer: FlyerOffer | null; //        an offer the flyer shows: with the new night, or added to the one on file
 	separate: boolean; //               it's different: save anyway
+	suggestionId?: string | null; //    the collector-flyer suggestion it was filled from (stage 2)
 }
 
 export interface Duplicate {
@@ -123,7 +125,7 @@ function readPrice(price: string | null) {
 /** One flyer's settlement, recorded with its message and media as the evidence. */
 async function record(
 	tx: Tx,
-	o: { action: FlyerAction; phone: string; sentAt: Date; residencyId: string | null; occurrenceId: string | null; date: string; value: FlyerValue }
+	o: { action: FlyerAction; phone: string; sentAt: Date; residencyId: string | null; occurrenceId: string | null; date: string; value: FlyerValue; suggestionId?: string | null }
 ) {
 	await tx.inboxSettlement.create({
 		data: {
@@ -136,9 +138,30 @@ async function record(
 			action: o.action,
 			value: o.value as never,
 			messageIds: [o.value.messageId],
-			appliedBy: CALLER_NAME
+			appliedBy: CALLER_NAME,
+			suggestionId: o.suggestionId ?? null
 		}
 	});
+}
+
+/**
+ * The flyer's suggestion (stage 2), if this lead was filled from one: the
+ * sender's own, for this flyer, still open. As suggested (venue, date and
+ * start) → ACCEPTED; changed, or attached to a night on file → EDITED.
+ */
+async function flyerSuggestion(tx: Tx, input: FlyerInput, media: { id: string; message: { contactPhone: string } }, attached: boolean) {
+	if (!input.suggestionId) return null;
+	const s = await tx.inboxSuggestion.findUnique({ where: { id: input.suggestionId }, select: { id: true, week: true, contactPhone: true, status: true, payload: true } });
+	const p = (s?.payload ?? {}) as { mediaId?: string; startTime?: string; night?: { venueId: string | null; venueName: string; date: string } };
+	if (!s || s.contactPhone !== media.message.contactPhone || p.mediaId !== media.id || !['OPEN', 'STALE'].includes(s.status)) return null;
+	const n = p.night;
+	const same =
+		!attached &&
+		!!n &&
+		(n.venueId ? input.venueId === n.venueId : !input.venueId && input.newVenue?.name.trim().toLowerCase() === n.venueName.trim().toLowerCase()) &&
+		input.date === n.date &&
+		(input.startTime ?? null) === (p.startTime ?? null);
+	return useSuggestion(tx, s.id, { week: s.week.toISOString().slice(0, 10), phone: s.contactPhone, status: same ? 'ACCEPTED' : 'EDITED' });
 }
 
 /**
@@ -202,7 +225,8 @@ export async function leadFromFlyer(input: FlyerInput): Promise<FlyerResult> {
 				phone: media.message.contactPhone,
 				sentAt: media.message.sentAt,
 				...ref,
-				value: { ...base, eventName: target.eventName, ...(added && { added }), ...(noted && { noted }) }
+				value: { ...base, eventName: target.eventName, ...(added && { added }), ...(noted && { noted }) },
+				suggestionId: await flyerSuggestion(tx, input, media, true)
 			});
 		});
 		return { message: `Flyer attached as evidence for ${target.eventName}${adds ? addedWords(adds) : ''}.`, href: nightHref(ref) };
@@ -254,7 +278,14 @@ export async function leadFromFlyer(input: FlyerInput): Promise<FlyerResult> {
 		else await tx.residency.update({ where: { id: made.ref }, data: { notes: [note, priceWords].filter(Boolean).join('\n') } });
 		await noteClashes(tx, [start]);
 		const ref = { residencyId: made.kind === 'residency' ? made.ref : null, occurrenceId: made.kind === 'occurrence' ? made.ref : null, date: start };
-		await record(tx, { action: 'ADD', phone: media.message.contactPhone, sentAt: media.message.sentAt, ...ref, value: { ...base, eventName, startTime: input.startTime, lineup } });
+		await record(tx, {
+			action: 'ADD',
+			phone: media.message.contactPhone,
+			sentAt: media.message.sentAt,
+			...ref,
+			value: { ...base, eventName, startTime: input.startTime, lineup },
+			suggestionId: await flyerSuggestion(tx, input, media, false)
+		});
 		out = { message: `Lead added: ${eventName}, ${rule ? `from ${shortDate(start)}` : shortDate(start)} — on the call list.`, href: nightHref(ref) };
 	});
 	return out;
@@ -405,7 +436,8 @@ export function flyerFrom(f: FormData): FlyerInput {
 		attachTo: s('attachTo'),
 		addToNight: s('addToNight') === '1',
 		offer: flyerOffer(s),
-		separate: s('separate') === '1'
+		separate: s('separate') === '1',
+		suggestionId: s('suggestionId')
 	};
 }
 
