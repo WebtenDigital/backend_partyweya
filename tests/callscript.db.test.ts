@@ -9,6 +9,7 @@ import { notAsked } from '../src/lib/build/asked.ts';
 import { createNights, nightsFrom } from '../src/lib/server/nights.ts';
 import { use, reset, disconnect } from './support/prisma.ts';
 import { actions, load } from '../src/routes/(app)/calls/[venueId]/+page.server.ts';
+import { guard } from './support/guard.ts';
 
 const db = createPrisma(process.env.DIRECT_URL ?? process.env.DATABASE_URL!);
 after(async () => {
@@ -23,6 +24,7 @@ async function rolledBack(fn: (tx: Tx) => Promise<void>) {
 	await db
 		.$transaction(
 			async (tx) => {
+				await guard(tx);
 				use(tx);
 				try {
 					await fn(tx);

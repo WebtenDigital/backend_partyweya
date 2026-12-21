@@ -7,6 +7,7 @@ import { kampalaToday, nextMonday } from '../src/lib/build/week.ts';
 import { CATEGORIES, listing } from '../src/lib/build/categories.ts';
 import { loadWeek } from '../src/lib/server/register.ts';
 import { standingCounts, unclassifiedNights } from '../src/lib/server/categories.ts';
+import { guard } from './support/guard.ts';
 
 const db = createPrisma(process.env.DIRECT_URL ?? process.env.DATABASE_URL!);
 after(() => db.$disconnect());
@@ -16,6 +17,7 @@ async function rolledBack(fn: (tx: Tx) => Promise<void>) {
 	await db
 		.$transaction(
 			async (tx) => {
+				await guard(tx);
 				await fn(tx);
 				throw new Rollback();
 			},

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { createPrisma, type Tx } from '../src/lib/server/db.ts';
 import { loadDiscovery, loadOwed } from '../src/lib/server/queue.ts';
 import { addDays, kampalaToday, nextMonday } from '../src/lib/build/week.ts';
+import { guard } from './support/guard.ts';
 
 const db = createPrisma(process.env.DIRECT_URL ?? process.env.DATABASE_URL!);
 after(() => db.$disconnect());
@@ -17,6 +18,7 @@ class Rollback extends Error {}
 async function rolledBack(fn: (tx: Tx) => Promise<void>) {
 	await db
 		.$transaction(async (tx) => {
+			await guard(tx);
 			await fn(tx);
 			throw new Rollback();
 		}, { timeout: 120_000, maxWait: 20_000 })

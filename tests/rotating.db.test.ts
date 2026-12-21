@@ -10,6 +10,7 @@ import { use, reset, disconnect } from './support/prisma.ts';
 import { actions } from '../src/routes/(app)/calls/[venueId]/+page.server.ts';
 import { loadWeek } from '../src/lib/server/register.ts';
 import { oneFact } from '../src/lib/build/fact.ts';
+import { guard } from './support/guard.ts';
 
 const db = createPrisma(process.env.DIRECT_URL ?? process.env.DATABASE_URL!);
 after(async () => {
@@ -26,6 +27,7 @@ async function rolledBack(fn: (tx: Tx) => Promise<void>) {
 	await db
 		.$transaction(
 			async (tx) => {
+				await guard(tx);
 				use(tx);
 				try {
 					await fn(tx);

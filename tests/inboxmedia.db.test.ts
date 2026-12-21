@@ -10,6 +10,7 @@ import { dbStore } from '../src/lib/server/inbox.ts';
 import { expireDue, retryFailed, serveMedia, storeMedia, storedBytes, wantsMedia, type MediaDeps } from '../src/lib/server/media.ts';
 import type { FileStore } from '../src/lib/server/storage.ts';
 import { disconnect } from './support/prisma.ts';
+import { guard } from './support/guard.ts';
 
 const db = createPrisma(process.env.DIRECT_URL ?? process.env.DATABASE_URL!);
 after(async () => {
@@ -18,7 +19,7 @@ after(async () => {
 });
 class Rollback extends Error {}
 const rolledBack = (fn: (tx: Tx) => Promise<void>) =>
-	db.$transaction(async (tx) => { await fn(tx); throw new Rollback(); }, { timeout: 120_000, maxWait: 20_000 }).catch((e) => {
+	db.$transaction(async (tx) => { await guard(tx); await fn(tx); throw new Rollback(); }, { timeout: 120_000, maxWait: 20_000 }).catch((e) => {
 		if (!(e instanceof Rollback)) throw e;
 	});
 

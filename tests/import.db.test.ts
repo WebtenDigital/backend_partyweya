@@ -21,6 +21,7 @@ async function rolledBack(fn: (tx: Tx) => Promise<void>) {
 	await db
 		.$transaction(
 			async (tx) => {
+				await guard(tx);
 				use(tx);
 				try {
 					await fn(tx);
@@ -175,6 +176,7 @@ test('a failed import writes nothing', () =>
 import { load as buildLoad } from '../src/routes/(app)/build/+page.server.ts';
 import { actions as callActions } from '../src/routes/(app)/calls/[venueId]/+page.server.ts';
 import { nextMonday } from '../src/lib/build/week.ts';
+import { guard } from './support/guard.ts';
 
 const TAB = 'EVENT,DATE,START TIME,VENUE AS ANNOUNCED,ACT(S),ADVERTISED PRICE,DEADLINE (WHAT AND WHEN),LINK,SOURCE,SOURCE HANDLE,IMPORTED,CATEGORY,NEEDS A CALL';
 const week = nextMonday(today);

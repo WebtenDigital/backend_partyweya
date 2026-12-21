@@ -9,6 +9,7 @@ import { addDays, kampalaToday } from '../src/lib/build/week.ts';
 import { nextOn, mondayOf } from '../src/lib/build/add.ts';
 import { search } from '../src/lib/server/search.ts';
 import { use, reset, disconnect } from './support/prisma.ts';
+import { guard } from './support/guard.ts';
 
 const db = createPrisma(process.env.DIRECT_URL ?? process.env.DATABASE_URL!);
 after(async () => {
@@ -21,6 +22,7 @@ async function rolledBack(fn: (tx: Tx) => Promise<void>) {
 	await db
 		.$transaction(
 			async (tx) => {
+				await guard(tx);
 				use(tx);
 				try {
 					await fn(tx);

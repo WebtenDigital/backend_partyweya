@@ -14,6 +14,7 @@ import { offerFrom } from '../src/lib/build/fact.ts';
 import type { Choice } from '../src/lib/inbox/weekreview.ts';
 import { venueNote } from '../src/lib/server/import.ts';
 import { use, reset, disconnect } from './support/prisma.ts';
+import { guard } from './support/guard.ts';
 
 const db = createPrisma(process.env.DIRECT_URL ?? process.env.DATABASE_URL!);
 after(async () => {
@@ -26,6 +27,7 @@ async function rolledBack(fn: (tx: Tx) => Promise<void>) {
 	await db
 		.$transaction(
 			async (tx) => {
+				await guard(tx);
 				use(tx);
 				try {
 					await fn(tx);
