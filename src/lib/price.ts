@@ -31,13 +31,30 @@ export interface PriceRow {
 const onSale = (p: PriceRow, asOf: string) => p.availableUntil == null || p.availableUntil >= asOf;
 
 /**
+ * A child's or student's price ("Kids 4–10", "Children under 12", "Students"):
+ * a real tier, kept and shown, but not what a night costs an adult — so it
+ * never sets the published figure while an adult's (general) price is on sale.
+ * The one place a label is read: a venue's own word for who the price is for.
+ */
+export const concession = (p: Pick<PriceRow, 'label'>) => /\b(?:kids?|child(?:ren)?|teens?|minors?|juniors?|students?)\b|^(?:under|below)\b/i.test(p.label);
+
+/** The per-person rows on sale that set the figure: the adults' (general) ones, or — when there are none — the rest. */
+function headline(rows: PriceRow[], asOf: string) {
+	const each = rows.filter((p) => !p.perTable && onSale(p, asOf));
+	const adult = each.filter((p) => !concession(p));
+	return adult.length ? adult : each;
+}
+
+/**
  * The floor: the cheapest per-person price on sale on `asOf`, or null when
  * there is none. Per-table rows never count — "table 500K" is a different
- * unit, and as a door price it would be a lie. `asOf` is required: a Sunday
- * Build for next Saturday asks about next Saturday, not about today.
+ * unit, and as a door price it would be a lie. Nor does a child's price while
+ * an adult's is on sale ("Adults 125K; Kids 4–10 75K" is 125K). `asOf` is
+ * required: a Sunday Build for next Saturday asks about next Saturday, not
+ * about today.
  */
 export function floor(rows: PriceRow[], asOf: string): number | null {
-	const amounts = rows.filter((p) => !p.perTable && onSale(p, asOf)).map((p) => p.amount);
+	const amounts = headline(rows, asOf).map((p) => p.amount);
 	return amounts.length ? Math.min(...amounts) : null;
 }
 
@@ -50,7 +67,7 @@ export interface PriceLabel {
 /** The published figure for a night on `asOf`, and its tables, separately. */
 export function priceLabel(rows: PriceRow[], asOf: string): PriceLabel {
 	const low = floor(rows, asOf);
-	const tiers = new Set(rows.filter((p) => !p.perTable && onSale(p, asOf)).map((p) => p.amount));
+	const tiers = new Set(headline(rows, asOf).map((p) => p.amount));
 	return {
 		asked: rows.length > 0,
 		// Free entry is free, whatever a VIP pays; otherwise several prices are "from" the lowest.
@@ -64,7 +81,8 @@ export function priceLabel(rows: PriceRow[], asOf: string): PriceLabel {
 
 /**
  * The row a visit's "what did you pay at the gate" checks and corrects: the
- * first per-person gate price, else the first per-person price at all.
+ * first adult per-person gate price, else the first adult per-person price,
+ * else the first per-person price at all.
  */
-export const entryRow = <T extends Pick<PriceRow, 'perTable' | 'timing'>>(rows: T[]): T | undefined =>
-	rows.find((p) => !p.perTable && p.timing === 'GATE') ?? rows.find((p) => !p.perTable);
+export const entryRow = <T extends Pick<PriceRow, 'perTable' | 'timing' | 'label'>>(rows: T[]): T | undefined =>
+	rows.find((p) => !p.perTable && !concession(p) && p.timing === 'GATE') ?? rows.find((p) => !p.perTable && !concession(p)) ?? rows.find((p) => !p.perTable);

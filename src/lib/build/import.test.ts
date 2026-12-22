@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SOURCE_NAMES, confirms, nameWords, nearVenues, parseAmount, parseCsv, parseDate, parseImport, parsePrices, parseSource, parseTime, sameVenue } from './import.ts';
+import { SOURCE_NAMES, confirms, formatPrices, nameWords, nearVenues, parseAmount, parseCsv, parseDate, parseImport, parsePrices, parseSource, parseTime, sameVenue } from './import.ts';
 import { PROVENANCE } from './add.ts';
 
 const HEADER =
@@ -55,10 +55,10 @@ test('times and amounts', () => {
 test('prices: tiers with labels, tables, timings; bad ones are named', () => {
 	const { prices, bad } = parsePrices('Early bird 30K; Gate 40,000; VIP table 2M per table; Free; nonsense');
 	assert.deepEqual(prices, [
-		{ label: 'Early bird', amount: 30000, timing: 'ADVANCE', perTable: false },
-		{ label: 'Gate', amount: 40000, timing: 'GATE', perTable: false },
-		{ label: 'VIP table', amount: 2000000, timing: null, perTable: true },
-		{ label: 'Entry', amount: 0, timing: null, perTable: false }
+		{ label: 'Early bird', amount: 30000, timing: 'ADVANCE', perTable: false, seats: null },
+		{ label: 'Gate', amount: 40000, timing: 'GATE', perTable: false, seats: null },
+		{ label: 'VIP table', amount: 2000000, timing: null, perTable: true, seats: null },
+		{ label: 'Entry', amount: 0, timing: null, perTable: false, seats: null }
 	]);
 	assert.deepEqual(bad, ['nonsense']);
 });
@@ -310,3 +310,41 @@ test('name words: filler and punctuation dropped; runs of number words read as a
 	assert.deepEqual(nameWords('Protea Hotel Kampala Skyz'), ['protea', 'kampala', 'skyz']);
 });
 
+
+// ─── The forms acts write (stage 2 fixes, 22 Dec) ───────────────────────
+
+const tiers = (v: string) => parsePrices(v).prices.map((p) => [p.label, p.amount, p.perTable, p.seats]);
+
+test('tiered prices: one row per tier, each with its label — an age in a child’s label is kept, tidied', () => {
+	assert.deepEqual(tiers('Adults 125K; Kids (4-10yrs) 75K'), [
+		['Adults', 125000, false, null],
+		['Kids 4–10', 75000, false, null]
+	]);
+	assert.deepEqual(tiers('Children under 12 10K'), [['Children under 12', 10000, false, null]]);
+	assert.deepEqual(tiers('Kids (4 to 10 years) 30K'), [['Kids 4–10', 30000, false, null]]);
+	assert.equal(formatPrices(parsePrices('Adults 125K; Kids (4-10yrs) 75K').prices), 'Adults 125K; Kids 4–10 75K');
+});
+
+test('every way an act writes 125K reads as 125,000; "Free" and "free entry" stay free', () => {
+	for (const v of ['125K', '125k', '125,000', 'UGX 125,000', 'Shs 125k', '125K per person', 'Shs. 125,000/=', 'ugx125k'])
+		assert.deepEqual(tiers(v), [['Entry', 125000, false, null]], v);
+	for (const v of ['Free', 'free entry', 'Entry free', 'FREE ENTRANCE']) assert.deepEqual(tiers(v), [['Entry', 0, false, null]], v);
+	assert.deepEqual(tiers('Adults 125K per person'), [['Adults', 125000, false, null]]);
+});
+
+test('a table size or an age range is never a price; a table’s price is per table, with its seats', () => {
+	assert.deepEqual(tiers('Entry 20k, table of 8 300k'), [
+		['Entry', 20000, false, null],
+		['Table', 300000, true, 8]
+	]);
+	assert.deepEqual(tiers('VIP table (8 pax) 1.5M'), [['VIP table', 1500000, true, 8]]);
+	for (const v of ['seats 8', '4-10yrs', 'Kids 4-10', 'table of 8']) assert.deepEqual(parsePrices(v).bad, [v], `${v} is no price`);
+	assert.deepEqual(parsePrices('Entry 20,000, VIP 50,000').prices.map((p) => p.amount), [20000, 50000], 'a comma inside a number never splits it');
+});
+
+test('what formatPrices writes reads back the same', () => {
+	for (const v of ['Adults 125K; Kids (4-10yrs) 75K', 'Entry 20k, table of 8 300k', 'Early bird 30K; Gate 40,000; VIP table 2M per table; Free', 'UGX 300,000-5,000,000', 'Regular 62.5K; VIP 1.25M']) {
+		const once = parsePrices(v).prices;
+		assert.deepEqual(parsePrices(formatPrices(once)).prices, once, v);
+	}
+});

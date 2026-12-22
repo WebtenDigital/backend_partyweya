@@ -72,3 +72,18 @@ test('gap labels: the "cover" key reads "price"; the key itself is unchanged', (
 	assert.equal(needsText(['time']), 'needs time');
 	assert.deepEqual(['time', 'cover', 'register', 'missing monthly pattern'].map(missingLabel), ['time', 'price', 'register', 'missing monthly pattern']);
 });
+
+// ─── Tiers: the adult (general) price is the headline (stage 2 fixes) ───
+
+test('a child’s tier never becomes the headline while an adult price is on sale', () => {
+	const rows = [row({ label: 'Adults', amount: 125000 }), row({ label: 'Kids 4–10', amount: 75000 })];
+	assert.equal(floor(rows, sat), 125000);
+	assert.equal(entryRow(rows)?.label, 'Adults');
+	assert.equal(priceLabel(rows, sat).entry, '125K', 'one adult tier: no "from"');
+	for (const label of ['Children', 'Students 20K', 'Under 12s', 'Teens']) assert.equal(floor([row({ label: 'Entry', amount: 50000 }), row({ label, amount: 10000 })], sat), 50000, label);
+});
+
+test('kids-only prices still show; a table is still never the headline', () => {
+	assert.equal(floor([row({ label: 'Kids', amount: 75000 })], sat), 75000);
+	assert.equal(floor([row({ label: 'Entry', amount: 20000 }), row({ label: 'Table', amount: 300000, perTable: true, seats: 8 })], sat), 20000);
+});

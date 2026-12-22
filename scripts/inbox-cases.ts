@@ -31,7 +31,13 @@ export const PHONE = {
 	lysha: '+999200000006',
 	gang: '+999200000007',
 	badabing: '+999200000008',
-	collector: '+999200000009'
+	collector: '+999200000009',
+	// The fixes from the first production run (21 Dec): tiered prices, a table price, one new venue spelled two ways, a town.
+	tiers: '+999200000010',
+	tables: '+999200000011',
+	jayden: '+999200000012',
+	jaiden: '+999200000013',
+	arrows: '+999200000014'
 } as const;
 export const SEED_PHONES = Object.values(PHONE);
 
@@ -49,6 +55,8 @@ interface Case {
 	messages: Msg[];
 	/** Nights the case needs the register to bill: [act, venue, ISO day 1–7, start]. Made as one-offs only if missing. */
 	billed?: [string, string, number, string | null][];
+	/** Venues the case needs in the register: [name, zone]. Made (marked seed-s2-) only if no venue has that exact name. */
+	venues?: [string, string][];
 }
 
 const ASK = 'Hi, it’s PartyWeya 👋 What’s your programme this week?';
@@ -159,6 +167,53 @@ export const CASES: Case[] = [
 		key: 'collector',
 		contact: { collector: true, person: null, role: null, label: 'YSM (seed)' },
 		messages: [{ from: 'them', at: at(0, '19:30'), flyer: 'collector-1', caption: 'Saw this on Instagram' }]
+	},
+	{
+		// A venue attached with a person, pricing its own night in tiers: one row per tier, the adults' the headline.
+		key: 'tiers',
+		contact: { venue: 'Kirabo Family Gardens', person: 'Grace', role: 'MANAGER' },
+		messages: [
+			{ from: 'us', at: at(-1, '17:08'), text: ASK },
+			{ from: 'them', at: at(1, '09:30'), text: 'Saturday Boxing Day family fun from 2pm. Adults 125K; Kids (4-10yrs) 75K' }
+		],
+		venues: [['Kirabo Family Gardens', 'MUNYONYO']],
+		billed: [['Ekyalo Band', 'Kirabo Family Gardens', 6, '14:00']]
+	},
+	{
+		// The table's price is a table's, never the entry.
+		key: 'tables',
+		contact: { act: 'Nkuba Band', person: 'Moses', role: 'BAND_LEADER' },
+		messages: [
+			{ from: 'us', at: at(-1, '17:09'), text: ASK },
+			{ from: 'them', at: at(1, '10:15'), text: 'Friday – Club Silk 10pm. Entry 20k, table of 8 300k' }
+		]
+	},
+	{
+		// Two senders, one new venue, two spellings: one venue.
+		key: 'jayden',
+		contact: { act: 'Ssese Band', person: 'Brian', role: 'BAND_LEADER' },
+		messages: [
+			{ from: 'us', at: at(-1, '17:10'), text: ASK },
+			{ from: 'them', at: at(1, '11:00'), text: 'Sunday – Jayden Leisure Gardens 4pm' }
+		]
+	},
+	{
+		key: 'jaiden',
+		contact: { act: 'Kabaka Strings', person: 'Sarah', role: 'BAND_LEADER' },
+		messages: [
+			{ from: 'us', at: at(-1, '17:11'), text: ASK },
+			{ from: 'them', at: at(1, '11:20'), text: 'Saturday Jaiden Leisure Garden 8pm' }
+		]
+	},
+	{
+		// A town beside the name outranks a near match: Arrow's Bar is in Kampala, "Arrows bar Hoima" isn't.
+		key: 'arrows',
+		contact: { act: 'Ndere Groove', person: 'Paul', role: 'BAND_LEADER' },
+		messages: [
+			{ from: 'us', at: at(-1, '17:12'), text: ASK },
+			{ from: 'them', at: at(1, '12:00'), text: 'Friday – Arrow’s bar 9pm\nSaturday – Arrows bar Hoima 9pm' }
+		],
+		venues: [["Arrow's Bar", 'KOLOLO']]
 	}
 ];
 
@@ -198,6 +253,8 @@ export async function seedCases(db: Tx): Promise<Seeded> {
 		const phone = PHONE[c.key];
 		const act = c.contact.act ? ((await findAct(db, c.contact.act)) ?? (await db.act.create({ data: { id: `seed-s2-${slug(c.contact.act)}`, name: c.contact.act }, select: { id: true, name: true } }))) : null;
 		const venue = c.contact.venue ? ((await findVenue(db, c.contact.venue)) ?? (await db.venue.create({ data: { id: `seed-s2-${slug(c.contact.venue)}`, name: c.contact.venue }, select: { id: true, name: true } }))) : null;
+		for (const [name, zone] of c.venues ?? [])
+			if (!(await findVenue(db, name))) await db.venue.create({ data: { id: `seed-s2-${slug(name)}`, name, zoneName: zone, areas: [] } });
 		await db.inboxContact.create({
 			data: {
 				phone,
@@ -250,5 +307,7 @@ export async function clearCases(db: Tx) {
 	await db.inboxMessage.updateMany({ where: { telnyxEventId: { startsWith: 'seed-s2-' } }, data: { editsMessageId: null } });
 	await db.inboxMessage.deleteMany({ where: { telnyxEventId: { startsWith: 'seed-s2-' } } }); // media goes with them
 	await db.inboxContact.deleteMany({ where: { phone: { in: phones } } });
-	await db.occurrence.deleteMany({ where: { id: { startsWith: 'seed-s2-' } } });
+	await db.occurrence.deleteMany({ where: { OR: [{ id: { startsWith: 'seed-s2-' } }, { venueId: { startsWith: 'seed-s2-' } }] } });
+	await db.residency.deleteMany({ where: { venueId: { startsWith: 'seed-s2-' } } });
+	await db.venue.deleteMany({ where: { id: { startsWith: 'seed-s2-' } } });
 }

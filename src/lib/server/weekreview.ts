@@ -291,7 +291,7 @@ export async function applyBlock(week: string, phone: string, choices: Choice[],
 		confirmNight: (tx, ref) => settle.confirmNight(tx, ref, who),
 		setTime: (tx, ref, t, scope) => settle.setTime(tx, ref, t, scope, who),
 		setDatePrices: (tx, ref, prices) =>
-			settle.setDatePrices(tx, ref, prices.map((x, sortOrder) => ({ id: null, label: x.label, amount: x.amount, timing: x.timing, availableUntil: null, perTable: x.perTable, seats: null, sortOrder })), who),
+			settle.setDatePrices(tx, ref, prices.map((x, sortOrder) => ({ id: null, label: x.label, amount: x.amount, timing: x.timing, availableUntil: null, perTable: x.perTable, seats: x.seats, sortOrder })), who),
 		setDateLineup: (tx, ref, lineup) => settle.setDateLineup(tx, ref, lineup, who),
 		cancelDate: (tx, ref) => settle.cancelDate(tx, ref, who),
 		removeFromStandingLineup: (tx, id, names) => settle.removeFromStandingLineup(tx, id, names),

@@ -260,7 +260,7 @@ export const blockSettled = (rows: NightRow[], phone: string, settlements: Settl
 // without a database, and the server passes the real ones (settle.ts).
 
 export type NightRef = { occurrenceId: string } | { residencyId: string; date: string };
-export type ParsedPrice = { label: string; amount: number; timing: 'GATE' | 'ADVANCE' | null; perTable: boolean };
+export type ParsedPrice = { label: string; amount: number; timing: 'GATE' | 'ADVANCE' | null; perTable: boolean; seats: number | null };
 export interface Writes<T> {
 	confirmNight(tx: T, ref: NightRef): Promise<unknown>;
 	setTime(tx: T, ref: NightRef, startTime: string, scope: 'date' | 'standing'): Promise<unknown>;

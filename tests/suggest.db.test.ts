@@ -1,5 +1,5 @@
 // npm run test:db — stage 2, "Read replies", against the dev database with the
-// Anthropic API mocked. The nine test cases (scripts/inbox-cases.ts) are seeded
+// Anthropic API mocked. The test cases (scripts/inbox-cases.ts) are seeded
 // inside a transaction that is rolled back; a fake client answers each sender
 // the way the spec says Claude should, and the tests check everything around
 // it: what's sent (no phone numbers, the cached prefix, flyers newest first),
@@ -167,6 +167,37 @@ function expected(t: string): RawOutput {
 						},
 						evidence: [f]
 					})
+				],
+				forYsm: []
+			};
+		}
+		// ─── Stage 2 fixes (22 Dec) ───
+		case 'Kirabo Family Gardens': {
+			const m = msg(t, 'Adults 125K');
+			return { suggestions: [s({ action: 'PRICE', target: night(t, '2026-12-26', 'Kirabo'), payload: { ...none, price: 'Adults 125K; Kids (4-10yrs) 75K' }, evidence: [m] })], forYsm: [] };
+		}
+		case 'Nkuba Band': {
+			const m = msg(t, 'Club Silk');
+			return {
+				suggestions: [s({ action: 'ADD', confidence: 'LIKELY', payload: { ...none, startTime: '22:00', price: 'Entry 20k, table of 8 300k', night: newNight({ venueName: 'Club Silk', date: '2026-12-25', acts: ['Nkuba Band'], category: 'LIVE_BAND' }) }, evidence: [m] })],
+				forYsm: []
+			};
+		}
+		case 'Ssese Band': {
+			const m = msg(t, 'Jayden Leisure');
+			return { suggestions: [s({ action: 'ADD', confidence: 'UNSURE', payload: { ...none, startTime: '16:00', night: newNight({ venueName: 'Jayden Leisure Gardens', date: '2026-12-27', acts: ['Ssese Band'], category: 'LIVE_BAND' }) }, evidence: [m] })], forYsm: [] };
+		}
+		case 'Kabaka Strings': {
+			const m = msg(t, 'Jaiden Leisure');
+			return { suggestions: [s({ action: 'ADD', confidence: 'UNSURE', payload: { ...none, startTime: '20:00', night: newNight({ venueName: 'Jaiden Leisure Garden', date: '2026-12-26', acts: ['Kabaka Strings'], category: 'LIVE_BAND' }) }, evidence: [m] })], forYsm: [] };
+		}
+		case 'Ndere Groove': {
+			// A careless reader matching both lines to Arrow's Bar: the server keeps Friday's, and turns Saturday's into a new venue in Hoima.
+			const m = msg(t, 'Arrow’s bar');
+			return {
+				suggestions: [
+					s({ action: 'ADD', payload: { ...none, startTime: '21:00', night: newNight({ venueName: 'Arrow’s bar', venueMatch: "Arrow's Bar", date: '2026-12-25', acts: ['Ndere Groove'], category: 'LIVE_BAND' }) }, evidence: [m] }),
+					s({ action: 'ADD', confidence: 'LIKELY', payload: { ...none, startTime: '21:00', night: newNight({ venueName: 'Arrows bar Hoima', venueMatch: "Arrow's Bar", date: '2026-12-26', acts: ['Ndere Groove'], category: 'LIVE_BAND' }) }, evidence: [m] })
 				],
 				forYsm: []
 			};
@@ -375,6 +406,85 @@ test('9 a collector’s flyer: Lead from this flyer, pre-filled; saving it recor
 		assert.ok((await lastRun(tx, PHONE.collector))!.notes.every((n) => !/price/.test(n)), '“Entry 30K · Advance 20K” reads as a price');
 	}));
 
+// ─── Stage 2 fixes: from the first production run (21 Dec) ────────────
+
+type NightP = { night: { venueId: string | null; venueName: string; lead: boolean } };
+
+test('10 tiers: “Adults 125K; Kids (4-10yrs) 75K” — one row per tier, the adults’ 125,000 the headline', () =>
+	rolledBack(async (tx, seeded) => {
+		const { api } = fakeApi();
+		await readSender(WEEK, PHONE.tiers, deps(tx, seeded, api));
+		const [price] = await open(tx, PHONE.tiers);
+		assert.equal(price?.action, 'PRICE', JSON.stringify((await lastRun(tx, PHONE.tiers))?.notes));
+		assert.equal((price.payload as { price: string }).price, 'Adults 125K; Kids 4–10 75K');
+		const { suggestions } = await weekSuggestions(WEEK, tx);
+		const mine = suggestions[PHONE.tiers].find((x) => x.id === price.id)!;
+		await applyBlock(WEEK, PHONE.tiers, [{ ...choiceFrom(mine.key!, mine), ticked: true }]);
+		const occ = await tx.occurrence.findFirst({ where: { venue: { name: 'Kirabo Family Gardens' }, date: new Date('2026-12-26T00:00:00Z') }, include: { prices: { orderBy: { sortOrder: 'asc' } } } });
+		assert.deepEqual(occ!.prices.map((p) => [p.label, p.amount, p.perTable]), [
+			['Adults', 125000, false],
+			['Kids 4–10', 75000, false]
+		]);
+		const { floor } = await import('../src/lib/price.ts');
+		assert.equal(floor(occ!.prices.map((p) => ({ ...p, availableUntil: p.availableUntil ? day(p.availableUntil) : null })), '2026-12-26'), 125000, 'the headline is the adults’');
+	}));
+
+test('11 tables: “Entry 20k, table of 8 300k” — 20,000 entry; the table is a table’s price', () =>
+	rolledBack(async (tx, seeded) => {
+		const { api } = fakeApi();
+		await readSender(WEEK, PHONE.tables, deps(tx, seeded, api));
+		const [add] = await open(tx, PHONE.tables);
+		assert.equal((add.payload as { price: string }).price, 'Entry 20K; Table of 8 300K');
+		const { parsePrices } = await import('../src/lib/build/import.ts');
+		assert.deepEqual(parsePrices('Entry 20K; Table of 8 300K').prices.map((p) => [p.label, p.amount, p.perTable, p.seats]), [
+			['Entry', 20000, false, null],
+			['Table', 300000, true, 8]
+		]);
+	}));
+
+test('12 two senders, Jayden Leisure Gardens and Jaiden Leisure Garden, the same week: one new venue, one spelling', () =>
+	rolledBack(async (tx, seeded) => {
+		const { api } = fakeApi();
+		await readSender(WEEK, PHONE.jayden, deps(tx, seeded, api));
+		await readSender(WEEK, PHONE.jaiden, deps(tx, seeded, api));
+		const [first] = await open(tx, PHONE.jayden);
+		const [second] = await open(tx, PHONE.jaiden);
+		assert.equal((first.payload as NightP).night.venueName, 'Jayden Leisure Gardens');
+		assert.equal((second.payload as NightP).night.venueName, 'Jayden Leisure Gardens', 'the earlier suggestion’s spelling');
+		assert.equal((second.payload as NightP).night.venueId, null);
+		assert.match(second.reason, /written “Jaiden Leisure Garden”; the same new venue as “Jayden Leisure Gardens” in another suggestion this week/);
+		assert.deepEqual([day(first.date), day(second.date)], ['2026-12-27', '2026-12-26'], 'different days: both nights kept');
+	}));
+
+test('13 “Arrows bar Hoima” with Arrow’s Bar (Kampala) on the list: a new venue, a lead, UNSURE; “Arrow’s bar” alone still matches', () =>
+	rolledBack(async (tx, seeded) => {
+		const { api } = fakeApi();
+		await readSender(WEEK, PHONE.arrows, deps(tx, seeded, api));
+		const got = await open(tx, PHONE.arrows);
+		const kla = await tx.venue.findFirst({ where: { name: "Arrow's Bar" } });
+		const [fri, sat] = got;
+		assert.deepEqual([day(fri.date), day(sat.date)], ['2026-12-25', '2026-12-26']);
+		assert.equal((fri.payload as NightP).night.venueId, kla!.id, 'no town: the match stands');
+		assert.equal((fri.payload as NightP).night.lead, false);
+		assert.equal(fri.confidence, 'EXACT');
+		assert.equal((sat.payload as NightP).night.venueId, null);
+		assert.equal((sat.payload as NightP).night.venueName, 'Arrows Bar, Hoima');
+		assert.equal((sat.payload as NightP).night.lead, true);
+		assert.equal(sat.confidence, 'UNSURE');
+		assert.match(sat.reason, /Looked like Arrow's Bar \(KOLOLO\), but the message says Hoima — added as a new venue/);
+	}));
+
+test('the rule is in what Claude is sent: a place named must agree with the match, tiers one part each', () =>
+	rolledBack(async (tx, seeded) => {
+		const { api, calls } = fakeApi();
+		await readSender(WEEK, PHONE.arrows, deps(tx, seeded, api));
+		const rules = (calls[0].system as Anthropic.Beta.BetaTextBlockParam[])[0].text;
+		assert.match(rules, /A place named in the message must agree with the venue you match/);
+		assert.match(rules, /"Adults 125K; Kids 4–10 75K"/);
+		const tool = JSON.stringify(calls[0].tools![0]);
+		assert.match(tool, /venuePlace/);
+	}));
+
 // ─── Apply, Dismiss, stale, failures ────────────────────────────────────
 
 test('Apply records the suggestion: as suggested → ACCEPTED, changed first → EDITED; untouched ones stay open', () =>
@@ -472,13 +582,13 @@ test('one sender failing never stops the others; the failed read keeps the last 
 test('a sender with only a voice note isn’t sent at all: the note for YSM, no API call', () =>
 	rolledBack(async (tx, seeded) => {
 		const at = new Date('2026-12-21T12:00:00+03:00');
-		await tx.inboxContact.create({ data: { phone: '+999200000010', actId: (await tx.act.findFirst({ where: { name: 'Vipi Band' } }))!.id, person: 'Bassist', personRole: 'MEMBER' } });
-		await tx.inboxMessage.create({ data: { telnyxEventId: 'seed-s2-voice', direction: 'IN', contactPhone: '+999200000010', eventType: 'message.received', kind: 'VOICE', sentAt: at, receivedAt: at, raw: {} } });
+		await tx.inboxContact.create({ data: { phone: '+999200000019', actId: (await tx.act.findFirst({ where: { name: 'Vipi Band' } }))!.id, person: 'Bassist', personRole: 'MEMBER' } });
+		await tx.inboxMessage.create({ data: { telnyxEventId: 'seed-s2-voice', direction: 'IN', contactPhone: '+999200000019', eventType: 'message.received', kind: 'VOICE', sentAt: at, receivedAt: at, raw: {} } });
 		const { api, calls } = fakeApi();
-		const r = await readSender(WEEK, '+999200000010', deps(tx, seeded, api));
+		const r = await readSender(WEEK, '+999200000019', deps(tx, seeded, api));
 		assert.ok(r.ok);
 		assert.equal(calls.length, 0);
-		assert.ok((await lastRun(tx, '+999200000010'))!.notes[0].startsWith('voice note — listen'));
+		assert.ok((await lastRun(tx, '+999200000019'))!.notes[0].startsWith('voice note — listen'));
 	}));
 
 test('a refusal is a failed read, not an empty one', () =>

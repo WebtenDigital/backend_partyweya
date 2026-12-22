@@ -16,6 +16,7 @@ import { weekWindow, type Sender } from '../../inbox/weekreview.js';
 import type { RunView, SuggestionView, SuggestPayload, WeekTally } from '../../inbox/suggest.js';
 import { buildRequest, type FileIn, type MessageIn, type ReadInput, type SenderKindIn } from './prompt.js';
 import { checkOutput, type Checked } from './check.js';
+import { unifyNewVenues } from './newvenues.js';
 import { costUsd, type Tokens } from './cost.js';
 import type { RawOutput } from './schema.js';
 
@@ -137,14 +138,14 @@ export async function inputFor(week: string, reader: Reader, deps: Pick<ReadDeps
 				media: { select: { ...MEDIA_ROW, storagePath: true } }
 			}
 		}),
-		deps.db.venue.findMany({ select: { id: true, name: true, zoneName: true, areas: true } })
+		deps.db.venue.findMany({ select: { id: true, name: true, zoneName: true, areas: true, location: true, zone: { select: { division: true } } } })
 	]);
 	type Stored = { id: string; status: string; mimeType: string; storagePath: string | null; bytes: number | null };
 	const shown = threadOf(rows);
 	const mediaOf = (m: (typeof shown)[number]) => (m.row.media ?? null) as Stored | null;
 	const notes: string[] = [];
 	const messages: MessageIn[] = [];
-	const refs = new Map<string, { id: string; from: 'sender' | 'partyweya'; mediaId: string | null }>();
+	const refs = new Map<string, { id: string; from: 'sender' | 'partyweya'; mediaId: string | null; text: string | null }>();
 	// The flyers to send: theirs, stored, readable — newest first, at most 8.
 	const stored = [...shown]
 		.reverse() // the thread is oldest first: reversed, flyers sent the same minute stay newest first under the (stable) sort
@@ -159,7 +160,12 @@ export async function inputFor(week: string, reader: Reader, deps: Pick<ReadDeps
 		const ref = `M${i + 1}`;
 		const mine = m.row.direction === 'IN';
 		const media = mediaOf(m);
-		refs.set(ref, { id: m.row.id, from: mine ? 'sender' : 'partyweya', mediaId: media?.status === 'STORED' ? media.id : null });
+		refs.set(ref, {
+			id: m.row.id,
+			from: mine ? 'sender' : 'partyweya',
+			mediaId: media?.status === 'STORED' ? media.id : null,
+			text: m.row.kind === 'TEXT' || m.orphan ? m.text : (m.row.caption ?? null)
+		});
 		let file: MessageIn['file'] = null;
 		if (m.row.kind === 'IMAGE' || m.row.kind === 'DOCUMENT') {
 			if (!media || media.status !== 'STORED') file = 'not stored';
@@ -268,7 +274,17 @@ export async function readSender(week: string, phone: string, deps: ReadDeps): P
 					if (!(e instanceof NoAnswer) || attempt === 1 || msg.stop_reason === 'refusal') throw e;
 				}
 			}
-			checked = checkOutput(out!, { week, kind: reader.kind, sender: reader.sender, nights: built.input.nights, messages: built.refs, venues: built.venues });
+			const venues = built.venues.map((v) => ({ id: v.id, name: v.name, zone: v.zoneName, division: v.zone?.division ?? null, areas: v.areas, location: v.location }));
+			checked = checkOutput(out!, { week, kind: reader.kind, sender: reader.sender, nights: built.input.nights, messages: built.refs, venues });
+			// One new venue, one spelling: against this read's own and other senders' open ones this week (read, never changed).
+			const others = await deps.db.inboxSuggestion.findMany({
+				where: { week: asDate(week), status: 'OPEN', contactPhone: { not: phone }, action: { in: ['ADD', 'FLYER_LEAD'] } },
+				orderBy: { createdAt: 'asc' },
+				select: { payload: true }
+			});
+			const earlier = others.map((o) => (o.payload as SuggestPayload).night).flatMap((n) => (n && !n.venueId ? [n.venueName] : []));
+			const one = unifyNewVenues(checked.kept, earlier);
+			checked = { kept: one.kept, notes: [...checked.notes, ...one.notes] };
 		} catch (e) {
 			// Never the key, never the request: the error's own words, short.
 			error = e instanceof NoAnswer ? e.message : e instanceof Error ? `${e.name}: ${e.message}`.slice(0, 300) : 'the read failed';

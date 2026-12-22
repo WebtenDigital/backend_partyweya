@@ -193,7 +193,7 @@ export async function commitImport(csv: string, choices: Choices, opts: { today:
 	type VenueData = ReturnType<typeof venueRow> & { notes: string | null };
 	const newVenues: VenueData[] = [];
 	const nights: Prisma.OccurrenceCreateManyInput[] = [];
-	const prices: { occurrenceId: string; label: string; amount: number; timing: 'GATE' | 'ADVANCE' | null; perTable: boolean; sortOrder: number }[] = [];
+	const prices: { occurrenceId: string; label: string; amount: number; timing: 'GATE' | 'ADVANCE' | null; perTable: boolean; seats: number | null; sortOrder: number }[] = [];
 	const created: { id: string; eventName: string; date: string; venue: string }[] = [];
 	const venuesCreated: { id: string; name: string; eventHost: boolean; zoneNeeded: boolean }[] = [];
 	const newByKey = new Map<string, string>(); // two rows at one new venue create it once
@@ -268,7 +268,7 @@ export async function commitImport(csv: string, choices: Choices, opts: { today:
 			callNote: r.callNote,
 			...(r.bookingPhone && { bookingPhone: tidyPhone(r.bookingPhone) })
 		});
-		r.prices.forEach((p, sortOrder) => prices.push({ occurrenceId: id, label: p.label, amount: p.amount, timing: p.timing, perTable: p.perTable, sortOrder }));
+		r.prices.forEach((p, sortOrder) => prices.push({ occurrenceId: id, label: p.label, amount: p.amount, timing: p.timing, perTable: p.perTable, seats: p.seats, sortOrder }));
 		created.push({ id, eventName: r.eventName, date: r.date!, venue: venueName });
 		lines.push({ line: r.line, eventName: r.eventName, date: r.date, outcome: 'created', status: r.status, reason: null });
 	}

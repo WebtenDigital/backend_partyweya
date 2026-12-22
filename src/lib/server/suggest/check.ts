@@ -5,8 +5,9 @@
 
 import { addDays } from '../../build/week.js';
 import { isoDay, DAYS } from '../../build/add.js';
-import { parsePrices } from '../../build/import.js';
-import { nearVenues, sameVenue } from '../../build/import.js';
+import { formatPrices, parsePrices } from '../../build/import.js';
+import { nameWords, nearVenues, sameVenue } from '../../build/import.js';
+import { newVenueName, placeAgrees, placeText, townsIn, type PlacedVenue } from './place.js';
 import { offerFrom } from '../../build/fact.js';
 import { refusal, type Action, type NightRow, type Sender } from '../../inbox/weekreview.js';
 import type { SuggestPayload } from '../../inbox/suggest.js';
@@ -17,9 +18,10 @@ export interface CheckContext {
 	kind: 'act' | 'venue' | 'collector';
 	sender: Sender | null; //  null for a collector
 	nights: (NightRow & { ref: string })[];
-	/** Every message Claude was shown, by ref: whose it was, and its stored file if any. */
-	messages: Map<string, { id: string; from: 'sender' | 'partyweya'; mediaId: string | null }>;
-	venues: { id: string; name: string }[];
+	/** Every message Claude was shown, by ref: whose it was, its text (or caption), and its stored file if any. */
+	messages: Map<string, { id: string; from: 'sender' | 'partyweya'; mediaId: string | null; text?: string | null }>;
+	/** The register's venues, with where each is: a place named in a message must agree with the match (place.ts). */
+	venues: (PlacedVenue & { id: string })[];
 }
 
 export interface Checked {
@@ -81,6 +83,22 @@ function venueOf(night: { venueName: string; venueMatch: string | null }, venues
 	return { venueId: null, venueName: night.venueName.trim(), guessed: false };
 }
 
+/**
+ * The places said for a new night's venue: the one the model gave, and any
+ * upcountry town in the venue as written or on the evidence lines that name
+ * it — found here, so the rule holds even when the model misses it.
+ */
+function placesSaid(night: { venueName: string; venuePlace?: string | null; date: string }, texts: string[]) {
+	const word = nameWords(night.venueName)[0];
+	const lines = word ? texts.flatMap((t) => t.split(/\n/)).filter((l) => placeText(l).includes(` ${word} `)) : [];
+	// "Friday – Arrow's bar / Saturday – Arrows bar Hoima": the line for the night's own day, when one says its day.
+	const day = DAYS[isoDay(night.date)].toLowerCase();
+	const own = lines.filter((l) => new RegExp(String.raw` (?:${day}|${day.slice(0, 3)}) `).test(placeText(l)));
+	const saidOn = own.length ? own : lines;
+	const said = [night.venuePlace?.trim() ?? '', ...townsIn(night.venueName), ...saidOn.flatMap(townsIn)].filter(Boolean);
+	return [...new Map(said.map((p) => [placeText(p), p])).values()];
+}
+
 export function checkOutput(out: RawOutput, ctx: CheckContext): { kept: Checked[]; notes: string[] } {
 	const notes = out.forYsm.map(oneLine).filter(Boolean);
 	const kept: Checked[] = [];
@@ -111,12 +129,16 @@ export function checkOutput(out: RawOutput, ctx: CheckContext): { kept: Checked[
 	return { kept, notes };
 }
 
-/** A price as the register writes it ("Entry 30K; Advance 20K"), parts joined by ";" — "·" or "|" between parts read the same. Null when it doesn't parse. */
+/**
+ * A price as the register writes it, one part per tier ("Adults 125K; Kids 4–10 75K",
+ * "Entry 20K; Table of 8 300K") — read by the one parser the Set price form and
+ * /add/import use, and written back the same way. Null when it doesn't parse.
+ */
 function priceOf(v: string | null): string | null {
-	const t = (v ?? '').trim().replace(/\s*[·|]\s*/g, '; ');
+	const t = (v ?? '').trim();
 	if (!t) return null;
 	const read = parsePrices(t);
-	return read.bad.length || !read.prices.length ? null : t;
+	return read.bad.length || !read.prices.length ? null : formatPrices(read.prices);
 }
 
 function checkOne(
@@ -140,7 +162,7 @@ function checkOne(
 		.filter((m): m is NonNullable<typeof m> => !!m && m.from === 'sender')
 		.map((m) => m.id);
 	let confidence = s.confidence;
-	const reason = oneLine(s.reason);
+	let reason = oneLine(s.reason);
 	if (!reason) return { no: 'no reason given' };
 	const p = s.payload;
 	const payload: SuggestPayload = {};
@@ -206,8 +228,19 @@ function checkOne(
 	if (n.date < ctx.week) return { no: `${n.date} is before this week` };
 	const outside = n.date > weekEnd;
 	if (s.action === 'ADD' && outside) confidence = 'UNSURE'; // rule: outside the week, a lead, unsure
-	const venue = venueOf(n, ctx.venues);
+	let venue = venueOf(n, ctx.venues);
 	if (venue.guessed) confidence = atMost(confidence, 'LIKELY');
+	// A place named in the message must agree with the venue matched: "Arrows bar Hoima" isn't a Kampala Arrow's Bar.
+	if (venue.venueId) {
+		const matched = ctx.venues.find((v) => v.id === venue.venueId)!;
+		const texts = evidence.map((id) => [...ctx.messages.values()].find((m) => m.id === id)?.text ?? '').filter(Boolean);
+		const place = placesSaid(n, texts).find((p) => placeAgrees(p, matched) === false);
+		if (place) {
+			venue = { venueId: null, venueName: newVenueName(n.venueName, place), guessed: false };
+			confidence = 'UNSURE';
+			reason = oneLine(`${reason} Looked like ${matched.name}${matched.zone ? ` (${matched.zone})` : ''}, but the message says ${place} — added as a new venue.`);
+		}
+	}
 	if (ctx.kind === 'venue' && venue.venueId !== ctx.sender!.id) return { no: `a venue adds nights at its own venue only (named ${n.venueName})` };
 	const start = p.startTime ? hhmm(p.startTime) : null;
 	if (p.startTime && !start) return { no: `“${p.startTime}” isn’t a time` };

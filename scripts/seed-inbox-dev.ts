@@ -1,5 +1,5 @@
 // Seeds the stage-2 test cases into the DEV database (scripts/inbox-cases.ts):
-// nine senders' messages for the week of 21 Dec 2026, their flyers (uploaded
+// the senders' messages for the week of 21 Dec 2026, their flyers (uploaded
 // to dev Storage), and the nights the cases need billed. Re-running replaces
 // what it made before. Refuses production — the database and Storage both.
 //

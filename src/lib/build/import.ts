@@ -189,13 +189,20 @@ export function parseTime(v: string): string | null {
 	return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
 }
 
-/** "10,000", "10000", "UGX 10K", "1.5M", "Free" → shillings. */
+/** "10,000", "10000", "UGX 10K", "Shs 125k", "125,000/=", "1.5M", "Free" → shillings. */
 export function parseAmount(v: string): number | null {
-	const s = v.trim().toLowerCase().replace(/^ugx\s*/, '').replace(/[,\s]/g, '');
+	const s = v
+		.trim()
+		.toLowerCase()
+		.replace(/^(?:ugx|ushs?|shs?)\.?\s*/, '')
+		.replace(/\s*(?:\/=|\/-|ugx|ushs?|shs?\.?)$/, '')
+		.replace(/[,\s]/g, '');
 	if (s === 'free') return 0;
 	const m = s.match(/^(\d+(?:\.\d+)?)([km]?)$/);
 	if (!m) return null;
 	const n = Math.round(Number(m[1]) * (m[2] === 'k' ? 1_000 : m[2] === 'm' ? 1_000_000 : 1));
+	// A bare number under a thousand is never a price here ("seats 8", "4-10"): no night costs 8 shillings.
+	if (!m[2] && n > 0 && n < 1_000) return null;
 	return Number.isInteger(n) && n >= 0 ? n : null;
 }
 
@@ -204,45 +211,110 @@ export interface ImportPrice {
 	amount: number;
 	timing: 'GATE' | 'ADVANCE' | null;
 	perTable: boolean;
+	seats: number | null; // a table's capacity, when the price says it ("table of 8")
+}
+
+// Words that make a label a child's or a young person's price: such a label may carry an age.
+const YOUNG = /\b(?:kids?|child(?:ren)?|teens?|minors?|juniors?|students?)\b/i;
+const YEARS = String.raw`(?:\s*(?:yrs?|years?)(?:\s*old)?)?`;
+const AGE_RANGE = new RegExp(String.raw`\(?\s*(\d{1,2})\s*(?:[-–—]|to)\s*(\d{1,2})${YEARS}\s*\)?`, 'i');
+const AGE_BOUND = new RegExp(String.raw`\(?\s*(under|below|over|above)\s*(\d{1,2})s?${YEARS}\s*\)?`, 'i');
+// A table's size, said in the label: "table of 8", "table for 10", "8-seater table", "VIP table (8 pax)".
+const SEATS = /\(?\s*(?:\b(?:of|for)\s+(\d{1,2})(?:\s*(?:people|persons|pax|guests))?|\b(\d{1,2})\s*-?\s*(?:seater|pax|people|persons|guests)\b|\bseats?\s*(\d{1,2})\b)\s*\)?/i;
+
+/**
+ * A label the way the register keeps it, or null when a number hides in it.
+ * Only two numbers may stay: a child's age ("Kids (4-10yrs)" → "Kids 4–10",
+ * "Children under 12") and a table's size ("table of 8" → "Table", 8 seats).
+ * Anything else — "2 for", "5 people", "after 9" — makes the part unreadable.
+ */
+function labelOf(raw: string): { label: string; seats: number | null } | null {
+	let label = raw.replace(/[:\-–]+$/, '').replace(/\s+/g, ' ').trim();
+	let seats: number | null = null;
+	if (/\btables?\b/i.test(label)) {
+		const m = label.match(SEATS);
+		if (m) {
+			seats = Number(m[1] ?? m[2] ?? m[3]);
+			label = label.replace(m[0], ' ');
+		}
+	} else if (YOUNG.test(label) || /^(?:under|below)\b/i.test(label)) {
+		label = label.replace(AGE_RANGE, (_, a, b) => ` ${a}–${b} `).replace(AGE_BOUND, (_, w, n) => ` ${w.toLowerCase()} ${n} `);
+		const ages = label.replace(/\b\d{1,2}–\d{1,2}\b/g, '').replace(/\b(?:under|below|over|above) \d{1,2}\b/gi, '');
+		if (/\d/.test(ages)) return null;
+		return { label: cap(label.replace(/\s+/g, ' ').trim()) || 'Entry', seats: null };
+	}
+	label = label.replace(/\s+/g, ' ').trim();
+	if (/\d/.test(label)) return null;
+	return { label: cap(label) || 'Entry', seats };
+}
+const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+
+const AMOUNT = String.raw`(?:(?:ugx|ushs?|shs?)\.?\s*)?\d[\d,.]*\s*[km]?(?:\s*(?:\/=|\/-|ugx|ushs?|shs?\.?))?`;
+// "per person", "pp", "each": a per-person price says so in many ways, and means nothing more.
+const PER_PERSON = /\b(?:per person|per head|a head|each|pp|p\/p)\b\.?/gi;
+
+/** One part: "Adults 125K", "Shs 125k per person", "table of 8 300k", "free entry"; null when it doesn't read. */
+function onePrice(raw: string): ImportPrice | null {
+	const perTableSaid = /\bper table\b/i.test(raw);
+	const text = raw.replace(/\bper table\b/i, '').replace(PER_PERSON, '').replace(/\s+/g, ' ').trim();
+	if (/^free(?:\s+(?:entry|entrance))?$|^(?:entry|entrance)\s*(?::|-)?\s*free$/i.test(text)) return { label: 'Entry', amount: 0, timing: null, perTable: false, seats: null };
+	const range = text.match(new RegExp(String.raw`^(.*?)\s*(${AMOUNT})\s*[-–—]\s*(${AMOUNT})$`, 'i'));
+	if (range) {
+		const low = parseAmount(range[2]);
+		const high = parseAmount(range[3]);
+		if (low == null || high == null || /\d/.test(range[1])) return null;
+		return { label: 'From', amount: low, timing: null, perTable: false, seats: null };
+	}
+	const m = text.match(new RegExp(String.raw`^(.*?)\s*(${AMOUNT}|free)$`, 'i'));
+	const amount = m ? parseAmount(m[2]) : null;
+	const named = m ? labelOf(m[1]) : null;
+	if (!m || amount == null || !named) return null;
+	const timing = /\b(gate|door)\b/i.test(named.label) ? 'GATE' : /\b(advance|early)\b/i.test(named.label) ? 'ADVANCE' : null;
+	const perTable = perTableSaid || /\btables?\b/i.test(named.label);
+	return { label: named.label, amount, timing, perTable, seats: perTable ? named.seats : null };
 }
 
 /**
- * A night's tiers, one per ";" or line: "Regular 100K; VIP 200K; Table 2M per table".
- * The label is everything before the amount ("Entry" when there's none). "Gate"
- * or "door" in a label marks a gate price, "advance" or "early" an advance one;
- * a label naming a table is per table, so it never sets the "from" price.
+ * A night's tiers: "Regular 100K; VIP 200K; Table 2M per table". Parts are
+ * split on ";", a new line, "·" or "|" — and on a comma that isn't inside a
+ * number ("Entry 20k, table of 8 300k"), but only when every part of that
+ * segment reads; otherwise the segment is one unreadable part, as before.
+ * The label is everything before the amount ("Entry" when there's none).
+ * "Gate" or "door" in a label marks a gate price, "advance" or "early" an
+ * advance one; a label naming a table is per table, so it never sets the
+ * "from" price. The amount may be written any way an act writes it: "125K",
+ * "125,000", "UGX 125,000", "Shs 125k", "125K per person". "Free" and "free
+ * entry" are free.
  *
  * A range ("UGX 300,000-5,000,000", "20K–600K") is never a tier: it is one row,
- * "From" its lower end. And no number may hide in a label — a part whose label
- * has a digit in it is unreadable, so the whole cell is kept as text instead.
+ * "From" its lower end. And no number may hide in a label (labelOf): only a
+ * child's age or a table's size may — so a table size or an age range is
+ * never read as a price.
  */
 export function parsePrices(v: string): { prices: ImportPrice[]; bad: string[] } {
 	const prices: ImportPrice[] = [];
 	const bad: string[] = [];
-	const AMOUNT = String.raw`(?:ugx\s*)?\d[\d,.]*\s*[km]?`;
-	for (const raw of v.split(/[;\n]/).map((p) => p.trim()).filter(Boolean)) {
-		const perTableSaid = /\bper table\b/i.test(raw);
-		const text = raw.replace(/\bper table\b/i, '').trim();
-		const range = text.match(new RegExp(String.raw`^(.*?)\s*(${AMOUNT})\s*[-–—]\s*(${AMOUNT})$`, 'i'));
-		if (range) {
-			const low = parseAmount(range[2]);
-			const high = parseAmount(range[3]);
-			if (low == null || high == null || /\d/.test(range[1])) bad.push(raw);
-			else prices.push({ label: 'From', amount: low, timing: null, perTable: false });
-			continue;
-		}
-		const m = text.match(new RegExp(String.raw`^(.*?)\s*(${AMOUNT}|free)$`, 'i'));
-		const amount = m ? parseAmount(m[2]) : null;
-		const label = m ? m[1].replace(/[:\-–]+$/, '').trim() : '';
-		if (!m || amount == null || /\d/.test(label)) {
-			bad.push(raw);
-			continue;
-		}
-		const name = label ? label[0].toUpperCase() + label.slice(1) : 'Entry';
-		const timing = /\b(gate|door)\b/i.test(name) ? 'GATE' : /\b(advance|early)\b/i.test(name) ? 'ADVANCE' : null;
-		prices.push({ label: name, amount, timing, perTable: perTableSaid || /\btables?\b/i.test(name) });
+	for (const segment of v.split(/[;\n·|]/).map((p) => p.trim()).filter(Boolean)) {
+		const whole = onePrice(segment);
+		const parts = segment.split(/,(?!\d{3}(?!\d))/).map((p) => p.trim()).filter(Boolean);
+		const each = parts.length > 1 ? parts.map(onePrice) : [];
+		if (each.length && each.every((p) => p)) prices.push(...(each as ImportPrice[]));
+		else if (whole) prices.push(whole);
+		else bad.push(segment);
 	}
 	return { prices, bad };
+}
+
+const money = (n: number) => (n === 0 ? 'Free' : n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(3)}M` : n >= 1_000 ? `${+(n / 1_000).toFixed(3)}K` : String(n));
+
+/** Tiers written back the register's way, so they read the same again: "Adults 125K; Kids 4–10 75K; Table of 8 300K". */
+export function formatPrices(prices: ImportPrice[]): string {
+	return prices
+		.map((p) => {
+			const table = p.perTable && !/\btables?\b/i.test(p.label) ? ' per table' : '';
+			return `${p.label}${p.perTable && p.seats ? ` of ${p.seats}` : ''} ${money(p.amount)}${table}`;
+		})
+		.join('; ');
 }
 
 // ─── Rows ────────────────────────────────────────────────────────────────
@@ -375,7 +447,7 @@ export function parseImport(csv: string, today: string): ParsedFile {
 				if (!v) continue;
 				const amount = parseAmount(v);
 				if (amount == null) errors.push(`${label} price “${v}” isn’t an amount.`);
-				else prices.push({ label, amount, timing, perTable: false });
+				else prices.push({ label, amount, timing, perTable: false, seats: null });
 			}
 		}
 		if (!prices.length) warnings.push('No price: the night reads NOT ASKED YET until one is added.');

@@ -23,6 +23,7 @@ export interface RawOffer {
 export interface RawNight {
 	venueName: string; //       as the sender wrote it
 	venueMatch: string | null; // the venue list's name it matched, or null
+	venuePlace?: string | null; // the town or area the message names for the venue ("Hoima"), or null — checked against the match (place.ts)
 	date: string; //            YYYY-MM-DD — the night's date (a weekly night: its first in or after the week)
 	repeat: 'once' | 'weekly';
 	name: string | null;
@@ -87,7 +88,11 @@ export const SUGGEST_TOOL: Anthropic.Tool = {
 							properties: {
 								startTime: { ...strOrNull, description: '24-hour HH:MM. TIME, ADD, FLYER_LEAD.' },
 								endTime: { ...strOrNull, description: '24-hour HH:MM when an end is stated; null for "till late".' },
-								price: { ...strOrNull, description: 'PRICE, ADD, FLYER_LEAD: as stated, parts joined by ";" — "Free", "Entry 20K", "Gate 30K; Advance 20K", "Tables 500K".' },
+								price: {
+									...strOrNull,
+									description:
+										'PRICE, ADD, FLYER_LEAD: as stated, one part per tier joined by ";" — "Free", "Entry 20K", "Gate 30K; Advance 20K", "Adults 125K; Kids 4–10 75K", "Entry 20K; Table of 8 300K".'
+								},
 								lineup: { ...strings, description: 'LINEUP: everyone billed that date, the act(s) already billed first, then any guest. Else [].' },
 								offer: {
 									anyOf: [
@@ -112,10 +117,14 @@ export const SUGGEST_TOOL: Anthropic.Tool = {
 										{
 											type: 'object',
 											additionalProperties: false,
-											required: ['venueName', 'venueMatch', 'date', 'repeat', 'name', 'acts', 'category'],
+											required: ['venueName', 'venueMatch', 'venuePlace', 'date', 'repeat', 'name', 'acts', 'category'],
 											properties: {
 												venueName: { ...str, description: 'The venue as the message or flyer writes it.' },
-												venueMatch: { ...strOrNull, description: 'The exact name from the VENUE LIST it matches, or null if none.' },
+												venueMatch: {
+													...strOrNull,
+													description: 'The exact name from the VENUE LIST it matches, or null if none. A place named in the message must agree with the match’s zone or areas.'
+												},
+												venuePlace: { ...strOrNull, description: 'The town or area the message names for this venue ("Hoima" in "Arrows bar Hoima", "Kololo"), or null if none.' },
 												date: { ...str, description: 'YYYY-MM-DD.' },
 												repeat: { type: 'string', enum: ['once', 'weekly'] },
 												name: { ...strOrNull, description: 'The night’s name when one is given ("Xmas Brunch"), else null.' },

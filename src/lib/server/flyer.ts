@@ -118,7 +118,7 @@ function readPrice(price: string | null) {
 	const ok = !read.bad.length;
 	return {
 		amounts: ok && read.prices.length ? read.prices.map((p) => p.amount) : null,
-		rows: (ok ? read.prices : []).map((p, sortOrder) => ({ id: null, label: p.label, amount: p.amount, timing: p.timing, availableUntil: null, perTable: p.perTable, seats: null, sortOrder }))
+		rows: (ok ? read.prices : []).map((p, sortOrder) => ({ id: null, label: p.label, amount: p.amount, timing: p.timing, availableUntil: null, perTable: p.perTable, seats: p.seats, sortOrder }))
 	};
 }
 

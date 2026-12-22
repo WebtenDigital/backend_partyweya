@@ -219,7 +219,7 @@ test('each action goes to its settle.ts write — and Leave to none', async () =
 		swapTurn: rec('swap'), reanchor: rec('reanchor')
 	};
 	const standing = rows[0];
-	const write = (action: Parameters<typeof writeAction>[3]['action'], value = '', scope: 'date' | 'standing' = 'date') => writeAction(null, w, standing, { action, value, scope, prices: [{ label: 'Entry', amount: 20000, timing: null, perTable: false }] }, act);
+	const write = (action: Parameters<typeof writeAction>[3]['action'], value = '', scope: 'date' | 'standing' = 'date') => writeAction(null, w, standing, { action, value, scope, prices: [{ label: 'Entry', amount: 20000, timing: null, perTable: false, seats: null }] }, act);
 	assert.deepEqual(await write('CONFIRM'), { startTime: '21:00', lineup: ['Revamp Band'] });
 	await write('TIME', '22:00', 'standing');
 	await write('PRICE', 'Entry 20K');
@@ -234,7 +234,7 @@ test('each action goes to its settle.ts write — and Leave to none', async () =
 		`confirm [${ref}]`, // a plain confirm: the standing confirmation, no dated row
 		`time [${ref},"22:00","standing"]`,
 		`confirm [${ref}]`,
-		`prices [${ref},[{"label":"Entry","amount":20000,"timing":null,"perTable":false}]]`,
+		`prices [${ref},[{"label":"Entry","amount":20000,"timing":null,"perTable":false,"seats":null}]]`,
 		`lineup [${ref},["Revamp Band","DJ X"]]`,
 		`cancel [${ref}]`,
 		'remove ["villa-fri",["Revamp Band","Revamp"]]'
