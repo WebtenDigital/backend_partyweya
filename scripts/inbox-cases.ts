@@ -12,6 +12,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Tx } from '../src/lib/server/db.ts';
+import { parsePrices } from '../src/lib/build/import.ts';
 
 export const WEEK = '2026-12-21';
 const day = (i: number) => {
@@ -37,7 +38,11 @@ export const PHONE = {
 	tables: '+999200000011',
 	jayden: '+999200000012',
 	jaiden: '+999200000013',
-	arrows: '+999200000014'
+	arrows: '+999200000014',
+	// A confirm carries its details (22 Dec): tiers with a confirm, an off night with a price, an act's price where one is on file.
+	festive: '+999200000015',
+	offprice: '+999200000016',
+	venueprice: '+999200000017'
 } as const;
 export const SEED_PHONES = Object.values(PHONE);
 
@@ -53,8 +58,8 @@ interface Case {
 	key: keyof typeof PHONE;
 	contact: { act?: string; venue?: string; collector?: boolean; person: string | null; role: string | null; label?: string };
 	messages: Msg[];
-	/** Nights the case needs the register to bill: [act, venue, ISO day 1–7, start]. Made as one-offs only if missing. */
-	billed?: [string, string, number, string | null][];
+	/** Nights the case needs the register to bill: [act, venue, ISO day 1–7, start, price on file]. Made as one-offs only if missing. */
+	billed?: [string, string, number, string | null, string?][];
 	/** Venues the case needs in the register: [name, zone]. Made (marked seed-s2-) only if no venue has that exact name. */
 	venues?: [string, string][];
 }
@@ -214,6 +219,36 @@ export const CASES: Case[] = [
 			{ from: 'them', at: at(1, '12:00'), text: 'Friday – Arrow’s bar 9pm\nSaturday – Arrows bar Hoima 9pm' }
 		],
 		venues: [["Arrow's Bar", 'KOLOLO']]
+	},
+	{
+		// An act confirms a night and gives its price in tiers, in one message: one suggestion, Confirm with both tiers.
+		key: 'festive',
+		contact: { act: 'Nsimbi Band', person: 'Rebecca', role: 'BAND_LEADER' },
+		messages: [
+			{ from: 'us', at: at(-1, '17:13'), text: ASK },
+			{ from: 'them', at: at(1, '13:00'), text: 'Sunday – Festive Sunday Dinner at Protea Skyz from 6pm. Adults 125K; Kids (4-10yrs) 75K' }
+		],
+		billed: [['Nsimbi Band', 'Protea Skyz', 7, '18:00']]
+	},
+	{
+		// Off this week, with a price in the same message: Off only; the price is a note.
+		key: 'offprice',
+		contact: { act: 'Sabasaba Band', person: 'Ivan', role: 'BAND_LEADER' },
+		messages: [
+			{ from: 'us', at: at(-1, '17:14'), text: ASK },
+			{ from: 'them', at: at(1, '14:00'), text: 'Sorry, Saturday at Kiwa Lounge is off this week. Entry was going to be 20K' }
+		],
+		billed: [['Sabasaba Band', 'Kiwa Lounge', 6, '21:00']]
+	},
+	{
+		// An act's price where the venue's is already on file for that date: the venue's stands, and Wednesday calls.
+		key: 'venueprice',
+		contact: { act: 'Kigozi Band', person: 'Joel', role: 'BAND_LEADER' },
+		messages: [
+			{ from: 'us', at: at(-1, '17:15'), text: ASK },
+			{ from: 'them', at: at(1, '15:00'), text: 'Friday – Mama Mia Lounge 9pm, entry 20k' }
+		],
+		billed: [['Kigozi Band', 'Mama Mia Lounge', 5, '21:00', 'Entry 30K']]
 	}
 ];
 
@@ -221,7 +256,7 @@ const findVenue = (db: Tx, name: string) => db.venue.findFirst({ where: { name: 
 const findAct = (db: Tx, name: string) => db.act.findFirst({ where: { name: { equals: name, mode: 'insensitive' } }, select: { id: true, name: true } });
 
 /** A night billing `act` at `venue` that ISO weekday this week: the register's, or a one-off made here. */
-async function ensureBilled(db: Tx, act: string, venueName: string, isoDay: number, start: string | null, made: string[]) {
+async function ensureBilled(db: Tx, act: string, venueName: string, isoDay: number, start: string | null, made: string[], price?: string) {
 	const venue = (await findVenue(db, venueName)) ?? (await db.venue.create({ data: { id: `seed-s2-${slug(venueName)}`, name: venueName }, select: { id: true, name: true } }));
 	const date = day(isoDay - 1);
 	const standing = await db.residency.findFirst({ where: { venueId: venue.id, active: true, dayOfWeek: isoDay, lineup: { has: act } }, select: { id: true } });
@@ -231,7 +266,10 @@ async function ensureBilled(db: Tx, act: string, venueName: string, isoDay: numb
 	await db.occurrence.create({
 		data: { id, venueId: venue.id, date: new Date(`${date}T00:00:00Z`), eventName: `${act} at ${venue.name}`, category: 'LIVE_BAND', register: 'SOCIAL', startTime: start, lineup: [act] }
 	});
-	made.push(`${act} at ${venue.name}, ${date}`);
+	// A price already on file for the date (the venue's word, say).
+	for (const [sortOrder, p] of (price ? parsePrices(price).prices : []).entries())
+		await db.price.create({ data: { occurrenceId: id, label: p.label, amount: p.amount, timing: p.timing, perTable: p.perTable, seats: p.seats, sortOrder } });
+	made.push(`${act} at ${venue.name}, ${date}${price ? ` (${price} on file)` : ''}`);
 }
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
@@ -266,7 +304,7 @@ export async function seedCases(db: Tx): Promise<Seeded> {
 				label: c.contact.label ?? null
 			}
 		});
-		for (const [a, v, d, start] of c.billed ?? []) await ensureBilled(db, a, v, d, start, out.nightsMade);
+		for (const [a, v, d, start, price] of c.billed ?? []) await ensureBilled(db, a, v, d, start, out.nightsMade, price);
 		for (const m of c.messages) {
 			const id = `seed-s2-${++n}`;
 			const base = { telnyxEventId: id, contactPhone: phone, sentAt: m.at, receivedAt: m.at, raw: { seed: true } };

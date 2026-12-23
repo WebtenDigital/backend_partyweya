@@ -367,9 +367,9 @@ const keyOf = (s: { residencyId: string | null; occurrenceId: string | null; dat
  * after their run has their OPEN suggestions marked STALE here (greyed,
  * "new messages — re-read").
  */
-export async function weekSuggestions(week: string, db: Tx) {
+export async function weekSuggestions(week: string, db: Tx, phones?: string[]) {
 	const { from, to } = weekWindow(week);
-	const runs = await latestRuns(week, db);
+	const runs = await latestRuns(week, db, phones);
 	const newest = await db.inboxMessage.groupBy({
 		by: ['contactPhone'],
 		where: { direction: 'IN', sentAt: { gte: from, lt: to }, contactPhone: { in: [...runs.keys()] } },
@@ -383,7 +383,7 @@ export async function weekSuggestions(week: string, db: Tx) {
 		await db.inboxSuggestion.updateMany({ where: { week: asDate(week), contactPhone: { in: stalePhones }, status: 'OPEN' }, data: { status: 'STALE' } });
 
 	const rows = await db.inboxSuggestion.findMany({
-		where: { week: asDate(week), status: { in: ['OPEN', 'STALE'] } },
+		where: { week: asDate(week), status: { in: ['OPEN', 'STALE'] }, ...(phones && { contactPhone: { in: phones } }) },
 		orderBy: { createdAt: 'asc' }
 	});
 	const evidence = await db.inboxMessage.findMany({ where: { id: { in: [...new Set(rows.flatMap((r) => r.evidenceMessageIds))] } }, select: { id: true, sentAt: true } });

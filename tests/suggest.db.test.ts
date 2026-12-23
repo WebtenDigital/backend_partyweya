@@ -14,7 +14,7 @@ import { readSender, readAll, toRead, weekSuggestions, weekTally, dismissSuggest
 import type { RawOutput, RawSuggestion } from '../src/lib/server/suggest/schema.ts';
 import { applyBlock, addNight, type AddInput } from '../src/lib/server/weekreview.ts';
 import { leadFromFlyer, type FlyerInput } from '../src/lib/server/flyer.ts';
-import { choiceFrom, preTicked } from '../src/lib/inbox/suggest.ts';
+import { choiceFrom, preTicked, type SuggestPayload } from '../src/lib/inbox/suggest.ts';
 import type { FileStore } from '../src/lib/server/storage.ts';
 import { seedCases, clearCases, PHONE, WEEK, type Seeded } from '../scripts/inbox-cases.ts';
 import { use, reset, disconnect, prisma as appPrisma } from './support/prisma.ts';
@@ -89,7 +89,7 @@ function expected(t: string): RawOutput {
 					s({ action: 'CONFIRM', target: night(t, '2026-12-24', 'Georgia'), evidence: [m], reason: 'Says Thursday – Georgia Hotel 9pm' }),
 					s({ action: 'CONFIRM', target: night(t, '2026-12-25', 'Moritz'), evidence: [m] }),
 					s({ action: 'CONFIRM', target: night(t, '2026-12-26', 'Xanda'), evidence: [m] }),
-					s({ action: 'TIME', target: night(t, '2026-12-27', 'Afro Club'), payload: { ...none, startTime: '20:00' }, evidence: [m], reason: 'Gives 8pm for Sunday; register has 20:30' }),
+					s({ action: 'CONFIRM', target: night(t, '2026-12-27', 'Afro Club'), payload: { ...none, startTime: '20:00' }, evidence: [m], reason: 'Gives 8pm for Sunday; register has 20:30' }),
 					s({ action: 'ADD', confidence: 'LIKELY', payload: { ...none, startTime: '21:30', night: newNight({ venueName: 'The Villa, Bukoto', venueMatch: 'The Villa', date: '2026-12-23', acts: ['Vipi Band'], category: 'LIVE_BAND' }) }, evidence: [m] })
 				],
 				forYsm: []
@@ -121,7 +121,7 @@ function expected(t: string): RawOutput {
 		}
 		case 'D Maestroz Band':
 			return {
-				suggestions: [s({ action: 'LINEUP', confidence: 'LIKELY', target: night(t, '2026-12-25', 'The Villa'), payload: { ...none, lineup: ['D Maestroz Band', 'Kenneth Mugabi'] }, evidence: [msg(t, 'Kenneth Mugabi')] })],
+				suggestions: [s({ action: 'CONFIRM', confidence: 'LIKELY', target: night(t, '2026-12-25', 'The Villa'), payload: { ...none, lineup: ['D Maestroz Band', 'Kenneth Mugabi'] }, evidence: [msg(t, 'Kenneth Mugabi')] })],
 				forYsm: []
 			};
 		case 'Pearl Music Band':
@@ -130,7 +130,8 @@ function expected(t: string): RawOutput {
 			const m = msg(t, 'Sheraton kla Equator');
 			return {
 				suggestions: [
-					s({ action: 'TIME', target: night(t, '2026-12-22', 'Sheraton Equator'), payload: { ...none, startTime: '20:00', endTime: '23:00' }, evidence: [m] }),
+					// The text gives 8–11pm; the flyer for that night says "Free entry": one Confirm carrying both.
+					s({ action: 'CONFIRM', target: night(t, '2026-12-22', 'Sheraton Equator'), payload: { ...none, startTime: '20:00', endTime: '23:00', price: 'Free' }, evidence: [m, msg(t, 'image (attached)')] }),
 					s({ action: 'ADD', confidence: 'UNSURE', payload: { ...none, startTime: '19:00', endTime: '22:00', night: newNight({ venueName: 'Méditerranéo Kololo', date: '2026-12-31', acts: ['Lysha N Band'] }) }, evidence: [msg(t, '31st Méditerranéo')] })
 				],
 				forYsm: ['Boxing Day flyer: a private function — nothing to list']
@@ -174,7 +175,15 @@ function expected(t: string): RawOutput {
 		// ─── Stage 2 fixes (22 Dec) ───
 		case 'Kirabo Family Gardens': {
 			const m = msg(t, 'Adults 125K');
-			return { suggestions: [s({ action: 'PRICE', target: night(t, '2026-12-26', 'Kirabo'), payload: { ...none, price: 'Adults 125K; Kids (4-10yrs) 75K' }, evidence: [m] })], forYsm: [] };
+			// A model still sending the confirm and the price apart, as on the 22 Dec dev run: the server merges them.
+			const n = night(t, '2026-12-26', 'Kirabo');
+			return {
+				suggestions: [
+					s({ action: 'CONFIRM', target: n, evidence: [m], reason: 'Says Saturday Boxing Day from 2pm' }),
+					s({ action: 'PRICE', target: n, payload: { ...none, price: 'Adults 125K; Kids (4-10yrs) 75K' }, evidence: [m], reason: 'Gives Adults 125K; Kids 75K' })
+				],
+				forYsm: []
+			};
 		}
 		case 'Nkuba Band': {
 			const m = msg(t, 'Club Silk');
@@ -201,6 +210,24 @@ function expected(t: string): RawOutput {
 				],
 				forYsm: []
 			};
+		}
+		// ─── A confirm carries its details (22 Dec) ───
+		case 'Nsimbi Band': {
+			const m = msg(t, 'Festive Sunday Dinner');
+			return { suggestions: [s({ action: 'CONFIRM', target: night(t, '2026-12-27', 'Protea Skyz'), payload: { ...none, price: 'Adults 125K; Kids (4-10yrs) 75K' }, evidence: [m] })], forYsm: [] };
+		}
+		case 'Sabasaba Band': {
+			// Off, and a careless price with it: Off only.
+			const m = msg(t, 'Sorry, Saturday');
+			const n = night(t, '2026-12-26', 'Kiwa');
+			return {
+				suggestions: [s({ action: 'OFF', target: n, payload: { ...none, price: 'Entry 20K' }, evidence: [m] }), s({ action: 'PRICE', target: n, payload: { ...none, price: 'Entry 20K' }, evidence: [m] })],
+				forYsm: []
+			};
+		}
+		case 'Kigozi Band': {
+			const m = msg(t, 'entry 20k');
+			return { suggestions: [s({ action: 'CONFIRM', target: night(t, '2026-12-25', 'Mama Mia'), payload: { ...none, price: 'Entry 20K' }, evidence: [m] })], forYsm: [] };
 		}
 	}
 	throw new Error(`unexpected sender ${who}`);
@@ -284,12 +311,12 @@ test('1 Vipi: Thu/Fri/Sat confirmed EXACT and pre-ticked; Sun confirm + time 20:
 			['CONFIRM', '2026-12-24'],
 			['CONFIRM', '2026-12-25'],
 			['CONFIRM', '2026-12-26'],
-			['TIME', '2026-12-27'],
+			['CONFIRM', '2026-12-27'], // with its new time: one suggestion for the night
 			['ADD', '2026-12-23']
 		]);
 		assert.ok(!got.some((x) => day(x.date) === '2026-12-22'), 'nothing for Tuesday’s Isabella');
-		const ticked = got.filter((x) => preTicked({ action: x.action, confidence: x.confidence, status: x.status }));
-		assert.equal(ticked.length, 3, 'only the three exact plain confirms arrive ticked');
+		const ticked = got.filter((x) => preTicked({ action: x.action, confidence: x.confidence, status: x.status, payload: x.payload as SuggestPayload }));
+		assert.equal(ticked.length, 3, 'only the three exact plain confirms arrive ticked — not Sunday’s, which brings a new time');
 		const add = got.find((x) => x.action === 'ADD')!;
 		const villa = await tx.venue.findFirst({ where: { name: 'The Villa' } });
 		assert.equal((add.payload as { night: { venueId: string } }).night.venueId, villa!.id);
@@ -334,7 +361,7 @@ test('4 D Maestroz: Kenneth Mugabi goes on The Villa’s 25 Dec lineup — a lin
 		await readSender(WEEK, PHONE.maestroz, deps(tx, seeded, api));
 		const [only, ...rest] = await open(tx, PHONE.maestroz);
 		assert.equal(rest.length, 0);
-		assert.equal(only.action, 'LINEUP');
+		assert.equal(only.action, 'CONFIRM', 'a confirm carrying the lineup');
 		assert.equal(day(only.date), '2026-12-25');
 		assert.deepEqual((only.payload as { lineup: string[] }).lineup, ['D Maestroz Band', 'Kenneth Mugabi']);
 	}));
@@ -352,8 +379,8 @@ test('6 Lysha N: Tue confirm + time 20:00 (ends 23:00); 31 Dec added as a lead, 
 		const { api } = fakeApi();
 		await readSender(WEEK, PHONE.lysha, deps(tx, seeded, api));
 		const got = await open(tx, PHONE.lysha);
-		const time = got.find((x) => x.action === 'TIME')!;
-		assert.deepEqual([(time.payload as { startTime: string }).startTime, (time.payload as { endTime: string }).endTime], ['20:00', '23:00']);
+		const tue = got.find((x) => x.action === 'CONFIRM')!;
+		assert.deepEqual(tue.payload, { startTime: '20:00', endTime: '23:00', price: 'Entry Free' }, 'the time and the flyer’s price, in one row');
 		const nye = got.find((x) => x.action === 'ADD')!;
 		assert.equal(nye.confidence, 'UNSURE');
 		assert.deepEqual([(nye.payload as { night: { lead: boolean; outsideWeek: boolean } }).night.lead, (nye.payload as { night: { outsideWeek: boolean } }).night.outsideWeek], [true, true]);
@@ -376,7 +403,7 @@ test('8 Bada Bing (nobody named on the number): its confirm and price are refuse
 		assert.deepEqual(got.map((x) => x.action), ['ADD']);
 		assert.equal((got[0].payload as { night: { lead: boolean } }).night.lead, true);
 		const notes = (await lastRun(tx, PHONE.badabing))!.notes;
-		assert.equal(notes.filter((n) => n.startsWith('couldn’t use') || n.startsWith("couldn't use")).length, 2, 'the confirm and the price, dropped with the reason');
+		assert.equal(notes.filter((n) => n.startsWith('couldn’t use') || n.startsWith("couldn't use")).length, 1, 'the confirm (carrying the price), dropped with the reason');
 		assert.ok(notes.every((n) => !/^couldn/.test(n) || /only adds leads/.test(n)));
 	}));
 
@@ -414,12 +441,17 @@ test('10 tiers: “Adults 125K; Kids (4-10yrs) 75K” — one row per tier, the 
 	rolledBack(async (tx, seeded) => {
 		const { api } = fakeApi();
 		await readSender(WEEK, PHONE.tiers, deps(tx, seeded, api));
-		const [price] = await open(tx, PHONE.tiers);
-		assert.equal(price?.action, 'PRICE', JSON.stringify((await lastRun(tx, PHONE.tiers))?.notes));
+		const got = await open(tx, PHONE.tiers);
+		assert.equal(got.length, 1, `Confirm and Set price sent apart for one night: merged into one — ${JSON.stringify((await lastRun(tx, PHONE.tiers))?.notes)}`);
+		const [price] = got;
+		assert.equal(price.action, 'CONFIRM');
 		assert.equal((price.payload as { price: string }).price, 'Adults 125K; Kids 4–10 75K');
+		assert.match(price.reason, /Says Saturday Boxing Day from 2pm; Gives Adults 125K/);
 		const { suggestions } = await weekSuggestions(WEEK, tx);
 		const mine = suggestions[PHONE.tiers].find((x) => x.id === price.id)!;
-		await applyBlock(WEEK, PHONE.tiers, [{ ...choiceFrom(mine.key!, mine), ticked: true }]);
+		const c = choiceFrom(mine.key!, mine);
+		assert.equal(c.ticked, false, 'a confirm carrying a price arrives unticked');
+		assert.deepEqual(await applyBlock(WEEK, PHONE.tiers, [{ ...c, ticked: true }]), { written: 1, errors: {} });
 		const occ = await tx.occurrence.findFirst({ where: { venue: { name: 'Kirabo Family Gardens' }, date: new Date('2026-12-26T00:00:00Z') }, include: { prices: { orderBy: { sortOrder: 'asc' } } } });
 		assert.deepEqual(occ!.prices.map((p) => [p.label, p.amount, p.perTable]), [
 			['Adults', 125000, false],
@@ -485,6 +517,102 @@ test('the rule is in what Claude is sent: a place named must agree with the matc
 		assert.match(tool, /venuePlace/);
 	}));
 
+// ─── A confirm carries its details (22 Dec) ──────────────────────────────
+
+const settled = (tx: Tx, phone: string) => tx.inboxSettlement.findMany({ where: { senderPhone: phone } });
+const nightOn = (tx: Tx, venue: string, date: string) =>
+	tx.occurrence.findFirst({ where: { venue: { name: venue }, date: new Date(`${date}T00:00:00Z`) }, include: { prices: { orderBy: { sortOrder: 'asc' } } } });
+const applyAll = async (tx: Tx, phone: string, edit: (c: ReturnType<typeof choiceFrom>) => void = () => {}) => {
+	const { suggestions } = await weekSuggestions(WEEK, tx);
+	const rows = new Map<string, NonNullable<typeof suggestions[string]>>();
+	for (const x of suggestions[phone] ?? []) if (x.key) rows.set(x.key, [...(rows.get(x.key) ?? []), x]);
+	const choices = [...rows].map(([key, list]) => {
+		const c = { ...choiceFrom(key, list), ticked: true };
+		edit(c);
+		return c;
+	});
+	return applyBlock(WEEK, phone, choices);
+};
+
+test('14 an act confirms its night with tiered prices: one suggestion; Apply writes both tiers and confirms', () =>
+	rolledBack(async (tx, seeded) => {
+		const { api } = fakeApi();
+		await readSender(WEEK, PHONE.festive, deps(tx, seeded, api));
+		const got = await open(tx, PHONE.festive);
+		assert.deepEqual(got.map((x) => [x.action, x.payload]), [['CONFIRM', { price: 'Adults 125K; Kids 4–10 75K' }]]);
+		assert.deepEqual(await applyAll(tx, PHONE.festive), { written: 1, errors: {} });
+		const n = await nightOn(tx, 'Protea Skyz', '2026-12-27');
+		assert.equal(n!.status, 'CONFIRMED');
+		assert.deepEqual(n!.prices.map((p) => [p.label, p.amount]), [
+			['Adults', 125000],
+			['Kids 4–10', 75000]
+		]);
+		assert.deepEqual((await settled(tx, PHONE.festive)).map((r) => [r.action, r.suggestionId === got[0].id]).sort(), [
+			['CONFIRM', true],
+			['PRICE', true]
+		]);
+		assert.equal((await tx.inboxSuggestion.findUnique({ where: { id: got[0].id } }))!.status, 'ACCEPTED');
+	}));
+
+test('15 “Tuesday Sheraton kla Equator bar 8–11pm” + the flyer’s “Free entry”: Confirm, 20:00–23:00, Free, in one row — the end time reaches the night', () =>
+	rolledBack(async (tx, seeded) => {
+		const { api } = fakeApi();
+		await readSender(WEEK, PHONE.lysha, deps(tx, seeded, api));
+		const r = await applyAll(tx, PHONE.lysha);
+		assert.deepEqual(r, { written: 1, errors: {} });
+		const n = await nightOn(tx, 'Sheraton Equator Bar', '2026-12-22');
+		assert.deepEqual([n!.status, n!.startTime, n!.endTime], ['CONFIRMED', '20:00', '23:00']);
+		assert.deepEqual(n!.prices.map((p) => [p.label, p.amount]), [['Entry', 0]]);
+		assert.deepEqual((await settled(tx, PHONE.lysha)).map((x) => x.action).sort(), ['CONFIRM', 'PRICE', 'TIME']);
+	}));
+
+test('16 Off this week with a price in the same message: Off only, the price ignored, a note for YSM', () =>
+	rolledBack(async (tx, seeded) => {
+		const { api } = fakeApi();
+		await readSender(WEEK, PHONE.offprice, deps(tx, seeded, api));
+		const got = await open(tx, PHONE.offprice);
+		assert.deepEqual(got.map((x) => [x.action, x.payload]), [['OFF', {}]]);
+		assert.ok((await lastRun(tx, PHONE.offprice))!.notes.some((n) => /off this week — price “Entry 20K”.* not used/.test(n)));
+		// Even a price typed into the greyed-out field never goes with an Off.
+		assert.deepEqual(await applyAll(tx, PHONE.offprice, (c) => (c.price.value = 'Entry 20K')), { written: 1, errors: {} });
+		const n = await nightOn(tx, 'Kiwa Lounge', '2026-12-26');
+		assert.deepEqual([n!.status, n!.prices.length], ['CANCELLED', 0]);
+		assert.deepEqual((await settled(tx, PHONE.offprice)).map((x) => x.action), ['OFF']);
+	}));
+
+test('17 an act’s price where the venue’s is on file for that date: the venue’s stands, a call note, and the night still confirmed', () =>
+	rolledBack(async (tx, seeded) => {
+		const { api } = fakeApi();
+		await readSender(WEEK, PHONE.venueprice, deps(tx, seeded, api));
+		assert.deepEqual(await applyAll(tx, PHONE.venueprice), { written: 1, errors: {} });
+		const n = await nightOn(tx, 'Mama Mia Lounge', '2026-12-25');
+		assert.equal(n!.status, 'CONFIRMED');
+		assert.deepEqual(n!.prices.map((p) => [p.label, p.amount]), [['Entry', 30000]], 'the price on file stands');
+		assert.match(n!.callNote ?? '', /Week review: act says Entry 20K, price on file Entry 30K — kept/);
+		const price = (await settled(tx, PHONE.venueprice)).find((x) => x.action === 'PRICE')!;
+		assert.deepEqual([(price.value as { price: string }).price, (price.value as { written: boolean }).written], ['Entry 20K', false]);
+		// The same price said again: nothing written, no second note.
+		const again = await applyBlock(WEEK, PHONE.venueprice, [{ ...choiceFrom(n!.id, null), status: 'CONFIRM', ticked: true, price: { value: 'Entry 30,000' } }]);
+		assert.deepEqual(again, { written: 1, errors: {} });
+		assert.equal(((await nightOn(tx, 'Mama Mia Lounge', '2026-12-25'))!.callNote ?? '').match(/act says/g)!.length, 1);
+	}));
+
+test('18 a failing detail: nothing written for that night, its error returned; the other nights in the block still apply', () =>
+	rolledBack(async (tx, seeded) => {
+		const { api } = fakeApi();
+		await readSender(WEEK, PHONE.vipi, deps(tx, seeded, api));
+		const { suggestions } = await weekSuggestions(WEEK, tx);
+		const [thu, fri] = suggestions[PHONE.vipi].filter((x) => x.action === 'CONFIRM' && !x.payload.startTime);
+		const bad = { ...choiceFrom(fri.key!, fri), ticked: true, price: { value: 'whatever they like' } };
+		const r = await applyBlock(WEEK, PHONE.vipi, [choiceFrom(thu.key!, thu), bad]);
+		assert.equal(r.written, 1);
+		assert.deepEqual(Object.keys(r.errors), [fri.key]);
+		assert.match(r.errors[fri.key!], /isn’t a price/);
+		const rows = await settled(tx, PHONE.vipi);
+		assert.deepEqual(rows.map((x) => x.action), ['CONFIRM'], 'only Thursday’s');
+		assert.equal((await tx.inboxSuggestion.findUnique({ where: { id: fri.id } }))!.status, 'OPEN', 'the failed night’s suggestion stays open');
+	}));
+
 // ─── Apply, Dismiss, stale, failures ────────────────────────────────────
 
 test('Apply records the suggestion: as suggested → ACCEPTED, changed first → EDITED; untouched ones stay open', () =>
@@ -493,16 +621,18 @@ test('Apply records the suggestion: as suggested → ACCEPTED, changed first →
 		await readSender(WEEK, PHONE.vipi, deps(tx, seeded, api));
 		const { suggestions } = await weekSuggestions(WEEK, tx);
 		const mine = suggestions[PHONE.vipi];
-		const thu = mine.find((x) => x.action === 'CONFIRM')!;
-		const sun = mine.find((x) => x.action === 'TIME')!;
+		const thu = mine.find((x) => x.action === 'CONFIRM' && !x.payload.startTime)!;
+		const sun = mine.find((x) => x.action === 'CONFIRM' && x.payload.startTime)!;
 		const confirm = choiceFrom(thu.key!, thu);
-		const time = { ...choiceFrom(sun.key!, sun), value: '20:15', ticked: true }; // changed before Apply
+		const time = { ...choiceFrom(sun.key!, sun), ticked: true };
+		time.time.start = '20:15'; // changed before Apply
 		await applyBlock(WEEK, PHONE.vipi, [confirm, time]);
-		const rows = await tx.inboxSettlement.findMany({ where: { senderPhone: PHONE.vipi }, orderBy: { appliedAt: 'asc' } });
-		assert.deepEqual(rows.map((r) => [r.action, r.suggestionId]), [
-			['CONFIRM', thu.id],
-			['TIME', sun.id]
-		]);
+		const rows = await tx.inboxSettlement.findMany({ where: { senderPhone: PHONE.vipi } });
+		assert.deepEqual(rows.map((r) => [r.action, r.suggestionId, (r.value as { as?: string } | null)?.as]).sort(), [
+			['CONFIRM', sun.id, 'ACCEPTED'], // each part records how it was applied
+			['CONFIRM', thu.id, 'ACCEPTED'],
+			['TIME', sun.id, 'EDITED']
+		].sort());
 		const status = async (id: string) => (await tx.inboxSuggestion.findUnique({ where: { id } }))!.status;
 		assert.equal(await status(thu.id), 'ACCEPTED');
 		assert.equal(await status(sun.id), 'EDITED');
@@ -550,7 +680,7 @@ test('a new message after the read: open suggestions go STALE and the sender is 
 		const { suggestions, runs } = await weekSuggestions(WEEK, tx);
 		assert.ok(runs[PHONE.vipi].stale);
 		assert.ok(suggestions[PHONE.vipi].every((x) => x.status === 'STALE'));
-		assert.ok(suggestions[PHONE.vipi].every((x) => choiceFrom(x.key ?? '', x).action === null), 'a stale suggestion fills nothing');
+		assert.ok(suggestions[PHONE.vipi].every((x) => choiceFrom(x.key ?? '', x).status === null), 'a stale suggestion fills nothing');
 		assert.ok((await toRead(WEEK, tx)).some((x) => x.phone === PHONE.vipi));
 	}));
 

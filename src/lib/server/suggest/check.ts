@@ -9,7 +9,7 @@ import { formatPrices, parsePrices } from '../../build/import.js';
 import { nameWords, nearVenues, sameVenue } from '../../build/import.js';
 import { newVenueName, placeAgrees, placeText, townsIn, type PlacedVenue } from './place.js';
 import { offerFrom } from '../../build/fact.js';
-import { refusal, type Action, type NightRow, type Sender } from '../../inbox/weekreview.js';
+import { refusal, type NightRow, type Sender, type Status } from '../../inbox/weekreview.js';
 import type { SuggestPayload } from '../../inbox/suggest.js';
 import type { Confidence, RawOutput, RawSuggestion, SuggestActionName } from './schema.js';
 
@@ -39,9 +39,9 @@ export interface Checked {
 /** Which actions a sender's word may suggest. A venue nobody's named on: leads only. */
 export function allowedActions(kind: CheckContext['kind'], sender: Pick<Sender, 'via' | 'person'> | null): SuggestActionName[] {
 	if (kind === 'collector') return ['FLYER_LEAD'];
-	if (kind === 'act') return ['CONFIRM', 'TIME', 'LINEUP', 'OFF', 'REMOVE', 'ADD'];
+	if (kind === 'act') return ['CONFIRM', 'OFF', 'REMOVE', 'ADD'];
 	if (sender?.via !== 'contact' || !sender.person) return ['ADD'];
-	return ['CONFIRM', 'TIME', 'PRICE', 'LINEUP', 'OFFER', 'OFF', 'ADD'];
+	return ['CONFIRM', 'OFF', 'ADD'];
 }
 
 const HHMM = /^([01]?\d|2[0-3])[:.]([0-5]\d)$/;
@@ -51,7 +51,9 @@ export const hhmm = (t: string | null | undefined) => {
 	return m ? `${m[1].padStart(2, '0')}:${m[2]}` : null;
 };
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const ROW_ACTIONS = new Set<SuggestActionName>(['CONFIRM', 'TIME', 'PRICE', 'LINEUP', 'OFF', 'REMOVE', 'OFFER']);
+const ROW_ACTIONS = new Set<SuggestActionName>(['CONFIRM', 'OFF', 'REMOVE']);
+/** A night's detail sent as its own suggestion (the older shape): merged into that night's CONFIRM. */
+const DETAILS = new Set<SuggestActionName>(['TIME', 'PRICE', 'LINEUP', 'OFFER']);
 const LESS: Record<Confidence, number> = { EXACT: 0, LIKELY: 1, UNSURE: 2 };
 const atMost = (c: Confidence, cap: Confidence): Confidence => (LESS[c] >= LESS[cap] ? c : cap);
 const oneLine = (s: string) => {
@@ -105,9 +107,9 @@ export function checkOutput(out: RawOutput, ctx: CheckContext): { kept: Checked[
 	const allowed = allowedActions(ctx.kind, ctx.sender);
 	const nightsByRef = new Map(ctx.nights.map((n) => [n.ref.toUpperCase(), n]));
 	const weekEnd = addDays(ctx.week, 6);
-	const slotTaken = new Set<string>(); // one row action per night; an offer is its own
+	const slotTaken = new Set<string>(); // one suggestion per night
 
-	for (const s of out.suggestions) {
+	for (const s of oneEachNight(out.suggestions, nightsByRef, notes)) {
 		const night = s.target ? nightsByRef.get(s.target.trim().toUpperCase()) : undefined;
 		const label = `${WORD[s.action] ?? s.action}${night ? ` ${where(night)}` : s.payload.night ? ` ${s.payload.night.venueName} ${s.payload.night.date}` : ''}`;
 		const r = checkOne(s, night, ctx, allowed, weekEnd);
@@ -115,7 +117,7 @@ export function checkOutput(out: RawOutput, ctx: CheckContext): { kept: Checked[
 			notes.push(`couldn't use: ${label} — ${r.no}`);
 			continue;
 		}
-		if (r.key && r.action !== 'OFFER') {
+		if (r.key) {
 			if (slotTaken.has(r.key)) {
 				notes.push(`couldn't use: ${label} — another suggestion already fills that night (${oneLine(s.reason)})`);
 				continue;
@@ -127,6 +129,76 @@ export function checkOutput(out: RawOutput, ctx: CheckContext): { kept: Checked[
 		kept.push(k);
 	}
 	return { kept, notes };
+}
+
+const isStatus = (a: SuggestActionName) => ROW_ACTIONS.has(a);
+const said = (p: RawSuggestion['payload']) =>
+	[
+		p.startTime || p.endTime ? `time ${p.startTime ?? ''}${p.endTime ? `–${p.endTime}` : ''}` : null,
+		p.price ? `price “${oneLine(p.price)}”` : null,
+		p.lineup.length ? `lineup ${p.lineup.join(', ')}` : null,
+		p.offer ? `offer “${oneLine(p.offer.label)}”` : null
+	].filter((x): x is string => !!x);
+
+/**
+ * One suggestion per night. Everything said about a night — a confirm, and a
+ * time, price, lineup or offer a model still sends apart — becomes that
+ * night's one CONFIRM carrying the details: merged, never dropped. The first
+ * value of each detail stands; a different second one is noted. A night
+ * that's OFF (or REMOVE) is that alone: anything said with it is a note for
+ * YSM, never applied. Two different statuses for one night: the first off
+ * stands, the other is noted. The merged suggestion is as sure as its least
+ * sure part, and cites every message any part did.
+ */
+function oneEachNight(list: RawSuggestion[], nightsByRef: Map<string, NightRow & { ref: string }>, notes: string[]): RawSuggestion[] {
+	const groups = new Map<string, RawSuggestion[]>();
+	const order: (RawSuggestion | string)[] = [];
+	for (const s of list) {
+		if (!s.target || !(isStatus(s.action) || DETAILS.has(s.action))) {
+			order.push(s);
+			continue;
+		}
+		const t = s.target.trim().toUpperCase();
+		if (!groups.has(t)) {
+			groups.set(t, []);
+			order.push(t);
+		}
+		groups.get(t)!.push(s);
+	}
+	return order.map((x) => {
+		if (typeof x !== 'string') return x;
+		const group = groups.get(x)!;
+		if (group.length === 1 && isStatus(group[0].action)) return group[0];
+		const night = nightsByRef.get(x);
+		const label = night ? where(night) : x;
+		const statuses = group.filter((g) => isStatus(g.action));
+		const head = statuses.find((g) => g.action !== 'CONFIRM') ?? statuses[0] ?? null;
+		for (const g of statuses)
+			if (g.action !== head!.action) notes.push(`couldn't use: ${WORD[g.action]} ${label} — another suggestion already fills that night (${oneLine(g.reason)})`);
+		const parts = group.filter((g) => !head || g.action === head.action || DETAILS.has(g.action));
+		const confidence = parts.map((g) => g.confidence).reduce((a, b) => atMost(a, b));
+		const reason = [...new Set(parts.map((g) => oneLine(g.reason)).filter(Boolean))].join('; ');
+		const evidence = [...new Set(parts.flatMap((g) => g.evidence))];
+		const target = head?.target ?? group[0].target;
+		const empty: RawSuggestion['payload'] = { startTime: null, endTime: null, price: null, lineup: [], offer: null, night: null, flyer: null };
+		if (head && head.action !== 'CONFIRM') {
+			const extra = parts.flatMap((g) => said(g.payload));
+			if (extra.length) notes.push(`${label}: ${WORD[head.action]} — ${extra.join(', ')} said with it, not used`);
+			return { ...head, payload: empty, confidence, reason, evidence };
+		}
+		const payload = { ...empty };
+		const take = <K extends 'startTime' | 'endTime' | 'price' | 'offer'>(k: K, g: RawSuggestion) => {
+			const v = g.payload[k];
+			if (v == null || v === '') return;
+			if (payload[k] == null) payload[k] = v;
+			else if (JSON.stringify(payload[k]) !== JSON.stringify(v)) notes.push(`${label}: a second ${k === 'startTime' ? 'start time' : k === 'endTime' ? 'end time' : k} (${typeof v === 'string' ? v : v.label}) said — the first stands`);
+		};
+		for (const g of parts) {
+			(['startTime', 'endTime', 'price', 'offer'] as const).forEach((k) => take(k, g));
+			if (g.payload.lineup.length && !payload.lineup.length) payload.lineup = g.payload.lineup;
+		}
+		return { action: 'CONFIRM', target, payload, confidence, reason, evidence };
+	});
 }
 
 /**
@@ -171,54 +243,40 @@ function checkOne(
 		if (!s.target) return { no: 'no night named' };
 		if (!night) return { no: `${s.target} isn’t one of their nights this week` };
 		if (night.state === 'off' && s.action !== 'CONFIRM') return { no: 'that night is already off this week' };
-		if (s.action !== 'OFFER') {
-			const no = ctx.sender ? refusal(ctx.sender, night, s.action as Action) : 'not a sender who settles nights';
-			if (no) return { no };
-		} else {
-			if (ctx.sender?.kind !== 'venue' || night.venueId !== ctx.sender.id) return { no: 'offers are the venue’s own to say' };
-		}
+		const no = ctx.sender ? refusal(ctx.sender, night, s.action as Status) : 'not a sender who settles nights';
+		if (no) return { no };
 		if (!evidence.length) return { no: 'no message of theirs given as evidence' };
 
-		switch (s.action) {
-			case 'TIME': {
-				const start = hhmm(p.startTime);
-				if (!start) return { no: `“${p.startTime ?? ''}” isn’t a time` };
-				const end = p.endTime ? hhmm(p.endTime) : null;
-				if (p.endTime && !end) return { no: `“${p.endTime}” isn’t an end time` };
-				// The time they gave is the one on file: a plain confirm.
-				if (start === night.startTime) {
-					return { ...base(night, 'CONFIRM', confidence, reason, evidence), payload: end ? { endTime: end } : {} };
-				}
-				Object.assign(payload, { startTime: start }, end && { endTime: end });
-				break;
-			}
-			case 'CONFIRM': {
-				const end = p.endTime ? hhmm(p.endTime) : null;
-				if (end) payload.endTime = end;
-				break;
-			}
-			case 'PRICE': {
+		// A confirm's details, each checked; one that doesn't hold is left out and said — the confirm still stands.
+		const left: string[] = [];
+		if (s.action === 'CONFIRM') {
+			const start = p.startTime ? hhmm(p.startTime) : null;
+			if (p.startTime && !start) left.push(`“${p.startTime}” isn’t a time`);
+			if (start && start !== night.startTime) payload.startTime = start; // the time on file is no new detail
+			const end = p.endTime ? hhmm(p.endTime) : null;
+			if (p.endTime && !end) left.push(`“${p.endTime}” isn’t an end time`);
+			if (end) payload.endTime = end;
+			if (p.price?.trim()) {
 				const price = priceOf(p.price);
-				if (!price) return { no: `“${p.price ?? ''}” isn’t a price` };
-				payload.price = price;
-				break;
+				const no = ctx.sender ? refusal(ctx.sender, night, 'PRICE') : 'not a sender who settles nights';
+				if (no) left.push(`price “${oneLine(p.price)}”: ${no}`);
+				else if (!price) left.push(`price “${oneLine(p.price)}” not readable`);
+				else payload.price = price;
 			}
-			case 'LINEUP': {
-				const lineup = [...new Set(p.lineup.map((n) => n.trim()).filter(Boolean))];
-				if (!lineup.length) return { no: 'no names for the lineup' };
-				payload.lineup = lineup;
-				break;
-			}
-			case 'OFFER': {
-				if (!p.offer) return { no: 'no offer given' };
-				const o = offerFrom({ ...p.offer, scope: night.residencyId ? p.offer.scope : 'date' });
-				if ('error' in o) return { no: o.error };
-				if (o.until && o.until < night.date) return { no: `the offer ends ${o.until}, before the night` };
-				payload.offer = o;
-				break;
+			const lineup = [...new Set(p.lineup.map((n) => n.trim()).filter(Boolean))];
+			if (lineup.length) payload.lineup = lineup;
+			if (p.offer) {
+				if (ctx.sender?.kind !== 'venue') left.push(`offer “${oneLine(p.offer.label)}”: offers are the venue’s to say`);
+				else {
+					const o = offerFrom({ ...p.offer, scope: night.residencyId ? p.offer.scope : 'date' });
+					if ('error' in o) left.push(`offer “${oneLine(p.offer.label)}”: ${o.error}`);
+					else if (o.until && o.until < night.date) left.push(`offer “${o.label}” ends ${o.until}, before the night`);
+					else payload.offer = o;
+				}
 			}
 		}
-		return { ...base(night, s.action, confidence, reason, evidence), payload };
+		const note = left.length ? `${WORD.CONFIRM} ${where(night)}: ${left.join('; ')} — left out` : undefined;
+		return { ...base(night, s.action, confidence, reason, evidence), payload, ...(note && { note }) };
 	}
 
 	// A new night (ADD), or a collector's flyer (FLYER_LEAD): no row, the night in the payload.

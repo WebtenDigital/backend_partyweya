@@ -10,7 +10,7 @@ import { createPrisma, type Tx } from '../src/lib/server/db.ts';
 import { addDays, kampalaToday, nextMonday } from '../src/lib/build/week.ts';
 import { loadWeek } from '../src/lib/server/register.ts';
 import { applyBlock, addNight, loadReview, type AddInput } from '../src/lib/server/weekreview.ts';
-import type { Choice } from '../src/lib/inbox/weekreview.ts';
+import { noChoice, type Choice, type Status } from '../src/lib/inbox/weekreview.ts';
 import { use, reset, disconnect } from './support/prisma.ts';
 import { actions as residencyActions, load as residencyLoad } from '../src/routes/(app)/residencies/[id]/+page.server.ts';
 import { actions as addActions } from '../src/routes/(app)/add/+page.server.ts';
@@ -55,9 +55,9 @@ const Q = 'ZZ Alt Quintet';
 const V = 'ZZ Alt Vipi';
 const DJ = 'ZZ Alt DJ';
 // Numbers no real contact has (+999 is no country).
-const QUINTET = '+999200000001';
-const VIPI = '+999200000002';
-const OWNER = '+999200000003';
+const QUINTET = '+999200000091';
+const VIPI = '+999200000092';
+const OWNER = '+999200000093';
 
 async function seed(tx: Tx, rule: Record<string, unknown> = {}) {
 	await tx.venue.create({ data: { id: VENUE, name: 'ZZ Alt Club', zoneName: 'KOLOLO', phones: ['0772 000002'], conversationTest: 'NO' } });
@@ -87,7 +87,20 @@ async function inbox(tx: Tx) {
 		});
 	}
 }
-const pick = (k: string, action: Choice['action'], value = '', scope: Choice['scope'] = 'date'): Choice => ({ key: k, action, value, scope, ticked: true });
+/** A ticked row: a status — or a time or lineup, which is a Confirm carrying it. */
+const pick = (k: string, action: Status | 'TIME' | 'LINEUP', value = '', scope: 'date' | 'standing' = 'date'): Choice => {
+	const c: Choice = { ...noChoice(k), ticked: true, status: action === 'TIME' || action === 'LINEUP' ? 'CONFIRM' : action };
+	if (action === 'TIME') c.time = { start: value, end: '', scope };
+	else if (action === 'LINEUP') c.lineup = { value };
+	else c.value = value;
+	return c;
+};
+/** Apply, the nights that couldn't be written thrown as one error. */
+const apply = async (w: string, phone: string, choices: Choice[]) => {
+	const r = await applyBlock(w, phone, choices);
+	if (Object.keys(r.errors).length) throw new Error(Object.values(r.errors).join(' '));
+	return r.written;
+};
 const dated = (tx: Tx, date: string) => tx.occurrence.findFirst({ where: { residencyId: R, date: asDate(date) } });
 const anchorOf = async (tx: Tx) => iso((await tx.residency.findUniqueOrThrow({ where: { id: R } })).rotationAnchor);
 const billed = async (date: string) => (await loadWeek(nextMonday(addDays(date, -7)))).rows.find((r) => r.residencyId === R && r.date === date)?.lineup ?? null;
@@ -261,7 +274,7 @@ test('week review: a venue naming the off-turn act is a disagreement — on the 
 	rolledBack(async (tx) => {
 		await seed(tx);
 		await inbox(tx);
-		await applyBlock(week, OWNER, [pick(`${R}|${sun}`, 'LINEUP', `${V}, ${DJ}`)]);
+		await apply(week, OWNER, [pick(`${R}|${sun}`, 'LINEUP', `${V}, ${DJ}`)]);
 		const o = (await dated(tx, sun))!;
 		assert.deepEqual(o.lineup, [V, DJ]);
 		assert.equal(o.callNote, `Week review: venue names ${V} — by the order it’s ${Q}’s turn`);
@@ -272,16 +285,16 @@ test('week review: Swap and The order has moved, each recorded with its evidence
 	rolledBack(async (tx) => {
 		await seed(tx);
 		await inbox(tx);
-		await applyBlock(week, OWNER, [pick(`${R}|${sun}`, 'SWAP', V)]);
+		await apply(week, OWNER, [pick(`${R}|${sun}`, 'SWAP', V)]);
 		assert.deepEqual((await dated(tx, sun))!.lineup, [V, DJ]);
 		assert.equal(await anchorOf(tx), sun);
 		assert.match((await dated(tx, sun))!.callNote ?? '', /by the order it’s ZZ Alt Quintet’s turn/);
-		await applyBlock(week, OWNER, [pick(`${R}|${sun}`, 'REANCHOR', V)]);
+		await apply(week, OWNER, [pick(`${R}|${sun}`, 'REANCHOR', V)]);
 		assert.equal(await anchorOf(tx), addDays(sun, -7));
 		const s = await tx.inboxSettlement.findMany({ where: { senderPhone: OWNER }, orderBy: { appliedAt: 'asc' } });
 		assert.deepEqual(s.map((x) => [x.action, x.residencyId, iso(x.date), x.messageIds.length]), [['SWAP', R, sun, 1], ['REANCHOR', R, sun, 1]]);
 		// Not one of the order's acts: refused.
-		await assert.rejects(applyBlock(week, OWNER, [pick(`${R}|${sun}`, 'SWAP', 'ZZ Somebody')]), /which of its acts/);
+		await assert.rejects(apply(week, OWNER, [pick(`${R}|${sun}`, 'SWAP', 'ZZ Somebody')]), /which of its acts/);
 	}));
 
 test('week review: an act saying it plays another act’s turn asks swap or moved; either is noted for Wednesday', () =>
@@ -308,7 +321,7 @@ test('confirming a date writes that turn’s act onto its row — what public_ev
 	rolledBack(async (tx) => {
 		await seed(tx);
 		await inbox(tx);
-		await applyBlock(week, OWNER, [pick(`${R}|${sun}`, 'TIME', '21:00', 'date')]);
+		await apply(week, OWNER, [pick(`${R}|${sun}`, 'TIME', '21:00', 'date')]);
 		const o = (await dated(tx, sun))!;
 		assert.equal(o.status, 'CONFIRMED');
 		assert.deepEqual(o.lineup, [Q, DJ]);

@@ -7,11 +7,10 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPrisma, type Tx } from '../src/lib/server/db.ts';
 import { addDays, kampalaToday, nextMonday } from '../src/lib/build/week.ts';
-import { applyBlock, addNight, addOffer, loadReview, whyByVenue, type AddInput } from '../src/lib/server/weekreview.ts';
+import { applyBlock, addNight, loadReview, whyByVenue, type AddInput } from '../src/lib/server/weekreview.ts';
 import { loadWeek } from '../src/lib/server/register.ts';
 import { oneFact } from '../src/lib/build/fact.ts';
-import { offerFrom } from '../src/lib/build/fact.ts';
-import type { Choice } from '../src/lib/inbox/weekreview.ts';
+import { noChoice, type Choice, type OfferChoice, type Status } from '../src/lib/inbox/weekreview.ts';
 import { venueNote } from '../src/lib/server/import.ts';
 import { use, reset, disconnect } from './support/prisma.ts';
 import { guard } from './support/guard.ts';
@@ -99,7 +98,24 @@ const add = (o: Partial<AddInput>): AddInput => ({
 	venueId: null, newVenue: null, repeat: 'once', day: null, date: null, anchorDate: null, monthlyOrdinal: null, startTime: null, eventName: null,
 	category: 'OTHER', register: 'SOCIAL', join: null, separate: false, ...o
 });
-const pick = (k: string, action: Choice['action'], value = '', scope: Choice['scope'] = 'date'): Choice => ({ key: k, action, value, scope, ticked: true });
+type Old = Status | 'TIME' | 'PRICE' | 'LINEUP' | null;
+/** A ticked row: a status — or, as the tests below were written, a time, price or lineup, which is a Confirm carrying it. */
+const pick = (k: string, action: Old, value = '', scope: 'date' | 'standing' = 'date'): Choice => {
+	const c: Choice = { ...noChoice(k), ticked: true, status: action === 'TIME' || action === 'PRICE' || action === 'LINEUP' ? 'CONFIRM' : action };
+	if (action === 'TIME') c.time = { start: value, end: '', scope };
+	else if (action === 'PRICE') c.price = { value };
+	else if (action === 'LINEUP') c.lineup = { value };
+	else c.value = value;
+	return c;
+};
+/** Apply, the nights that couldn't be written thrown as one error (most tests settle one night). */
+const apply = async (w: string, phone: string, choices: Choice[]) => {
+	const r = await applyBlock(w, phone, choices);
+	const failed = Object.values(r.errors);
+	if (failed.length) throw new Error(failed.join(' '));
+	return r.written;
+};
+const withOffer = (k: string, o: Partial<OfferChoice> = {}): Choice => ({ ...pick(k, 'CONFIRM'), offer: { kind: 'DRINK', label: 'Half-price cocktails', condition: 'before 9pm', until: '', scope: 'date', ...o } });
 const settlements = (tx: Tx, phone: string) => tx.inboxSettlement.findMany({ where: { senderPhone: phone }, orderBy: { appliedAt: 'asc' } });
 const dated = (tx: Tx, residencyId: string, date: string) => tx.occurrence.findFirst({ where: { residencyId, date: asDate(date) } });
 
@@ -116,7 +132,7 @@ test('who sees what: an act its billed nights anywhere (aliases too), a venue it
 test('Confirm: the standing confirmation with the act’s source, no dated row, and an InboxSettlement holding the IN message ids', () =>
 	rolledBack(async (tx) => {
 		const ids = await seed(tx);
-		assert.equal(await applyBlock(week, ACT, [pick(key.fri, 'CONFIRM')]), 1);
+		assert.equal(await apply(week, ACT, [pick(key.fri, 'CONFIRM')]), 1);
 		const r = await tx.residency.findUniqueOrThrow({ where: { id: R1 } });
 		assert.ok(r.lastConfirmed, 'confirmed');
 		assert.equal(r.source, 'ACT');
@@ -135,10 +151,10 @@ test('Confirm: the standing confirmation with the act’s source, no dated row, 
 test('Leave writes nothing to the register; once every night is settled or left, the sender’s IN messages are reviewed', () =>
 	rolledBack(async (tx) => {
 		const ids = await seed(tx);
-		await applyBlock(week, ACT, [pick(key.fri, 'CONFIRM')]);
+		await apply(week, ACT, [pick(key.fri, 'CONFIRM')]);
 		assert.equal(await tx.inboxMessage.count({ where: { contactPhone: ACT, reviewedAt: { not: null } } }), 0, 'one night still open');
 		const before = await tx.occurrence.findUniqueOrThrow({ where: { id: O1 } });
-		await applyBlock(week, ACT, [pick(key.wed, 'LEAVE')]);
+		await apply(week, ACT, [pick(key.wed, 'LEAVE')]);
 		assert.deepEqual(await tx.occurrence.findUniqueOrThrow({ where: { id: O1 } }), before, 'Leave touched the night');
 		assert.deepEqual((await settlements(tx, ACT)).map((s) => s.action), ['CONFIRM', 'LEAVE']);
 		const reviewed = await tx.inboxMessage.findMany({ where: { contactPhone: ACT, reviewedAt: { not: null } }, select: { id: true } });
@@ -150,7 +166,7 @@ test('Leave writes nothing to the register; once every night is settled or left,
 test('Unticked rows and rows with no action write nothing', () =>
 	rolledBack(async (tx) => {
 		await seed(tx);
-		assert.equal(await applyBlock(week, ACT, [{ ...pick(key.fri, 'CONFIRM'), ticked: false }, pick(key.wed, null)]), 0);
+		assert.equal(await apply(week, ACT, [{ ...pick(key.fri, 'CONFIRM'), ticked: false }, pick(key.wed, null)]), 0);
 		assert.equal((await settlements(tx, ACT)).length, 0);
 		assert.equal((await tx.residency.findUniqueOrThrow({ where: { id: R1 } })).lastConfirmed, null);
 	}));
@@ -158,43 +174,46 @@ test('Unticked rows and rows with no action write nothing', () =>
 test('Time: this week only goes on a dated row; "every week" changes the standing night; a bad time is refused before any write', () =>
 	rolledBack(async (tx) => {
 		await seed(tx);
-		await assert.rejects(applyBlock(week, ACT, [pick(key.fri, 'CONFIRM'), pick(key.wed, 'TIME', '9pm')]), /a time like 21:00/);
-		assert.equal((await settlements(tx, ACT)).length, 0, 'the good row wasn’t written either');
-		await applyBlock(week, ACT, [pick(key.fri, 'TIME', '22:30')]);
+		// A bad time refuses its own night only: the other night in the block is still written.
+		const r0 = await applyBlock(week, ACT, [pick(key.fri, 'CONFIRM'), pick(key.wed, 'TIME', '9pm')]);
+		assert.deepEqual([r0.written, Object.keys(r0.errors)], [1, [key.wed]]);
+		assert.match(r0.errors[key.wed], /a start time like 21:00/);
+		assert.deepEqual((await settlements(tx, ACT)).map((s) => s.action), ['CONFIRM'], 'Wednesday wrote nothing');
+		await apply(week, ACT, [pick(key.fri, 'TIME', '22:30')]);
 		const o = await dated(tx, R1, fri);
 		assert.deepEqual([o?.startTime, o?.status], ['22:30', 'CONFIRMED']);
 		let r = await tx.residency.findUniqueOrThrow({ where: { id: R1 } });
 		assert.equal(r.startTime, '21:00', 'the standing time is untouched');
 		assert.ok(r.lastConfirmed, 'confirm + time confirms');
-		await applyBlock(week, ACT, [pick(key.wed, 'TIME', '19:30')]);
+		await apply(week, ACT, [pick(key.wed, 'TIME', '19:30')]);
 		assert.equal((await tx.occurrence.findUniqueOrThrow({ where: { id: O1 } })).startTime, '19:30');
-		await applyBlock(week, ACT, [pick(key.fri, 'TIME', '23:00', 'standing')]);
+		await apply(week, ACT, [pick(key.fri, 'TIME', '23:00', 'standing')]);
 		r = await tx.residency.findUniqueOrThrow({ where: { id: R1 } });
 		assert.equal(r.startTime, '23:00');
-		assert.deepEqual((await settlements(tx, ACT)).map((s) => [s.action, (s.value as { startTime: string }).startTime]), [
-			['TIME', '22:30'],
-			['TIME', '19:30'],
-			['TIME', '23:00']
-		]);
+		assert.deepEqual((await settlements(tx, ACT)).filter((s) => s.action === 'TIME').map((s) => (s.value as { startTime: string }).startTime), ['22:30', '19:30', '23:00']);
+		// An end time ("8–11pm"; "ends 23:00") reaches that date's night; the start left blank stays as it is.
+		await apply(week, ACT, [{ ...pick(key.wed, 'CONFIRM'), time: { start: '', end: '23:30', scope: 'date' } }]);
+		assert.deepEqual([(await tx.occurrence.findUniqueOrThrow({ where: { id: O1 } })).startTime, (await tx.occurrence.findUniqueOrThrow({ where: { id: O1 } })).endTime], ['19:30', '23:30']);
 	}));
 
-test('Lineup: that date’s billing, the claim re-derived; an empty lineup is refused', () =>
+test('Lineup: with a Confirm, that date’s billing, the claim re-derived; an empty lineup field is no lineup', () =>
 	rolledBack(async (tx) => {
 		await seed(tx);
-		await assert.rejects(applyBlock(week, ACT, [pick(key.fri, 'LINEUP', '  ')]), /who’s on/);
-		await applyBlock(week, ACT, [pick(key.fri, 'LINEUP', 'ZZ Review Band, ZZ Guest Sax')]);
+		await apply(week, ACT, [pick(key.fri, 'LINEUP', 'ZZ Review Band, ZZ Guest Sax')]);
 		const o = await dated(tx, R1, fri);
 		assert.deepEqual(o?.lineup, ['ZZ Review Band', 'ZZ Guest Sax']);
 		assert.equal(o?.source, 'ACT');
 		assert.deepEqual((await tx.residency.findUniqueOrThrow({ where: { id: R1 } })).lineup, ['ZZ Review Band', 'ZZ Keys'], 'the standing lineup is untouched');
-		const [s] = await settlements(tx, ACT);
-		assert.deepEqual(s.value, { startTime: '21:00', lineup: ['ZZ Review Band', 'ZZ Guest Sax'] });
+		const parts = await settlements(tx, ACT);
+		assert.deepEqual(parts.map((s) => s.action).sort(), ['CONFIRM', 'LINEUP']);
+		for (const s of parts) assert.deepEqual(s.value, { startTime: '21:00', lineup: ['ZZ Review Band', 'ZZ Guest Sax'] });
+		assert.equal(o?.status, 'CONFIRMED', 'a lineup goes with a confirm');
 	}));
 
 test('Off: that date cancelled, every other week untouched; the review shows it off', () =>
 	rolledBack(async (tx) => {
 		await seed(tx);
-		await applyBlock(week, ACT, [pick(key.fri, 'OFF'), pick(key.wed, 'OFF')]);
+		await apply(week, ACT, [pick(key.fri, 'OFF'), pick(key.wed, 'OFF')]);
 		assert.equal((await dated(tx, R1, fri))?.status, 'CANCELLED');
 		assert.equal((await tx.occurrence.findUniqueOrThrow({ where: { id: O1 } })).status, 'CANCELLED');
 		assert.equal(await dated(tx, R1, addDays(fri, 7)), null);
@@ -209,35 +228,42 @@ test('Off: that date cancelled, every other week untouched; the review shows it 
 test('Remove: the act off the standing lineup — not a confirmation; only a standing night has one', () =>
 	rolledBack(async (tx) => {
 		await seed(tx);
-		await assert.rejects(applyBlock(week, ACT, [pick(key.wed, 'REMOVE')]), /Only a standing night/);
-		await applyBlock(week, ACT, [pick(key.fri, 'REMOVE')]);
+		await assert.rejects(apply(week, ACT, [pick(key.wed, 'REMOVE')]), /Only a standing night/);
+		await apply(week, ACT, [pick(key.fri, 'REMOVE')]);
 		const r = await tx.residency.findUniqueOrThrow({ where: { id: R1 } });
 		assert.deepEqual(r.lineup, ['ZZ Keys']);
 		assert.deepEqual([r.lastConfirmed, r.source], [null, null], 'lastConfirmed and the source stay');
 		assert.deepEqual((await settlements(tx, ACT)).map((s) => [s.action, s.residencyId]), [['REMOVE', R1]]);
 	}));
 
-test('Price: a venue’s word, on that date’s own price rows; an act can’t; a price that doesn’t read is refused', () =>
+test('Price: with a Confirm, on that date’s own price rows — a venue’s on its nights, an act’s on the nights billing it; a price that doesn’t read is refused', () =>
 	rolledBack(async (tx) => {
 		await seed(tx);
-		await assert.rejects(applyBlock(week, ACT, [pick(key.fri, 'PRICE', 'Entry 20K')]), /An act can’t price/);
-		await assert.rejects(applyBlock(week, OWNER, [pick(key.sat, 'PRICE', 'whatever they like')]), /a price like/);
-		await applyBlock(week, OWNER, [pick(key.sat, 'PRICE', 'Entry 20K')]);
+		await assert.rejects(apply(week, OWNER, [pick(key.sat, 'PRICE', 'whatever they like')]), /isn’t a price/);
+		assert.equal(await dated(tx, R2, sat), null, 'nothing written for that night');
+		await apply(week, OWNER, [pick(key.sat, 'PRICE', 'Entry 20K')]);
 		const o = await dated(tx, R2, sat);
 		const prices = await tx.price.findMany({ where: { occurrenceId: o!.id } });
 		assert.deepEqual(prices.map((p) => [p.label, p.amount]), [['Entry', 20000]]);
 		assert.equal(await tx.price.count({ where: { residencyId: R2 } }), 0, 'the standing price is untouched');
-		const [s] = await settlements(tx, OWNER);
-		assert.deepEqual([s.action, s.senderKind, s.value], ['PRICE', 'venue', { price: 'Entry 20K' }]);
-		await applyBlock(week, OWNER, [pick(key.sat, 'CONFIRM')]);
+		const s = (await settlements(tx, OWNER)).find((x) => x.action === 'PRICE')!;
+		assert.deepEqual([s.senderKind, s.value], ['venue', { price: 'Entry 20K', written: true }]);
+		assert.equal(o!.status, 'CONFIRMED', 'a price goes with a confirm');
+		// An act's price on a night billing it, nothing on file: written, the act its source.
+		await apply(week, ACT, [pick(key.fri, 'PRICE', 'Entry 15K')]);
+		const f = await dated(tx, R1, fri);
+		assert.deepEqual((await tx.price.findMany({ where: { occurrenceId: f!.id } })).map((p) => [p.label, p.amount]), [['Entry', 15000]]);
+		assert.equal(f!.source, 'ACT');
+		await assert.rejects(apply(week, ACT, [pick(key.sat, 'PRICE', 'Entry 15K')]), /reload and try again/); // not a night billing it: not in its block
+		await apply(week, OWNER, [pick(key.sat, 'CONFIRM')]);
 		assert.equal((await tx.residency.findUniqueOrThrow({ where: { id: R2 } })).source, 'OWNER', 'an owner’s word is stored as the owner’s');
 	}));
 
 test('Claim rules: an act settles only nights billing it, a venue only its own — whatever the page posts', () =>
 	rolledBack(async (tx) => {
 		await seed(tx);
-		await assert.rejects(applyBlock(week, ACT, [pick(key.sat, 'CONFIRM')]), /reload and try again/);
-		await assert.rejects(applyBlock(week, OWNER, [pick(key.wed, 'CONFIRM')]), /reload and try again/);
+		await assert.rejects(apply(week, ACT, [pick(key.sat, 'CONFIRM')]), /reload and try again/);
+		await assert.rejects(apply(week, OWNER, [pick(key.wed, 'CONFIRM')]), /reload and try again/);
 		assert.equal(await tx.inboxSettlement.count({ where: { senderPhone: { in: [ACT, OWNER] } } }), 0);
 		assert.equal((await tx.residency.findUniqueOrThrow({ where: { id: R2 } })).lastConfirmed, null);
 		assert.equal((await tx.occurrence.findUniqueOrThrow({ where: { id: O1 } })).status, 'LEAD');
@@ -245,9 +271,9 @@ test('Claim rules: an act settles only nights billing it, a venue only its own �
 
 // Each refusal reloads the week (~10 s against a remote database): split so each test stays inside its transaction's timeout.
 const VALUE = { TIME: '22:00', PRICE: 'Entry 10K', LINEUP: 'ZZ A' } as Record<string, string>;
-async function refusedThenLeave(tx: Tx, phone: string, actions: Choice['action'][]) {
-	for (const action of actions) await assert.rejects(applyBlock(week, phone, [pick(key.sat, action, VALUE[action!] ?? '')]), /can only add leads/, `${phone} ${action}`);
-	await applyBlock(week, phone, [pick(key.sat, 'LEAVE')]);
+async function refusedThenLeave(tx: Tx, phone: string, actions: Old[]) {
+	for (const action of actions) await assert.rejects(apply(week, phone, [pick(key.sat, action, VALUE[action!] ?? '')]), /can only add leads/, `${phone} ${action}`);
+	await apply(week, phone, [pick(key.sat, 'LEAVE')]);
 	assert.deepEqual((await settlements(tx, phone)).map((s) => s.action), ['LEAVE']);
 	assert.equal(await dated(tx, R2, sat), null);
 	assert.equal((await tx.residency.findUniqueOrThrow({ where: { id: R2 } })).lastConfirmed, null);
@@ -369,10 +395,10 @@ test('A disagreement goes onto the night’s callNote as a new line — never ov
 		await tx.occurrence.create({
 			data: { id: 'zz-wr-fri-override', venueId: 'zz-wr-lounge', residencyId: R1, date: asDate(fri), eventName: 'ZZ Live Fridays', category: 'LIVE_BAND', callNote: 'NEEDS A CALL' }
 		});
-		await applyBlock(week, ACT, [pick(key.fri, 'TIME', '21:00')]);
+		await apply(week, ACT, [pick(key.fri, 'TIME', '21:00')]);
 		assert.equal((await tx.occurrence.findUniqueOrThrow({ where: { id: 'zz-wr-fri-override' } })).callNote, 'NEEDS A CALL', 'one side alone is no disagreement');
-		await applyBlock(week, OWNER, [pick(key.fri, 'TIME', '22:00')]);
-		await applyBlock(week, OWNER, [pick(key.fri, 'TIME', '22:00')]);
+		await apply(week, OWNER, [pick(key.fri, 'TIME', '22:00')]);
+		await apply(week, OWNER, [pick(key.fri, 'TIME', '22:00')]);
 		const o = await tx.occurrence.findUniqueOrThrow({ where: { id: 'zz-wr-fri-override' } });
 		assert.equal(o.callNote, 'NEEDS A CALL\nWeek review: act says 21:00, venue says 22:00');
 		assert.equal(o.startTime, '22:00', 'the venue’s word stands');
@@ -381,11 +407,11 @@ test('A disagreement goes onto the night’s callNote as a new line — never ov
 test('A venue’s lineup that leaves the act off is a disagreement too', () =>
 	rolledBack(async (tx) => {
 		await seed(tx);
-		await applyBlock(week, ACT, [pick(key.fri, 'CONFIRM')]);
-		await applyBlock(week, OWNER, [pick(key.fri, 'LINEUP', 'ZZ Other Band')]);
+		await apply(week, ACT, [pick(key.fri, 'CONFIRM')]);
+		await apply(week, OWNER, [pick(key.fri, 'LINEUP', 'ZZ Other Band')]);
 		assert.equal((await dated(tx, R1, fri))?.callNote, 'Week review: venue bills ZZ Other Band');
 		// Agreeing writes no note.
-		await applyBlock(week, OWNER, [pick(key.sat, 'CONFIRM')]);
+		await apply(week, OWNER, [pick(key.sat, 'CONFIRM')]);
 		assert.equal((await dated(tx, R2, sat))?.callNote ?? null, null);
 	}));
 
@@ -441,41 +467,38 @@ test('A Sunday start date makes a Sunday night — weekly and fortnightly — an
 		assert.equal(await tx.residency.count({ where: { venueId: 'zz-wr-hall', dayOfWeek: 6 } }), 0, 'no Saturday copy');
 	}));
 
-const offer = (o: Partial<Parameters<typeof offerFrom>[0]> = {}) => offerFrom({ kind: 'DRINK', label: 'Half-price cocktails', condition: 'before 9pm', until: null, scope: 'date', ...o });
-
-test('Add offer: the venue’s word on that date’s row, in the state the date reads; an OFFER settlement with its messages; the one fact reads it', () =>
+test('An offer goes with a venue’s Confirm: on that date’s row, heard from the venue; an OFFER part with its messages; the one fact reads it', () =>
 	rolledBack(async (tx) => {
 		const ids = await seed(tx);
-		const out = await addOffer(week, OWNER, key.sat, offer());
-		assert.match(out.message, /^Offer added to ZZ Saturday Session: Half-price cocktails, before 9pm — .* only\.$/);
+		assert.equal(await apply(week, OWNER, [withOffer(key.sat)]), 1);
 		const o = await dated(tx, R2, sat);
-		assert.equal(o!.status, 'LEAD'); //                           unconfirmed before, unconfirmed after
+		assert.equal(o!.status, 'CONFIRMED');
 		const [p] = await tx.perk.findMany({ where: { occurrenceId: o!.id } });
 		assert.deepEqual([p.kind, p.label, p.condition, p.confirmedBy !== null], ['DRINK', 'Half-price cocktails', 'before 9pm', true]); // heard from the venue
 		assert.equal(await tx.perk.count({ where: { residencyId: R2 } }), 0, 'this date only: the standing night untouched');
-		const [s] = await settlements(tx, OWNER);
-		assert.deepEqual([s.action, s.senderKind, s.residencyId, s.date.toISOString().slice(0, 10)], ['OFFER', 'venue', R2, sat]);
+		const s = (await settlements(tx, OWNER)).find((x) => x.action === 'OFFER')!;
+		assert.deepEqual([s.senderKind, s.residencyId, s.date.toISOString().slice(0, 10)], ['venue', R2, sat]);
 		assert.deepEqual(s.messageIds, ids.owner);
 		// The one fact, as the build pages read it.
 		const row = (await loadWeek(week, tx)).rows.find((r) => r.key === o!.id);
 		assert.deepEqual(oneFact(row!), { kind: 'offer', text: 'Half-price cocktails, before 9pm' });
-		// Not an Apply: the review still has the block to settle.
-		const review = await loadReview(week, { phone: OWNER }, tx);
-		assert.ok(review.blocks.some((b) => b.sender.phone === OWNER));
 		// The same offer again isn't added twice.
-		assert.match((await addOffer(week, OWNER, key.sat, offer())).message, /already has/);
+		await apply(week, OWNER, [withOffer(key.sat)]);
 		assert.equal(await tx.perk.count({ where: { occurrenceId: o!.id } }), 1);
 	}));
 
-test('Add offer every week goes on the standing night; a theme too; an act, a nameless number, another venue’s night are refused', () =>
+test('An offer every week goes on the standing night; a theme too; an act, a nameless number, another venue’s night are refused — so is an offer with no Confirm', () =>
 	rolledBack(async (tx) => {
 		await seed(tx);
-		await addOffer(week, OWNER, key.fri, offer({ kind: 'THEME', label: '80s night', condition: null, scope: 'weekly' }));
+		await apply(week, OWNER, [withOffer(key.fri, { kind: 'THEME', label: '80s night', condition: '', scope: 'weekly' })]);
 		assert.deepEqual((await tx.perk.findMany({ where: { residencyId: R1 } })).map((p) => [p.kind, p.label]), [['THEME', '80s night']]);
 		assert.equal(await dated(tx, R1, fri), null, 'every week: no dated row');
-		await assert.rejects(addOffer(week, ACT, key.fri, offer()), /venue’s to say/);
-		await assert.rejects(addOffer(week, NAMELESS, key.sat, offer()), /can only add leads/);
-		await assert.rejects(addOffer(week, OWNER, key.wed, offer()), /reload and try again/);
-		await assert.rejects(addOffer(week, OWNER, key.sat, offer({ label: '' })), /What the offer is/);
+		await assert.rejects(apply(week, ACT, [withOffer(key.fri)]), /venue’s to say/);
+		await assert.rejects(apply(week, NAMELESS, [withOffer(key.sat)]), /can only add leads/);
+		await assert.rejects(apply(week, OWNER, [withOffer(key.wed)]), /reload and try again/);
+		await assert.rejects(apply(week, OWNER, [withOffer(key.sat, { kind: 'NOPE' })]), /What kind of offer/);
+		// With Off (or anything but Confirm) the offer field is never written.
+		await apply(week, OWNER, [{ ...withOffer(key.sat), status: 'OFF' }]);
+		assert.equal(await tx.perk.count({ where: { occurrence: { residencyId: R2 } } }), 0);
 		assert.equal(await tx.inboxSettlement.count({ where: { senderPhone: { in: [ACT, NAMELESS] } } }), 0);
 	}));

@@ -1,5 +1,5 @@
 <script lang="ts" module>
-	import type { Action, Marker, NightRow, Sender, Why } from '#lib/inbox/weekreview.js';
+	import type { Marker, NightRow, Sender, Status, Why } from '#lib/inbox/weekreview.js';
 	import type { MediaRow } from '#lib/inbox/media.js';
 	export type PanelRow = NightRow & { marker: Marker; why: Why | null };
 	export type PanelMessage = {
@@ -15,16 +15,18 @@
 <script lang="ts">
 	import MediaView from '#lib/components/MediaView.svelte';
 	import { OFFER_KINDS } from '#lib/build/fact.js';
-	// One or more senders' weeks, each beside the nights it speaks for: choose an
-	// action per night, tick it, apply. Every write is a click, checked again on the
+	// One or more senders' weeks, each beside the nights it speaks for: choose a
+	// status per night — with Confirm, its time, price, lineup and offer — tick it, apply. Every write is a click, checked again on the
 	// server (the claim rules), and nothing is sent. Shared by /inbox/week and a
 	// thread's own page.
 	import { enhance, deserialize } from '$app/forms';
 	import type { ActionResult } from '$app/forms';
-	import { invalidateAll } from '$app/navigation';
+	import { tick } from 'svelte';
 	import { choiceFrom, chip, fillsRow, type RunView, type SuggestionView } from '#lib/inbox/suggest.js';
 	import {
-		actionsFor,
+		statusesFor,
+		detailsFor,
+		noChoice,
 		actionLabel,
 		inRotation,
 		asksScope,
@@ -65,24 +67,56 @@
 		reader?: { status: Record<string, string>; reread: (phone: string) => void } | null;
 	} = $props();
 
+	// After an Apply, the applied senders' blocks as the server now has them, swapped in where they
+	// sit — until the page's own data is newer (a re-read, a save that reloads the week).
+	type Fresh = { base: PanelBlock[]; blocks: Record<string, PanelBlock>; suggestions: Record<string, SuggestionView[]>; runs: Record<string, RunView> };
+	let fresh = $state.raw<Fresh | null>(null); // raw: `base` must stay the very array the page passed
+	const current = $derived(fresh?.base === blocks ? fresh : null);
+	const sugs = $derived(current ? { ...suggestions, ...current.suggestions } : suggestions);
+	const reads = $derived(current ? { ...runs, ...current.runs } : runs);
+	// The blocks stay in the order they were first shown this week: a block applied (settled) keeps
+	// its place rather than dropping to the bottom under you.
+	let seen = $state<{ week: string; phones: string[] }>({ week: '', phones: [] });
+	const shown = $derived.by(() => {
+		const byPhone = new Map(blocks.map((b) => [b.sender.phone, b]));
+		const known = seen.week === week ? seen.phones.filter((p) => byPhone.has(p)) : [];
+		const phones = [...known, ...blocks.map((b) => b.sender.phone).filter((p) => !known.includes(p))];
+		return phones.map((p) => current?.blocks[p] ?? byPhone.get(p)!);
+	});
+	const blockId = (phone: string) => `block-${phone.replace(/[^0-9a-z]/gi, '')}`;
+
 	// The choices, per night per sender — filled from an open suggestion when there is one (stage 2).
 	const id = (b: PanelBlock, r: PanelRow) => `${b.sender.phone}|${r.key}`;
-	const mine = (b: PanelBlock) => suggestions[b.sender.phone] ?? [];
-	const rowSuggestion = (b: PanelBlock, r: PanelRow) => mine(b).find((s) => s.key === r.key && fillsRow(s)) ?? null;
-	const rowOffers = (b: PanelBlock, r: PanelRow) => mine(b).filter((s) => s.key === r.key && s.action === 'OFFER');
+	let gone = $state<string[]>([]); // suggestions dismissed here: gone at once, no reload
+	const mine = (b: PanelBlock) => (sugs[b.sender.phone] ?? []).filter((s) => !gone.includes(s.id));
+	// A night's suggestions: one now (its status and details); several from before 22 Dec (a time, a price, an offer apart).
+	const rowSuggestions = (b: PanelBlock, r: PanelRow) => mine(b).filter((s) => s.key === r.key && fillsRow(s));
 	const newNights = (b: PanelBlock) => mine(b).filter((s) => s.action === 'ADD');
 	let choices = $state<Record<string, Choice>>({});
+	let filledFrom: Record<string, string> = {}; // the open suggestions each row was last filled from
 	$effect.pre(() => {
-		for (const b of blocks)
+		for (const b of shown)
 			for (const r of b.rows) {
 				const k = id(b, r);
-				const s = rowSuggestion(b, r);
-				const open = s?.status === 'OPEN' ? s.id : null;
+				const list = rowSuggestions(b, r);
+				const open = list
+					.filter((s) => s.status === 'OPEN')
+					.map((s) => s.id)
+					.join(',');
 				const c = choices[k];
 				// A fresh read refills a row nobody has chosen on, or one still holding an older suggestion.
-				if (!c || ((c.suggestionId ?? null) !== open && (!c.action || c.suggestionId))) choices[k] = choiceFrom(r.key, s);
+				if (!c || ((filledFrom[k] ?? '') !== open && (!c.status || filledFrom[k]))) {
+					choices[k] = choiceFrom(r.key, list);
+					filledFrom[k] = open;
+				}
 			}
 	});
+	/** A row's parts filled from suggestion `sid`, emptied; the status too if it came from it. */
+	function unfill(c: Choice, sid: string): Choice {
+		const n = noChoice(c.key);
+		const next: Choice = { ...c, time: c.time.suggestionId === sid ? n.time : c.time, price: c.price.suggestionId === sid ? n.price : c.price, lineup: c.lineup.suggestionId === sid ? n.lineup : c.lineup, offer: c.offer.suggestionId === sid ? n.offer : c.offer };
+		return c.suggestionId === sid ? { ...next, status: null, ticked: false, suggestionId: null } : next;
+	}
 
 	// "from: Mon 09:12" — the message a suggestion came from, lit up on the left.
 	let lit = $state<string | null>(null);
@@ -107,7 +141,9 @@
 				dismissing = null;
 				dismissWhy = '';
 				dismissError = null;
-				await invalidateAll();
+				// Gone from the page where it was: a row it filled goes back to unchosen. Nothing else changed.
+				gone = [...gone, sid];
+				for (const k of Object.keys(choices)) choices[k] = unfill(choices[k], sid);
 			}
 		} catch {
 			dismissError = 'No connection — nothing changed.';
@@ -116,32 +152,112 @@
 		}
 	}
 	const CONF: Record<string, string> = { EXACT: 'text-vetted', LIKELY: 'text-chill', UNSURE: 'text-social' };
-	function choose(b: PanelBlock, r: PanelRow, action: Action) {
-		if (action === 'REMOVE' && !confirm(`Take ${b.sender.name} off ${r.eventName} for good — every week, not just this one?`)) return;
+	function choose(b: PanelBlock, r: PanelRow, status: Status) {
+		if (status === 'REMOVE' && !confirm(`Take ${b.sender.name} off ${r.eventName} for good — every week, not just this one?`)) return;
 		const c = choices[id(b, r)];
-		c.action = action;
+		c.status = status;
 		c.ticked = true;
-		// The inline field starts from the row as it stands.
-		c.value =
-			action === 'TIME'
-				? (r.startTime ?? '')
-				: action === 'LINEUP'
-					? r.lineup.join(', ')
-					: action === 'SWAP' || action === 'REANCHOR'
-						? (r.rotation.find((a) => a !== r.turn) ?? '')
-						: '';
+		// A swap starts from the act whose turn it isn't. The details stay as typed: they go only with a Confirm.
+		c.value = status === 'SWAP' || status === 'REANCHOR' ? (r.rotation.find((a) => a !== r.turn) ?? '') : '';
 	}
-	const chosen = $derived(Object.values(choices).filter((c) => c.ticked && c.action).length);
+	const chosen = $derived(Object.values(choices).filter((c) => c.ticked && c.status).length);
 	let busy = $state(false);
-	const submit = () => {
+	type Update = (o?: { reset?: boolean; navigate?: boolean }) => Promise<void>;
+	// What the last Apply wrote on each block ("Applied 4 · 21:12"); an applied block's nights fold
+	// away until opened again. Kept by phone, so a reload of the week doesn't lose them.
+	let applied = $state<Record<string, { n: number; at: string }>>({});
+	let expanded = $state<Record<string, boolean>>({});
+	let applyError = $state<{ phone: string | null; text: string } | null>(null);
+	// Nights that couldn't be written on the last Apply, by row id: the row keeps its choice and says why.
+	let rowErrors = $state<Record<string, string>>({});
+	const folded = (b: PanelBlock) => (applied[b.sender.phone]?.n ?? 0) > 0 && !expanded[b.sender.phone];
+	// Below the state it resets: a $effect.pre's first run is during setup.
+	$effect.pre(() => {
+		const phones = shown.map((b) => b.sender.phone);
+		if (seen.week !== week) {
+			// Another week: what was applied or dismissed on this one says nothing about it.
+			applied = {};
+			expanded = {};
+			gone = [];
+		}
+		if (seen.week !== week || phones.length !== seen.phones.length || phones.some((p, i) => p !== seen.phones[i])) seen = { week, phones };
+	});
+	const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Kampala' });
+	// Applied rows are written: clear their choices so they read their new state — all but the rows that failed.
+	const clearTicked = (phones: string[] | null) => {
+		for (const k of Object.keys(choices))
+			if (choices[k].ticked && !rowErrors[k] && (!phones || phones.includes(k.slice(0, k.indexOf('|'))))) {
+				choices[k] = noChoice(choices[k].key);
+				filledFrom[k] = '';
+			}
+	};
+	/** Keep `el` where it is on screen across a change to the page (rows folding away above it). */
+	async function holdPlace(el: Element | null | undefined, change: () => void) {
+		const before = el?.getBoundingClientRect().top;
+		change();
+		await tick();
+		if (el?.isConnected && before !== undefined) window.scrollBy(0, el.getBoundingClientRect().top - before);
+	}
+	type Applied = {
+		written: Record<string, number>;
+		errors: Record<string, Record<string, string>>;
+		at: string;
+		phones: string[];
+		blocks: PanelBlock[];
+		suggestions: Record<string, SuggestionView[]>;
+		runs: Record<string, RunView>;
+	};
+	const submit = ({ submitter }: { submitter: HTMLElement | null }) => {
 		busy = true;
-		return async ({ update }: { update: (o?: { reset?: boolean }) => Promise<void> }) => {
-			await update({ reset: false });
+		applyError = null;
+		const only = submitter?.getAttribute('name') === 'only' ? submitter.getAttribute('value') : null;
+		for (const k of Object.keys(rowErrors)) if (!only || k.startsWith(`${only}|`)) delete rowErrors[k];
+		return async ({ result, update }: { result: ActionResult; update: Update }) => {
 			busy = false;
-			// Applied rows are written: clear their choices so they read their new state.
-			for (const k of Object.keys(choices)) if (choices[k].ticked) choices[k] = { ...choices[k], action: null, ticked: false, value: '', suggestionId: null };
+			if (result.type === 'failure') {
+				applyError = { phone: only, text: String(result.data?.error ?? 'The save failed. Nothing was written.') };
+				return;
+			}
+			const done = result.type === 'success' ? (result.data?.done as Applied | number | undefined) : undefined;
+			if (!done || typeof done !== 'object' || !('blocks' in done)) {
+				// A page that doesn't send its blocks back (the thread page): reload it, in place —
+				// SvelteKit would otherwise land on the action's URL and scroll to the top.
+				await update({ reset: false, navigate: false });
+				clearTicked(null);
+				return;
+			}
+			// The block applied stays put on screen: its foot (or, for Apply all, the first block in view).
+			const anchor = only
+				? document.getElementById(`${blockId(only)}-foot`)
+				: [...document.querySelectorAll('[data-block]')].find((el) => el.getBoundingClientRect().bottom > 80);
+			await holdPlace(anchor, () => {
+				const was = current ?? { base: blocks, blocks: {}, suggestions: {}, runs: {} };
+				const next: Fresh = { base: blocks, blocks: { ...was.blocks }, suggestions: { ...was.suggestions }, runs: { ...was.runs } };
+				for (const b of done.blocks) next.blocks[b.sender.phone] = b;
+				for (const p of done.phones) {
+					next.suggestions[p] = done.suggestions[p] ?? [];
+					if (done.runs[p]) next.runs[p] = done.runs[p];
+				}
+				fresh = next;
+				for (const [p, errs] of Object.entries(done.errors ?? {})) for (const [key, text] of Object.entries(errs)) rowErrors[`${p}|${key}`] = text;
+				for (const [p, n] of Object.entries(done.written)) {
+					applied[p] = { n, at: done.at };
+					expanded[p] = !!done.errors?.[p]; // a night that failed stays in view, with its reason
+				}
+				clearTicked(Object.keys(done.written));
+			});
 		};
 	};
+	// "Next sender ↓": the next block below that still has open suggestions (ticked or not).
+	const pending = (b: PanelBlock) => mine(b).some((s) => s.status === 'OPEN');
+	const nextAfter = (b: PanelBlock) => shown.slice(shown.indexOf(b) + 1).find(pending) ?? null;
+	const anySuggestions = $derived(Object.values(sugs).some((l) => l.length));
+	function jump(e: MouseEvent, phone: string) {
+		const el = document.getElementById(blockId(phone));
+		if (!el) return;
+		e.preventDefault();
+		el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+	}
 
 	const STATE: Record<string, string> = { lead: 'text-dim', confirmed: 'text-vetted', off: 'text-energy' };
 	const MARK: Record<string, string> = { confirmed: 'text-vetted', silent: 'text-dim', disagrees: 'text-energy', 'ask the act': 'text-social' };
@@ -172,7 +288,9 @@
 		['fortnightly', 'every other week'],
 		['monthly', 'monthly']
 	] as const;
+	let addError = $state<string | null>(null); // the last save's refusal, shown by its Save button
 	function resetAdd() {
+		addError = null;
 		venueQuery = venueId = addDay = addDate = anchorDate = addName = addStart = '';
 		asLead = false;
 		addSuggestion = null;
@@ -209,7 +327,7 @@
 		addSuggestion = s.id;
 	}
 	// The duplicate guard, live: the chosen venue's nights on that weekday or date.
-	const open = $derived(blocks.find((b) => b.sender.phone === addFor));
+	const open = $derived(shown.find((b) => b.sender.phone === addFor));
 	const addVenueId = $derived(open?.sender.kind === 'venue' ? open.sender.id : venueId);
 	// A blank Name saves as "[act] at [venue]" ("[Category] at [venue]" with nobody billed) — shown as its placeholder.
 	const addVenueName = $derived(
@@ -229,64 +347,22 @@
 	// After a save: close the form, say what was made; the reload puts it in the block's rows.
 	const submitAdd = (phone: string) => () => {
 		busy = true;
-		return async ({ result, update }: { result: ActionResult; update: (o?: { reset?: boolean }) => Promise<void> }) => {
-			await update({ reset: false });
+		addError = null;
+		return async ({ result, update }: { result: ActionResult; update: Update }) => {
+			// A refusal shows by the Save button, where you are — not at the top of the page.
+			if (result.type === 'failure') {
+				busy = false;
+				addError = String(result.data?.error ?? 'The save failed. Nothing was written.');
+				return;
+			}
+			// In place: SvelteKit would otherwise land on the action's URL (the week dropped) and scroll to the top.
+			await update({ reset: false, navigate: false });
 			busy = false;
 			const done = result.type === 'success' ? (result.data?.done as { message?: string } | undefined) : undefined;
 			if (done?.message) {
 				added[phone] = done.message;
 				resetAdd();
 				addFor = null;
-			}
-		};
-	};
-	// "Add offer" on a venue's night: one open at a time, posted by its own form (below the panel).
-	let offerAt = $state<{ phone: string; key: string; standing: boolean } | null>(null);
-	let offerKind = $state('DRINK');
-	let offerScope = $state<'date' | 'weekly'>('date');
-	let offerNote = $state<Record<string, { text: string; ok: boolean }>>({}); // by row id: the last save's line
-	let offerLabel = $state('');
-	let offerCondition = $state('');
-	let offerUntil = $state('');
-	let offerSuggestion = $state<string | null>(null);
-	const toggleOffer = (b: PanelBlock, r: PanelRow) => {
-		const k = id(b, r);
-		offerAt = offerAt && id(b, r) === `${offerAt.phone}|${offerAt.key}` ? null : { phone: b.sender.phone, key: r.key, standing: !!r.residencyId };
-		offerKind = 'DRINK';
-		offerScope = 'date';
-		offerLabel = offerCondition = offerUntil = '';
-		offerSuggestion = null;
-		delete offerNote[k];
-	};
-	/** "Fill offer" from a suggestion: the offer form opened on that night, filled in. */
-	const fillOffer = (b: PanelBlock, r: PanelRow, s: SuggestionView) => {
-		const o = s.payload.offer;
-		if (!o) return;
-		offerAt = { phone: b.sender.phone, key: r.key, standing: !!r.residencyId };
-		offerKind = o.kind;
-		offerScope = o.scope === 'weekly' && r.residencyId ? 'weekly' : 'date';
-		offerLabel = o.label;
-		offerCondition = o.condition ?? '';
-		offerUntil = o.until ?? '';
-		offerSuggestion = s.id;
-		delete offerNote[id(b, r)];
-	};
-	const submitOffer = () => {
-		busy = true;
-		const at = offerAt;
-		return async ({ result, update }: { result: ActionResult; update: (o?: { reset?: boolean }) => Promise<void> }) => {
-			busy = false;
-			if (!at) return;
-			const k = `${at.phone}|${at.key}`;
-			if (result.type === 'failure') {
-				offerNote[k] = { text: String(result.data?.error ?? 'The save failed. Nothing was written.'), ok: false };
-				return;
-			}
-			await update({ reset: false });
-			const done = result.type === 'success' ? (result.data?.done as { message?: string } | undefined) : undefined;
-			if (done?.message) {
-				offerNote[k] = { text: done.message, ok: true };
-				offerAt = null;
 			}
 		};
 	};
@@ -330,10 +406,14 @@
 		</div>
 	{/if}
 
-	{#each blocks as b (b.sender.phone)}
+	{#if applyError && !applyError.phone}<p class="text-sm text-energy" role="alert">{applyError.text}</p>{/if}
+
+	{#each shown as b (b.sender.phone)}
 		{@const leadOnly = b.sender.kind === 'venue' && (b.sender.via !== 'contact' || !b.sender.person)}
-		{@const run = runs[b.sender.phone]}
-		<section class="panel grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] {b.settled ? 'opacity-70' : ''}">
+		{@const run = reads[b.sender.phone]}
+		{@const done = applied[b.sender.phone]}
+		{@const next = nextAfter(b)}
+		<section id={blockId(b.sender.phone)} data-block class="panel grid scroll-mt-20 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] {b.settled ? 'opacity-70' : ''}">
 			<!-- What they said -->
 			<div class="min-w-0 space-y-2">
 				<p class="text-lg font-semibold">{b.sender.name}</p>
@@ -381,17 +461,45 @@
 					</p>
 				{/if}
 				{#if !b.rows.length}<p class="text-sm text-dim">No nights on file this week{b.sender.kind === 'act' ? ' billing this act' : ''}.</p>{/if}
-				{#each b.rows as r (r.key)}
-					{@const c = choices[id(b, r)]}
-					{@const sug = rowSuggestion(b, r)}
-					<div class="space-y-1 rounded border border-line px-2 py-1.5 text-sm {c?.ticked ? 'border-chill/60 bg-chill/5' : ''}">
+				{#if done && done.n > 0}
+					<p class="flex flex-wrap items-center gap-x-3 rounded border border-vetted/50 bg-vetted/5 px-2 py-1 text-xs" role="status">
+						<span>✓ Applied {done.n} · {hhmm(done.at)}</span>
+						{#if b.rows.length}
+							<button type="button" class="text-chill underline" onclick={() => (expanded[b.sender.phone] = !expanded[b.sender.phone])}>
+								{expanded[b.sender.phone] ? 'hide the nights' : `show the nights (${b.rows.length})`}
+							</button>
+						{/if}
+					</p>
+				{:else if done}
+					<p class="text-xs text-dim" role="status">Nothing ticked — nothing written · {hhmm(done.at)}</p>
+				{/if}
+				{#each folded(b) ? [] : b.rows as r (r.key)}
+					{@const k = id(b, r)}
+					{@const c = choices[k]}
+					{@const sugs = rowSuggestions(b, r)}
+					{@const details = detailsFor(b.sender.kind)}
+					{@const withConfirm = c?.status === 'CONFIRM' && !leadOnly}
+					<div class="space-y-1 rounded border border-line px-2 py-1.5 text-sm {c?.ticked ? 'border-chill/60 bg-chill/5' : ''} {rowErrors[k] ? 'border-energy/70' : ''}">
 						<input type="hidden" name="c_phone" value={b.sender.phone} />
 						<input type="hidden" name="c_key" value={r.key} />
-						<input type="hidden" name="c_action" value={c?.action ?? ''} />
+						<input type="hidden" name="c_status" value={c?.status ?? ''} />
 						<input type="hidden" name="c_value" value={c?.value ?? ''} />
-						<input type="hidden" name="c_scope" value={c?.scope ?? 'date'} />
 						<input type="hidden" name="c_tick" value={c?.ticked ? '1' : ''} />
 						<input type="hidden" name="c_sugg" value={c?.suggestionId ?? ''} />
+						<input type="hidden" name="c_start" value={c?.time.start ?? ''} />
+						<input type="hidden" name="c_end" value={c?.time.end ?? ''} />
+						<input type="hidden" name="c_scope" value={c?.time.scope ?? 'date'} />
+						<input type="hidden" name="c_tsugg" value={c?.time.suggestionId ?? ''} />
+						<input type="hidden" name="c_price" value={c?.price.value ?? ''} />
+						<input type="hidden" name="c_psugg" value={c?.price.suggestionId ?? ''} />
+						<input type="hidden" name="c_lineup" value={c?.lineup.value ?? ''} />
+						<input type="hidden" name="c_lsugg" value={c?.lineup.suggestionId ?? ''} />
+						<input type="hidden" name="c_okind" value={c?.offer.kind ?? ''} />
+						<input type="hidden" name="c_olabel" value={c?.offer.label ?? ''} />
+						<input type="hidden" name="c_ocond" value={c?.offer.condition ?? ''} />
+						<input type="hidden" name="c_ountil" value={c?.offer.until ?? ''} />
+						<input type="hidden" name="c_oscope" value={c?.offer.scope ?? 'date'} />
+						<input type="hidden" name="c_osugg" value={c?.offer.suggestionId ?? ''} />
 						<div class="flex flex-wrap items-baseline justify-between gap-x-3">
 							<p class="min-w-0">
 								<span class="font-mono text-[11px] text-dim">{dayHeading(r.date).slice(0, 3)} {shortDate(r.date)}</span>
@@ -406,70 +514,69 @@
 						{#if r.rotation.length >= 2 && r.residencyId}<p class="text-xs text-dim">Acts take turns ({r.rotation.join(' → ')}) — by the order it’s {r.turn ?? '—'}’s turn{r.lineup[0] && r.turn && r.lineup[0] !== r.turn ? `; billed ${r.lineup[0]} this week` : ''}.</p>{/if}
 						{#each r.clashes ?? [] as line (line)}<p class="text-xs text-energy">⚠ {line}</p>{/each}
 						{#if r.marker}<p class="font-mono text-[10px] {MARK[r.marker.status]}">{r.marker.who}: {r.marker.status}{r.marker.detail ? ` — ${r.marker.detail}` : ''}</p>{/if}
-						{#if sug}
+						{#each sugs as sug (sug.id)}
 							<div class="space-y-0.5 rounded border px-2 py-1 text-xs {sug.status === 'STALE' ? 'border-line opacity-60' : 'border-chill/40 bg-chill/5'}">
 								{@render suggested(sug)}
 								{@render sourced(sug)}
 							</div>
-						{/if}
-						{#each rowOffers(b, r) as o (o.id)}
-							<div class="space-y-0.5 rounded border px-2 py-1 text-xs {o.status === 'STALE' ? 'border-line opacity-60' : 'border-chill/40 bg-chill/5'}">
-								{@render suggested(o)}
-								{#if !leadOnly}<button type="button" class="text-chill underline" onclick={() => fillOffer(b, r, o)}>Fill “Add offer”</button>{/if}
-								{@render sourced(o)}
-							</div>
 						{/each}
 						{#if c}
 							<div class="flex flex-wrap items-center gap-1">
-								<label class="mr-1 inline-flex h-9 items-center gap-1 text-xs"><input type="checkbox" bind:checked={c.ticked} disabled={!c.action} /> tick</label>
-								{#each actionsFor(b.sender.kind, r) as a (a)}
+								<label class="mr-1 inline-flex h-9 items-center gap-1 text-xs"><input type="checkbox" bind:checked={c.ticked} disabled={!c.status} /> tick</label>
+								{#each statusesFor(b.sender.kind, r) as a (a)}
 									<button
 										type="button"
-										class="h-9 rounded border px-2 text-xs {c.action === a ? 'border-chill bg-chill/15' : 'border-line text-dim hover:text-fg'}"
+										class="h-9 rounded border px-2 text-xs {c.status === a ? 'border-chill bg-chill/15' : 'border-line text-dim hover:text-fg'}"
 										disabled={leadOnly && a !== 'LEAVE'}
 										onclick={() => choose(b, r, a)}>{actionLabel(a, r, b.sender)}</button
 									>
 								{/each}
 							</div>
-							{#if c.action === 'TIME'}
-								<div class="flex flex-wrap items-center gap-2 text-xs">
-									<input bind:value={c.value} class="input h-9 w-24 font-mono" placeholder="21:00" aria-label="Start time" />
-									{#if r.residencyId}
-										<label class="inline-flex items-center gap-1"><input type="radio" bind:group={c.scope} value="date" /> this week only</label>
-										<label class="inline-flex items-center gap-1"><input type="radio" bind:group={c.scope} value="standing" /> every week</label>
-									{/if}
-								</div>
-							{:else if c.action === 'PRICE'}
-								<input bind:value={c.value} class="input h-9 w-full text-xs" placeholder="Entry 20K · VIP 50K · Free" aria-label="Price this week" />
-							{:else if c.action === 'LINEUP'}
-								<input bind:value={c.value} class="input h-9 w-full text-xs" placeholder="Who’s on this week, comma-separated" aria-label="This week’s lineup" />
-							{:else if c.action === 'SWAP' || c.action === 'REANCHOR'}
+							{#if c.status === 'SWAP' || c.status === 'REANCHOR'}
 								<div class="flex flex-wrap items-center gap-2 text-xs">
 									<select bind:value={c.value} class="input h-9" aria-label="Whose turn">{#each r.rotation as a (a)}<option value={a}>{a}</option>{/each}</select>
-									<span class="text-dim">{c.action === 'SWAP' ? 'plays this date only — the order stays' : 'plays this date, and the turns follow from here'}{c.value && r.turn && c.value !== r.turn ? ` · by the order it’s ${r.turn}: noted for Wednesday’s call` : ''}</span>
+									<span class="text-dim">{c.status === 'SWAP' ? 'plays this date only — the order stays' : 'plays this date, and the turns follow from here'}{c.value && r.turn && c.value !== r.turn ? ` · by the order it’s ${r.turn}: noted for Wednesday’s call` : ''}</span>
 								</div>
 							{/if}
-						{/if}
-						{#if b.sender.kind === 'venue' && !leadOnly}
-							{@const k = id(b, r)}
-							{#if offerNote[k]}<p class="text-xs {offerNote[k].ok ? 'text-vetted' : 'text-energy'}" role="status">{offerNote[k].ok ? '✓ ' : ''}{offerNote[k].text}</p>{/if}
-							{#if offerAt && `${offerAt.phone}|${offerAt.key}` === k}
-								<!-- Posted by the offer form below the panel: forms don't nest. -->
-								<div class="flex flex-wrap items-center gap-2 rounded border border-dashed border-line p-2 text-xs">
-									<select form="offer-form" name="o_kind" bind:value={offerKind} class="input h-9" aria-label="Kind of offer">{#each OFFER_KINDS as kk (kk)}<option value={kk}>{kk}</option>{/each}</select>
-									<input form="offer-form" name="o_label" bind:value={offerLabel} class="input h-9 min-w-48 flex-1" placeholder={offerKind === 'THEME' ? '80s night' : 'Half-price cocktails'} aria-label="Offer" required />
-									<input form="offer-form" name="o_condition" bind:value={offerCondition} class="input h-9 w-36" placeholder="before 9pm" aria-label="Condition" />
-									<label class="inline-flex items-center gap-1">until <input form="offer-form" type="date" name="o_until" bind:value={offerUntil} class="input h-9" aria-label="Last day" /></label>
-									{#if r.residencyId}
-										<label class="inline-flex items-center gap-1"><input form="offer-form" type="radio" name="o_scope" value="date" bind:group={offerScope} /> this date</label>
-										<label class="inline-flex items-center gap-1"><input form="offer-form" type="radio" name="o_scope" value="weekly" bind:group={offerScope} /> every week</label>
+							<!-- The details: only with Confirm. Off, No longer plays here and a swap can't carry them — greyed out, never written. -->
+							<fieldset disabled={!withConfirm} class="grid gap-1 text-xs {withConfirm ? '' : 'opacity-40'}" aria-label="With the confirm">
+								<div class="flex flex-wrap items-center gap-2">
+									<span class="w-12 text-dim">time</span>
+									<input bind:value={c.time.start} class="input h-9 w-20 font-mono" placeholder={r.startTime ?? '21:00'} aria-label="Start time" />
+									<span class="text-dim">to</span>
+									<input bind:value={c.time.end} class="input h-9 w-20 font-mono" placeholder="end" aria-label="End time" />
+									{#if r.residencyId && (c.time.start || c.time.end)}
+										<label class="inline-flex items-center gap-1"><input type="radio" bind:group={c.time.scope} value="date" /> this week only</label>
+										<label class="inline-flex items-center gap-1"><input type="radio" bind:group={c.time.scope} value="standing" /> every week</label>
 									{/if}
-									<button form="offer-form" class="btn h-9 text-xs" disabled={busy}>Save offer</button>
 								</div>
-							{:else}
-								<button type="button" class="text-xs text-chill underline" onclick={() => toggleOffer(b, r)}>Add offer</button>
-							{/if}
+								<div class="flex items-center gap-2">
+									<span class="w-12 shrink-0 text-dim">price</span>
+									<input bind:value={c.price.value} class="input h-9 w-full" placeholder="Entry 20K · Adults 125K; Kids 4–10 75K · Free" aria-label="Price this date" />
+								</div>
+								<div class="flex items-center gap-2">
+									<span class="w-12 shrink-0 text-dim">lineup</span>
+									<input bind:value={c.lineup.value} class="input h-9 w-full" placeholder={r.lineup.length ? `as billed: ${r.lineup.join(', ')}` : 'who’s on this week, comma-separated'} aria-label="This week’s lineup" />
+								</div>
+								{#if details.includes('OFFER')}
+									<div class="flex flex-wrap items-center gap-2">
+										<span class="w-12 text-dim">offer</span>
+										<select bind:value={c.offer.kind} class="input h-9" aria-label="Kind of offer">{#each OFFER_KINDS as kk (kk)}<option value={kk}>{kk}</option>{/each}</select>
+										<input bind:value={c.offer.label} class="input h-9 min-w-48 flex-1" placeholder={c.offer.kind === 'THEME' ? '80s night' : 'Half-price cocktails'} aria-label="Offer" />
+										{#if c.offer.label}
+											<input bind:value={c.offer.condition} class="input h-9 w-36" placeholder="before 9pm" aria-label="Condition" />
+											<label class="inline-flex items-center gap-1">until <input type="date" bind:value={c.offer.until} class="input h-9" aria-label="Last day" /></label>
+											{#if r.residencyId}
+												<label class="inline-flex items-center gap-1"><input type="radio" bind:group={c.offer.scope} value="date" /> this date</label>
+												<label class="inline-flex items-center gap-1"><input type="radio" bind:group={c.offer.scope} value="weekly" /> every week</label>
+											{/if}
+										{/if}
+									</div>
+								{/if}
+								<p class="text-dim">Blank is “as on file”. {b.sender.kind === 'act' ? 'A price already on file for the date stands; a different one goes to Wednesday’s call.' : ''}</p>
+							</fieldset>
 						{/if}
+						{#if rowErrors[k]}<p class="text-xs text-energy" role="alert">Not written: {rowErrors[k]}</p>{/if}
 					</div>
 				{/each}
 				{#each newNights(b) as s (s.id)}
@@ -479,10 +586,16 @@
 						{@render sourced(s)}
 					</div>
 				{/each}
-				<div class="flex flex-wrap items-center gap-2 pt-1">
+				<div id="{blockId(b.sender.phone)}-foot" class="flex flex-wrap items-center gap-x-3 gap-y-2 pt-1">
 					<button name="only" value={b.sender.phone} class="btn h-11 text-sm" disabled={busy}>Apply chosen</button>
 					<button type="button" class="h-11 text-sm text-chill underline" onclick={() => toggleAdd(b.sender.phone)}>Add a night</button>
+					{#if next}
+						<a href="#{blockId(next.sender.phone)}" class="ml-auto content-center text-sm text-chill underline" onclick={(e) => jump(e, next.sender.phone)}>Next sender ↓ <span class="text-dim">{next.sender.name}</span></a>
+					{:else if anySuggestions && shown.length > 1}
+						<span class="ml-auto text-xs text-dim">No open suggestions below</span>
+					{/if}
 				</div>
+				{#if applyError && applyError.phone === b.sender.phone}<p class="text-xs text-energy" role="alert">{applyError.text}</p>{/if}
 				{#if added[b.sender.phone]}<p class="rounded border border-vetted/50 bg-vetted/5 px-2 py-1 text-xs" role="status">✓ {added[b.sender.phone]}</p>{/if}
 				{#if addFor === b.sender.phone}
 					<!-- Posted by its own form (below): a lead, whoever's word it is. -->
@@ -565,6 +678,7 @@
 						{:else}
 							{#if separate && clash.length}<input type="hidden" form={f} name="duplicate" value="separate" /><p class="text-dim">A new night alongside {clash.map((n) => n.eventName).join(', ')}.</p>{/if}
 							<button form={f} class="btn h-9 text-xs" disabled={busy}>{b.sender.kind === 'act' && addVenueId && !asLead ? 'Save — confirmed' : 'Save as a lead'}</button>
+							{#if addError}<p class="text-energy" role="alert">{addError}</p>{/if}
 						{/if}
 						{#if b.sender.kind === 'act'}
 							<p class="text-dim">
@@ -577,12 +691,4 @@
 		</section>
 	{/each}
 </form>
-{#each blocks as b (b.sender.phone)}<form id="add-{b.sender.phone}" method="POST" action="?/add" use:enhance={submitAdd(b.sender.phone)}></form>{/each}
-{#if offerAt}
-	<form id="offer-form" method="POST" action="?/offer" use:enhance={submitOffer}>
-		<input type="hidden" name="week" value={week} />
-		<input type="hidden" name="phone" value={offerAt.phone} />
-		<input type="hidden" name="key" value={offerAt.key} />
-		{#if offerSuggestion}<input type="hidden" name="suggestionId" value={offerSuggestion} />{/if}
-	</form>
-{/if}
+{#each shown as b (b.sender.phone)}<form id="add-{b.sender.phone}" method="POST" action="?/add" use:enhance={submitAdd(b.sender.phone)}></form>{/each}

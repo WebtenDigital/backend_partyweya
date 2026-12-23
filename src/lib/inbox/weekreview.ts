@@ -78,39 +78,54 @@ export function rowsFor(sender: Pick<Sender, 'kind' | 'id' | 'names'>, rows: Nig
 
 // ─── What a sender may settle ───────────────────────────────────────────
 
-export type Action = 'CONFIRM' | 'TIME' | 'PRICE' | 'LINEUP' | 'OFF' | 'REMOVE' | 'LEAVE' | 'SWAP' | 'REANCHOR';
-export const ACT_ACTIONS: Action[] = ['CONFIRM', 'TIME', 'LINEUP', 'OFF', 'REMOVE', 'SWAP', 'REANCHOR', 'LEAVE'];
-export const VENUE_ACTIONS: Action[] = ['CONFIRM', 'TIME', 'PRICE', 'LINEUP', 'OFF', 'SWAP', 'REANCHOR', 'LEAVE'];
+/**
+ * A night's row holds one status — Confirm, Off this week, No longer plays
+ * here, Swap / The order has moved (a night whose acts take turns), or Leave —
+ * and, only with Confirm, any number of details: its time, its price, this
+ * week's lineup, an offer. Each part is written through settle.ts and recorded
+ * as its own settlement (Action).
+ */
+export type Status = 'CONFIRM' | 'OFF' | 'REMOVE' | 'SWAP' | 'REANCHOR' | 'LEAVE';
+export type Detail = 'TIME' | 'PRICE' | 'LINEUP' | 'OFFER';
+/** A settled part, as InboxSettlement records it. TIME, PRICE and LINEUP are details applied with a Confirm. */
+export type Action = Status | Exclude<Detail, 'OFFER'>;
+export const ACT_STATUSES: Status[] = ['CONFIRM', 'OFF', 'REMOVE', 'SWAP', 'REANCHOR', 'LEAVE'];
+export const VENUE_STATUSES: Status[] = ['CONFIRM', 'OFF', 'SWAP', 'REANCHOR', 'LEAVE'];
 /** Swap and re-anchor: only where acts take turns. */
-export const TURN_ACTIONS: Action[] = ['SWAP', 'REANCHOR'];
+export const TURN_ACTIONS: Status[] = ['SWAP', 'REANCHOR'];
 export const takesTurns = (row: Pick<NightRow, 'residencyId' | 'rotation'>) => !!row.residencyId && row.rotation.length >= 2;
-/** The actions a row offers: swap and re-anchor only on a night whose acts take turns. */
-export const actionsFor = (kind: SenderKind, row: Pick<NightRow, 'residencyId' | 'rotation'>) =>
-	(kind === 'act' ? ACT_ACTIONS : VENUE_ACTIONS).filter((a) => !TURN_ACTIONS.includes(a) || takesTurns(row));
+/** The statuses a row offers: swap and re-anchor only on a night whose acts take turns. */
+export const statusesFor = (kind: SenderKind, row: Pick<NightRow, 'residencyId' | 'rotation'>) =>
+	(kind === 'act' ? ACT_STATUSES : VENUE_STATUSES).filter((a) => !TURN_ACTIONS.includes(a) || takesTurns(row));
+/** The details a sender may give with a Confirm: an offer is the venue's to say. */
+export const detailsFor = (kind: SenderKind): Detail[] => (kind === 'act' ? ['TIME', 'PRICE', 'LINEUP'] : ['TIME', 'PRICE', 'LINEUP', 'OFFER']);
 
 /** The source a sender's word is stored as: the act's own, or the venue's — its owner, else its management. */
 export const sourceOf = (s: Pick<Sender, 'kind' | 'personRole'>) => (s.kind === 'act' ? 'ACT' : s.personRole === 'OWNER' ? 'OWNER' : 'MANAGER');
 
 /**
- * Whether `sender` may take `action` on `row` — null if so, else why not.
+ * Whether `sender` may settle `part` of `row` — null if so, else why not.
  * Enforced on the server, not only in the page.
- *  - An act's word settles only nights that bill that act.
+ *  - An act's word settles only nights that bill that act — its price too.
  *  - A venue's word settles only its own nights, and only from a number
  *    attached by hand with a person on it: a booking line nobody has named
  *    can only add leads.
+ *  - An offer is the venue's to say.
  *  - Leave writes nothing, so anyone may choose it.
  */
-export function refusal(sender: Sender, row: NightRow, action: Action): string | null {
-	if (action === 'LEAVE') return null;
-	const allowed = sender.kind === 'act' ? ACT_ACTIONS : VENUE_ACTIONS;
-	if (!allowed.includes(action)) return `${sender.kind === 'act' ? 'An act' : 'A venue'} can’t ${action.toLowerCase()} a night.`;
+export function refusal(sender: Sender, row: NightRow, part: Status | Detail): string | null {
+	if (part === 'LEAVE') return null;
+	if (part === 'OFFER' && sender.kind !== 'venue') return 'Offers are the venue’s to say — add one from a venue’s reply.';
+	const statuses = sender.kind === 'act' ? ACT_STATUSES : VENUE_STATUSES;
+	if (!statuses.includes(part as Status) && !detailsFor(sender.kind).includes(part as Detail))
+		return `${sender.kind === 'act' ? 'An act' : 'A venue'} can’t ${part.toLowerCase()} a night.`;
 	if (sender.kind === 'act') {
 		if (!bills(row, sender.names)) return `${sender.name} isn’t billed on ${row.eventName} — an act’s word settles only its own nights.`;
-		if (action === 'REMOVE' && !row.residencyId) return 'Only a standing night has a lineup to come off.';
-		if (TURN_ACTIONS.includes(action) && !takesTurns(row)) return 'Only a night whose acts take turns has an order to swap or move.';
+		if (part === 'REMOVE' && !row.residencyId) return 'Only a standing night has a lineup to come off.';
+		if (TURN_ACTIONS.includes(part as Status) && !takesTurns(row)) return 'Only a night whose acts take turns has an order to swap or move.';
 		return null;
 	}
-	if (TURN_ACTIONS.includes(action) && !takesTurns(row)) return 'Only a night whose acts take turns has an order to swap or move.';
+	if (TURN_ACTIONS.includes(part as Status) && !takesTurns(row)) return 'Only a night whose acts take turns has an order to swap or move.';
 	if (row.venueId !== sender.id) return `${row.eventName} isn’t at ${sender.name}.`;
 	if (sender.via !== 'contact' || !sender.person)
 		return `${sender.name}’s word settles a night only from a number attached by hand with a person on it — this one can only add leads.`;
@@ -124,7 +139,8 @@ export interface Settlement {
 	senderKind: SenderKind;
 	key: string;
 	action: Action | 'ADD';
-	value: { startTime?: string | null; lineup?: string[]; absent?: string; turn?: string } | null; // the night as this sender left it; `absent`: an act off on another act's turn
+	/** The night as this sender left it (a Confirm, a time, a lineup); `absent`: an act off on another act's turn; a price part: what was said, and whether it was written. */
+	value: { startTime?: string | null; endTime?: string | null; lineup?: string[]; absent?: string; turn?: string; price?: string; written?: boolean } | null;
 }
 
 export type Marker = { who: 'act says' | 'venue says'; status: 'confirmed' | 'silent' | 'disagrees' | 'ask the act'; detail?: string } | null;
@@ -215,47 +231,97 @@ export const strongestWhy = (whys: (Why | null)[]): Why | null =>
 
 // ─── Choices, suggestions, applying ─────────────────────────────────────
 
+export interface OfferChoice {
+	kind: string;
+	label: string;
+	condition: string;
+	until: string;
+	scope: 'date' | 'weekly'; // this date, or every week (a standing night)
+}
+type From = { suggestionId?: string | null }; // the suggestion a part was filled from (stage 2), recorded on its settlement
+/**
+ * A row's choice: one status and, with Confirm only, its details. A detail
+ * left empty is no detail. Each part keeps the suggestion it was filled from.
+ */
 export interface Choice {
 	key: string;
-	action: Action | null;
-	value: string; //   a time "21:00", a price "Entry 20K", a lineup "A, B"
-	scope: 'date' | 'standing'; // a time: this week only, or the standing night's
+	status: Status | null;
+	value: string; //   Swap / The order has moved: which act
 	ticked: boolean;
-	suggestionId?: string | null; // the suggestion it was filled from (stage 2), recorded on the settlement
+	suggestionId?: string | null; // the status's suggestion
+	time: { start: string; end: string; scope: 'date' | 'standing' } & From;
+	price: { value: string } & From; //  "Adults 125K; Kids 4–10 75K", "Free"
+	lineup: { value: string } & From; // "A, B"
+	offer: OfferChoice & From;
 }
+export const noChoice = (key: string): Choice => ({
+	key,
+	status: null,
+	value: '',
+	ticked: false,
+	suggestionId: null,
+	time: { start: '', end: '', scope: 'date', suggestionId: null },
+	price: { value: '', suggestionId: null },
+	lineup: { value: '', suggestionId: null },
+	offer: { kind: 'DRINK', label: '', condition: '', until: '', scope: 'date', suggestionId: null }
+});
 
-const ACTION_WORD: Record<Action, string> = {
+const ACTION_WORD: Record<Status, string> = {
 	CONFIRM: 'confirm',
-	TIME: 'confirm + time',
-	PRICE: 'set price',
-	LINEUP: 'this week’s lineup',
 	OFF: 'off this week',
 	REMOVE: 'no longer plays here',
 	SWAP: 'swap this week only',
 	REANCHOR: 'the order has moved',
 	LEAVE: 'leave'
 };
-export const actionWord = (a: Action) => ACTION_WORD[a];
+export const actionWord = (a: Status) => ACTION_WORD[a];
 
-/** A row's label for an action: Off, said by an act on another act's turn, records only its absence (absentOffTurn). */
-export function actionLabel(a: Action, row: Pick<NightRow, 'residencyId' | 'rotation' | 'turn'>, sender: Pick<Sender, 'kind' | 'names'>): string {
+/** A row's label for a status: Off, said by an act on another act's turn, records only its absence (absentOffTurn). */
+export function actionLabel(a: Status, row: Pick<NightRow, 'residencyId' | 'rotation' | 'turn'>, sender: Pick<Sender, 'kind' | 'names'>): string {
 	const turn = a === 'OFF' && sender.kind === 'act' ? absentOffTurn(row, sender.names) : null;
 	return turn ? `not their turn — night stays on (${turn}’s turn)` : actionWord(a);
 }
 
-/** What "Apply" writes: every ticked row with an action — and only those. Unticked rows and Leave-less silence write nothing. */
-export type Planned = { key: string; action: Action; value: string; scope: 'date' | 'standing'; suggestionId?: string | null };
+/** What "Apply" writes for one night: its status and, with a Confirm, the details given. */
+export interface Planned {
+	key: string;
+	status: Status;
+	value: string;
+	suggestionId?: string | null;
+	time?: { start: string | null; end: string | null; scope: 'date' | 'standing' } & From;
+	price?: { value: string } & From;
+	lineup?: { names: string[] } & From;
+	offer?: OfferChoice & From;
+}
+const sid = (f: From) => (f.suggestionId ? { suggestionId: f.suggestionId } : {});
+/**
+ * Every ticked row with a status — and only those. Details go only with a
+ * Confirm: on Off, No longer plays here, a swap or Leave they're never
+ * written, whatever the fields still hold.
+ */
 export function planApply(choices: Choice[]): Planned[] {
 	return choices
-		.filter((c) => c.ticked && c.action)
-		.map((c) => ({ key: c.key, action: c.action!, value: c.value.trim(), scope: c.scope, ...(c.suggestionId && { suggestionId: c.suggestionId }) }));
+		.filter((c) => c.ticked && c.status)
+		.map((c) => {
+			const p: Planned = { key: c.key, status: c.status!, value: c.value.trim(), ...sid(c) };
+			if (c.status !== 'CONFIRM') return p;
+			const start = c.time.start.trim() || null;
+			const end = c.time.end.trim() || null;
+			if (start || end) p.time = { start, end, scope: c.time.scope, ...sid(c.time) };
+			if (c.price.value.trim()) p.price = { value: c.price.value.trim(), ...sid(c.price) };
+			const names = c.lineup.value.split(',').map((n) => n.trim()).filter(Boolean);
+			if (names.length) p.lineup = { names, ...sid(c.lineup) };
+			if (c.offer.label.trim())
+				p.offer = { kind: c.offer.kind, label: c.offer.label.trim(), condition: c.offer.condition.trim(), until: c.offer.until.trim(), scope: c.offer.scope, ...sid(c.offer) };
+			return p;
+		});
 }
 
 /** A block is settled when every night in it has been settled — or deliberately left — by this sender this week. */
 export const blockSettled = (rows: NightRow[], phone: string, settlements: Settlement[]) =>
 	rows.length > 0 && rows.every((r) => settlements.some((s) => s.key === r.key && s.senderPhone === phone));
 
-// ─── Writing: which settle.ts function each action calls ────────────────
+// ─── Writing: which settle.ts function each part calls ──────────────────
 // Pure dispatch over the write functions, passed in — so the mapping is tested
 // without a database, and the server passes the real ones (settle.ts).
 
@@ -263,9 +329,10 @@ export type NightRef = { occurrenceId: string } | { residencyId: string; date: s
 export type ParsedPrice = { label: string; amount: number; timing: 'GATE' | 'ADVANCE' | null; perTable: boolean; seats: number | null };
 export interface Writes<T> {
 	confirmNight(tx: T, ref: NightRef): Promise<unknown>;
-	setTime(tx: T, ref: NightRef, startTime: string, scope: 'date' | 'standing'): Promise<unknown>;
+	setTime(tx: T, ref: NightRef, startTime: string | null, endTime: string | null, scope: 'date' | 'standing'): Promise<unknown>;
 	setDatePrices(tx: T, ref: NightRef, prices: ParsedPrice[]): Promise<unknown>;
 	setDateLineup(tx: T, ref: NightRef, lineup: string[]): Promise<unknown>;
+	addOffer(tx: T, row: NightRow, offer: OfferChoice): Promise<{ added: boolean }>;
 	cancelDate(tx: T, ref: NightRef): Promise<unknown>;
 	removeFromStandingLineup(tx: T, residencyId: string, names: string[]): Promise<unknown>;
 	swapTurn(tx: T, night: { residencyId: string; date: string }, act: string): Promise<unknown>;
@@ -275,52 +342,64 @@ export interface Writes<T> {
 export const refOf = (row: Pick<NightRow, 'residencyId' | 'occurrenceId' | 'date'>): NightRef =>
 	row.residencyId ? { residencyId: row.residencyId, date: row.date } : { occurrenceId: row.occurrenceId! };
 
+/** One part of a night as written, for its settlement: TIME, PRICE, LINEUP and OFFER only ever with a CONFIRM. */
+export type Part = { action: Action | 'OFFER'; value: Record<string, unknown> | null; suggestionId: string | null };
+
 /**
- * Write one chosen action, and return the night as this sender left it (for
- * the cross-check). Leave writes nothing. Prices arrive already read.
+ * Write one night — its status, and with a Confirm its details — and return
+ * each part as written. The details go first (a standing night's date gets
+ * its own row for them), then the confirm, which confirms that row too; an
+ * offer last, on the night as it now stands. Prices arrive already read;
+ * `prices: null` is a price said but not written (an act's, where a price is
+ * already on file). Leave writes nothing.
  */
-export async function writeAction<T>(
+export async function writeNight<T>(
 	tx: T,
 	w: Writes<T>,
 	row: NightRow,
-	p: { action: Action; value: string; scope: 'date' | 'standing'; prices?: ParsedPrice[] },
+	p: Planned & { prices?: ParsedPrice[] | null },
 	sender: Pick<Sender, 'kind' | 'names'>
-): Promise<Settlement['value']> {
+): Promise<Part[]> {
 	const ref = refOf(row);
-	switch (p.action) {
-		case 'CONFIRM':
+	const one = (value: Part['value']): Part[] => [{ action: p.status, value, suggestionId: p.suggestionId ?? null }];
+	const swapped = () => ({ startTime: row.startTime, lineup: [p.value, ...row.lineup.filter((n) => !row.rotation.some((a) => norm(a) === norm(n)))] });
+	switch (p.status) {
+		case 'CONFIRM': {
+			const parts: Part[] = [];
+			if (p.time) await w.setTime(tx, ref, p.time.start, p.time.end, row.residencyId && p.time.scope === 'standing' ? 'standing' : 'date');
+			if (p.lineup) await w.setDateLineup(tx, ref, p.lineup.names);
+			if (p.price && p.prices) await w.setDatePrices(tx, ref, p.prices);
 			await w.confirmNight(tx, ref);
-			return { startTime: row.startTime, lineup: row.lineup };
-		case 'TIME': // confirm + time: this week only, or the standing night's own
-			await w.setTime(tx, ref, p.value, row.residencyId && p.scope === 'standing' ? 'standing' : 'date');
-			await w.confirmNight(tx, ref);
-			return { startTime: p.value, lineup: row.lineup };
-		case 'PRICE':
-			await w.setDatePrices(tx, ref, p.prices ?? []);
-			return null;
-		case 'LINEUP': {
-			const lineup = p.value.split(',').map((n) => n.trim()).filter(Boolean);
-			await w.setDateLineup(tx, ref, lineup);
-			return { startTime: row.startTime, lineup };
+			const night = { startTime: p.time?.start ?? row.startTime, lineup: p.lineup?.names ?? row.lineup };
+			parts.push({ action: 'CONFIRM', value: night, suggestionId: p.suggestionId ?? null });
+			if (p.time) parts.push({ action: 'TIME', value: { ...night, endTime: p.time.end, scope: p.time.scope }, suggestionId: p.time.suggestionId ?? null });
+			if (p.price) parts.push({ action: 'PRICE', value: { price: p.price.value, written: !!p.prices }, suggestionId: p.price.suggestionId ?? null });
+			if (p.lineup) parts.push({ action: 'LINEUP', value: night, suggestionId: p.lineup.suggestionId ?? null });
+			if (p.offer) {
+				const { suggestionId, ...offer } = p.offer;
+				const { added } = await w.addOffer(tx, row, offer);
+				parts.push({ action: 'OFFER', value: { offer, everyWeek: !!row.residencyId && offer.scope === 'weekly', added }, suggestionId: suggestionId ?? null });
+			}
+			return parts;
 		}
 		case 'OFF': {
 			// An act of a night whose acts take turns, off on another act's turn: its own absence, not the night's.
 			const turn = sender.kind === 'act' ? absentOffTurn(row, sender.names) : null;
-			if (turn) return { absent: sender.names[0], turn };
+			if (turn) return one({ absent: sender.names[0], turn });
 			await w.cancelDate(tx, ref);
-			return null;
+			return one(null);
 		}
 		case 'REMOVE':
 			await w.removeFromStandingLineup(tx, row.residencyId!, sender.names);
-			return null;
+			return one(null);
 		case 'SWAP': // another of its acts, this date only — the order untouched
 			await w.swapTurn(tx, { residencyId: row.residencyId!, date: row.date }, p.value);
-			return { startTime: row.startTime, lineup: [p.value, ...row.lineup.filter((n) => !row.rotation.some((a) => norm(a) === norm(n)))] };
+			return one(swapped());
 		case 'REANCHOR': // the order has moved: this date is that act's turn, and every later week follows
 			await w.reanchor(tx, { residencyId: row.residencyId!, date: row.date }, p.value);
-			return { startTime: row.startTime, lineup: [p.value, ...row.lineup.filter((n) => !row.rotation.some((a) => norm(a) === norm(n)))] };
+			return one(swapped());
 		case 'LEAVE': // nothing to the register — only that it was chosen
-			return null;
+			return one(null);
 	}
 }
 

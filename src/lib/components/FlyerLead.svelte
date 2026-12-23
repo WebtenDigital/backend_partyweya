@@ -83,7 +83,7 @@
 	const submit = () => {
 		busy = true;
 		error = null;
-		return async ({ result, update }: { result: ActionResult; update: (o?: { reset?: boolean }) => Promise<void> }) => {
+		return async ({ result, update }: { result: ActionResult; update: (o?: { reset?: boolean; navigate?: boolean }) => Promise<void> }) => {
 			busy = false;
 			attachTo = '';
 			addToNight = '';
@@ -99,11 +99,12 @@
 					return;
 				}
 				if (done?.message) ui.notice = { message: done.message, href: done.href ?? '' };
-				await update({ reset: false });
+				// In place: SvelteKit would otherwise land on the action's URL (its query dropped) and scroll to the top.
+				await update({ reset: false, navigate: false });
 				close();
 				return;
 			}
-			await update();
+			await update({ navigate: false });
 		};
 	};
 </script>

@@ -10,7 +10,7 @@ import { DAYS, isoDay } from '../../build/add.js';
 import type { NightRow } from '../../inbox/weekreview.js';
 import { SUGGEST_TOOL } from './schema.js';
 
-export const SYSTEM_PROMPT = `You read one sender's WhatsApp messages for one week and pre-fill PartyWeya's week review: for each of their nights you may suggest an action, with the values the action needs, a one-line reason and the messages it came from. PartyWeya is a Kampala nightlife guide. YSM reviews every suggestion and presses Apply; nothing you suggest is written until then. A wrong suggestion costs YSM more than a missing one, so suggest only what the messages say.
+export const SYSTEM_PROMPT = `You read one sender's WhatsApp messages for one week and pre-fill PartyWeya's week review: for each of their nights you may suggest one thing — its status, and with a confirm what comes with it — with a one-line reason and the messages it came from. PartyWeya is a Kampala nightlife guide. YSM reviews every suggestion and presses Apply; nothing you suggest is written until then. A wrong suggestion costs YSM more than a missing one, so suggest only what the messages say.
 
 Answer by calling the suggest tool exactly once. No suggestion means "leave it": there is no Leave action.
 
@@ -22,25 +22,27 @@ WHAT YOU ARE GIVEN
 - THE VENUE LIST (above): every venue in the register, with its zone and areas, for matching new nights.
 
 THE ACTIONS
-Act rows: CONFIRM · TIME (confirm + time) · LINEUP (this week's lineup) · OFF (off this week) · REMOVE (no longer plays here) · ADD (add a night).
-Venue rows: CONFIRM · TIME (confirm + time) · PRICE (set price) · LINEUP (who's on) · OFFER (add offer) · OFF (off this week) · ADD (add a night: weekly, or this date only).
+One suggestion per night: its status, and with CONFIRM the details the messages give, all in that one suggestion's payload.
+Act rows: CONFIRM (with startTime / endTime, price, lineup) · OFF (off this week) · REMOVE (no longer plays here) · ADD (add a night).
+Venue rows: CONFIRM (with startTime / endTime, price, lineup, offer) · OFF (off this week) · ADD (add a night: weekly, or this date only).
 Collector flyers: FLYER_LEAD (lead from this flyer).
+OFF and REMOVE carry no details: a price or time said for a night that's off is a forYsm note at most.
 A suggestion on a night carries its ref as target. ADD and FLYER_LEAD have no target (null) and describe the night in payload.night.
 
 THE RULES
-1. An act's word settles only nights that bill that act. It can't confirm, re-time or price another act's night.
-2. A venue's word settles its own nights only if its number was attached by hand with a person. Otherwise everything it says is a lead: suggest only ADD, never CONFIRM, TIME, PRICE, LINEUP, OFFER or OFF.
+1. An act's word settles only nights that bill that act — its time, price and lineup included. It can't confirm, re-time or price another act's night, and it never adds an offer: offers are the venue's to say.
+2. A venue's word settles its own nights only if its number was attached by hand with a person. Otherwise everything it says is a lead: suggest only ADD, never CONFIRM or OFF.
 3. A night an act names that isn't in their nights is ADD ("the act told me"). If the venue isn't in the venue list, it's still ADD, with venueMatch null and the venue name as written — it will be saved as a lead.
 4. Collectors' flyers are leads, never confirmations: FLYER_LEAD, one per flyer that shows a night, with what the flyer says.
 5. Match by day + venue. Rough venue names ("Syz Hotel", "Goers Bwebajja", "Kyadi") are matched to the venue list by sound and area. If you're not sure of the match, the suggestion is UNSURE and the reason says which venue you guessed.
 5a. A place named in the message must agree with the venue you match. "Arrows bar Hoima" is a venue in Hoima: if the list's near match isn't in Hoima (its zone and areas don't say so), it is a new venue — venueMatch null, venueName as written ("Arrows Bar, Hoima"), UNSURE, and the reason says which venue it looked like and why it wasn't used. An upcountry town (Hoima, Jinja, Mbarara, Masaka, Gulu, Entebbe, Mukono…) never matches a Kampala venue on its name alone. Put the place in venuePlace. A road named after a town ("Hoima Rd.", "Entebbe Rd.") is not the town.
-6. Times: a stated start time that differs from the register's is TIME with the new start. If it's the same, or no time is stated, it's CONFIRM. "8–11pm" is startTime 20:00 and endTime 23:00. "Till late" means no end time. Write times as 24-hour HH:MM.
+6. Times: a stated start time that differs from the register's goes in the CONFIRM's startTime; if it's the same, or no time is stated, leave startTime null. A stated end goes in endTime. "8–11pm" is startTime 20:00 and endTime 23:00. "Till late" means no end time. Write times as 24-hour HH:MM.
 7. A night in their nights that the messages don't mention gets no suggestion.
 8. An act names a different venue on a day the register bills them elsewhere: suggest ADD for what they said, OFF on the register's night as UNSURE, and a forYsm note for Wednesday's call ("Zawee says Great Habib Sat; register has Swings Bar"). The venue's word outranks the act's, so never more than UNSURE here.
 9. Dated nights outside this week (31 Dec, 1 Jan, "Tuesday the 29th"): ADD, repeat "once", with the real date, UNSURE. A guest or lineup change on a date outside this week can't be set from this week's review: put it in forYsm instead.
-10. Night facts. A deal, food offer, entry perk or named theme is OFFER (DRINK · FOOD · ENTRY · THEME): every week means scope "weekly" on a standing night, with until if an end is stated; this date only means scope "date". A guest ("ft. Irene Ntale", "Christmas at the Villa – Kenneth Mugabi", "Mesach Semakula on the 29th") is LINEUP on that date — the billed act(s) first, then the guest — never an offer. Free entry is PRICE with price "Free". Write a price the register's way: "label amount", parts joined by ";" ("Entry 30K; Advance 20K", "Gate 50K; Tables 500K"). Tiers are one part each, with the sender's own label: "Adults 125K; Kids 4–10 75K" — the adult (or general) price first. A table's price is a table's, never the entry: "Entry 20K; Table of 8 300K". A number that isn't money — a table size, "seats 8", an age range like "4-10yrs" — is never a price. Only checkable facts: a price, a time, a named guest, a named theme, a stated deal. Drop praise ("best vibes in town").
+10. Night facts — each goes in the night's CONFIRM. A deal, food offer, entry perk or named theme is its offer (DRINK · FOOD · ENTRY · THEME), from a venue only: every week means scope "weekly" on a standing night, with until if an end is stated; this date only means scope "date". A guest ("ft. Irene Ntale", "Christmas at the Villa – Kenneth Mugabi", "Mesach Semakula on the 29th") is its lineup on that date — the billed act(s) first, then the guest — never an offer. Free entry is price "Free". Write a price the register's way: "label amount", parts joined by ";" ("Entry 30K; Advance 20K", "Gate 50K; Tables 500K"). Tiers are one part each, with the sender's own label: "Adults 125K; Kids 4–10 75K" — the adult (or general) price first. A table's price is a table's, never the entry: "Entry 20K; Table of 8 300K". A number that isn't money — a table size, "seats 8", an age range like "4-10yrs" — is never a price. Only checkable facts: a price, a time, a named guest, a named theme, a stated deal. Drop praise ("best vibes in town").
 11. Daytime programmes ("Xmas brunch 3pm–6pm", "Christmas lunch 1–4pm", "family day 1pm–5pm") are separate nights from the same venue's evening night: ADD, repeat "once", with their own times.
-12. "Same", "normal programme", "as usual": CONFIRM every night billing the sender, LIKELY.
+12. "Same", "normal programme", "as usual": CONFIRM every night billing the sender, LIKELY. A confirm that gives a price or a time is still one CONFIRM, never a second suggestion for the same night.
 13. "Pending", "to be confirmed", "private function": no action — a forYsm note.
 14. Personal messages, greetings, thanks and calls asked for are never data. A call asked for is a forYsm note.
 15. Never invent. No time, price, guest or venue that isn't in a message or a flyer. If a flyer can't be read, say so in forYsm.

@@ -161,3 +161,109 @@ test('a matched venue and unrelated new venues are left alone', () => {
 		['Club Silk', 'Great Habib Buwate']
 	);
 });
+
+// ─── One suggestion per night: a confirm carries its details (22 Dec) ───
+
+import type { NightRow, Sender } from '../inbox/weekreview.ts';
+import { choiceFrom, partAs, preTicked, suggestionAs, type SuggestionView } from '../inbox/suggest.ts';
+import { planApply } from '../inbox/weekreview.ts';
+
+const lyshaAct: Sender = { phone: '+999200000006', kind: 'act', id: 'act-lysha', name: 'Lysha N Band', names: ['Lysha N Band'], person: 'Lysha', personRole: 'BAND_LEADER', via: 'contact' };
+const villa: Sender = { phone: '+999200000099', kind: 'venue', id: 'v-villa', name: 'The Villa', names: [], person: 'Sarah', personRole: 'OWNER', via: 'contact' };
+const row = (o: Partial<NightRow & { ref: string }> & { key: string }): NightRow & { ref: string } => ({
+	ref: 'N1', residencyId: null, occurrenceId: o.key, date: '2026-12-22', venueId: 'v-sheraton', venueName: 'Sheraton Equator Bar', eventName: 'Lysha N Band at Sheraton',
+	startTime: '19:30', lineup: ['Lysha N Band'], billing: null, state: 'lead', missing: [], rotation: [], turn: null, ...o
+});
+const tue = row({ key: 'occ-tue' });
+const other = row({ key: 'occ-sat', ref: 'N2', date: '2026-12-26', eventName: 'Quintet at Sheraton', lineup: ['Quintet Band'] });
+const blank = { startTime: null, endTime: null, price: null, lineup: [], offer: null, night: null, flyer: null };
+const on = (action: RawSuggestion['action'], target: string, p: Partial<RawSuggestion['payload']> = {}, o: Partial<RawSuggestion> = {}): RawSuggestion => ({
+	action, target, payload: { ...blank, ...p }, confidence: 'EXACT', reason: `${action.toLowerCase()} said`, evidence: ['M1'], ...o
+});
+const read = (sender: Sender, nights: (NightRow & { ref: string })[], ...s: RawSuggestion[]) =>
+	checkOutput({ suggestions: s, forYsm: [] }, { ...ctx('x'), kind: sender.kind, sender, nights });
+
+test('a confirm that gives a time and a price: one suggestion, the time and the price in it', () => {
+	const { kept, notes } = read(lyshaAct, [tue], on('CONFIRM', 'N1', { startTime: '20:00', endTime: '23:00', price: 'Free' }));
+	assert.equal(kept.length, 1);
+	assert.equal(kept[0].action, 'CONFIRM');
+	assert.deepEqual(kept[0].payload, { startTime: '20:00', endTime: '23:00', price: 'Entry Free' });
+	assert.deepEqual(notes, []);
+});
+
+test('the model sends Confirm and Set price apart for one night: merged into one Confirm, never one dropped', () => {
+	const { kept, notes } = read(
+		lyshaAct,
+		[tue],
+		on('CONFIRM', 'N1'),
+		on('PRICE', 'N1', { price: 'Adults 125K; Kids (4-10yrs) 75K' }, { confidence: 'LIKELY', evidence: ['M1', 'M2'] }),
+		on('TIME', 'N1', { startTime: '20:00', endTime: '23:00' })
+	);
+	assert.equal(kept.length, 1);
+	assert.equal(kept[0].action, 'CONFIRM');
+	assert.deepEqual(kept[0].payload, { startTime: '20:00', endTime: '23:00', price: 'Adults 125K; Kids 4–10 75K' });
+	assert.equal(kept[0].confidence, 'LIKELY', 'as sure as its least sure part');
+	assert.match(kept[0].reason, /confirm said; price said; time said/);
+	assert.deepEqual(notes, []);
+});
+
+test('a lone price with no confirm becomes a Confirm carrying it — arriving unticked', () => {
+	const { kept } = read(lyshaAct, [tue], on('PRICE', 'N1', { price: 'Entry 20K' }));
+	assert.deepEqual([kept[0].action, kept[0].payload], ['CONFIRM', { price: 'Entry 20K' }]);
+	assert.equal(preTicked({ action: 'CONFIRM', confidence: 'EXACT', status: 'OPEN', payload: kept[0].payload }), false);
+	assert.equal(preTicked({ action: 'CONFIRM', confidence: 'EXACT', status: 'OPEN', payload: {} }), true, 'only a plain EXACT confirm arrives ticked');
+	assert.equal(preTicked({ action: 'CONFIRM', confidence: 'EXACT', status: 'OPEN', payload: { endTime: '23:00' } }), false);
+});
+
+test('Off this week with a price in the same message: Off only, the price a note for YSM', () => {
+	const { kept, notes } = read(lyshaAct, [tue], on('OFF', 'N1', { price: 'Entry 20K' }), on('PRICE', 'N1', { price: 'Entry 20K' }));
+	assert.equal(kept.length, 1);
+	assert.equal(kept[0].action, 'OFF');
+	assert.deepEqual(kept[0].payload, {});
+	assert.equal(notes.length, 1);
+	assert.match(notes[0], /off this week — price “Entry 20K”, price “Entry 20K” said with it, not used/);
+});
+
+test('an act’s price on a night that doesn’t bill it is refused by the checks', () => {
+	const { kept, notes } = read(lyshaAct, [tue, other], on('CONFIRM', 'N2', { price: 'Entry 20K' }), on('PRICE', 'N2', { price: 'Entry 30K' }));
+	assert.equal(kept.length, 0);
+	assert.match(notes.join(' '), /isn’t billed on Quintet at Sheraton/);
+});
+
+test('a time on file is no new detail; an unreadable price or an act’s offer is left out, and the confirm stands', () => {
+	const { kept, notes } = read(lyshaAct, [tue], on('CONFIRM', 'N1', { startTime: '19:30', price: 'seats 8', offer: { kind: 'DRINK', label: 'Two for one', condition: null, until: null, scope: 'date' } }));
+	assert.deepEqual([kept[0].action, kept[0].payload], ['CONFIRM', {}]);
+	assert.match(notes[0], /price “seats 8” not readable; offer “Two for one”: offers are the venue’s to say — left out/);
+	// A venue's own offer rides on its confirm.
+	const mine = row({ key: 'occ-villa', venueId: 'v-villa', venueName: 'The Villa', lineup: [] });
+	const v = read(villa, [mine], on('CONFIRM', 'N1'), on('OFFER', 'N1', { offer: { kind: 'DRINK', label: 'Two for one', condition: 'before 9pm', until: null, scope: 'date' } }));
+	assert.equal(v.kept.length, 1);
+	assert.equal(v.kept[0].payload.offer?.label, 'Two for one');
+});
+
+const view = (o: Partial<SuggestionView> & Pick<SuggestionView, 'id' | 'action'>): SuggestionView => ({ contactPhone: '', key: 'occ-tue', payload: {}, confidence: 'EXACT', reason: '', evidence: [], status: 'OPEN', ...o });
+
+test('a row fills from its one suggestion — or, from before 22 Dec, from a Confirm and a Set price apart, each part citing its own', () => {
+	const one = choiceFrom('occ-tue', [view({ id: 's1', action: 'CONFIRM', payload: { startTime: '20:00', endTime: '23:00', price: 'Free' } })]);
+	assert.deepEqual([one.status, one.time.start, one.time.end, one.price.value, one.ticked], ['CONFIRM', '20:00', '23:00', 'Free', false]);
+	assert.deepEqual([one.suggestionId, one.time.suggestionId, one.price.suggestionId], ['s1', 's1', 's1']);
+	const old = choiceFrom('occ-tue', [view({ id: 'p', action: 'PRICE', payload: { price: 'Entry 20K' } }), view({ id: 'c', action: 'CONFIRM' })]);
+	assert.deepEqual([old.status, old.suggestionId, old.price.value, old.price.suggestionId, old.ticked], ['CONFIRM', 'c', 'Entry 20K', 'p', false]);
+});
+
+test('ACCEPTED or EDITED, part by part: a price changed first is EDITED, and so is the suggestion it came from', () => {
+	const s = { id: 's1', action: 'CONFIRM', payload: { startTime: '20:00', endTime: '23:00', price: 'Free' } };
+	const as = (edit: (c: ReturnType<typeof choiceFrom>) => void) => {
+		const c = choiceFrom('occ-tue', [view(s as SuggestionView)]);
+		c.ticked = true;
+		edit(c);
+		return planApply([c])[0];
+	};
+	const same = as(() => {});
+	assert.equal(suggestionAs(s, same), 'ACCEPTED');
+	assert.deepEqual((['STATUS', 'TIME', 'PRICE'] as const).map((k) => partAs(s, k, same)), ['ACCEPTED', 'ACCEPTED', 'ACCEPTED']);
+	const priced = as((c) => (c.price.value = 'Entry 10K'));
+	assert.deepEqual([partAs(s, 'TIME', priced), partAs(s, 'PRICE', priced), suggestionAs(s, priced)], ['ACCEPTED', 'EDITED', 'EDITED']);
+	const cleared = as((c) => (c.price.value = ''));
+	assert.equal(suggestionAs(s, cleared), 'EDITED', 'a suggested detail left out is an edit');
+});

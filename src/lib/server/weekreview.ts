@@ -13,11 +13,11 @@ import { loadRegister } from './inbox.js';
 import { createVenue } from './venues.js';
 import { venueNote } from './import.js';
 import { createNights, type Night } from './nights.js';
-import { Invalid } from './forms.js';
+import { Invalid, failureMessage } from './forms.js';
 import * as settle from './settle.js';
 import { matchSender } from '../inbox/match.js';
 import { threadOf } from '../inbox/thread.js';
-import { parsePrices as readPrices } from '../build/import.js';
+import { formatPrices, parsePrices as readPrices } from '../build/import.js';
 import { addDays, shortDate } from '../build/week.js';
 import { lineupOn, ruleActs, turnOn } from '../build/actsOn.js';
 import { RULE_ACTS } from './settle.js';
@@ -27,7 +27,8 @@ import { firstRun, isoDay, mondayOf, standingRule, type StandingRule } from '../
 import { toE164 } from '../phones.js';
 import { offerFrom } from '../build/fact.js';
 import { useSuggestion, suggestionOf } from './suggest/store.js';
-import { appliedAs } from '../inbox/suggest.js';
+import { partAs, suggestionAs } from '../inbox/suggest.js';
+import { samePrices } from '../price.js';
 import {
 	addedLine,
 	bills,
@@ -47,7 +48,10 @@ import {
 	marker,
 	nightKey,
 	refOf,
-	writeAction,
+	writeNight,
+	type Detail,
+	type Planned,
+	type Status,
 	offTurn,
 	offTurnNote,
 	type ParsedPrice,
@@ -190,13 +194,17 @@ export interface Block {
  * The week's review: one block per sender who wrote to us this week and is an
  * act or a venue (organisers later), unsettled first, then by their latest
  * message. Unknown senders are counted, not shown. `phone` narrows it to one
- * sender (the thread page).
+ * sender (the thread page); `phones` to a few (the blocks just applied).
  */
-export async function loadReview(week: string, opts: { phone?: string } = {}, db: Tx = prisma) {
+export async function loadReview(week: string, opts: { phone?: string; phones?: string[] } = {}, db: Tx = prisma) {
 	const { from, to } = weekWindow(week);
 	const [messages, index, nights, settlements, book] = await Promise.all([
 		db.inboxMessage.findMany({
-			where: { sentAt: { gte: from, lt: to }, ...(opts.phone && { contactPhone: opts.phone }) },
+			where: {
+				sentAt: { gte: from, lt: to },
+				...(opts.phone && { contactPhone: opts.phone }),
+				...(opts.phones && { contactPhone: { in: opts.phones } })
+			},
 			select: { id: true, contactPhone: true, kind: true, direction: true, text: true, caption: true, sentAt: true, editsMessageId: true, revokesMessageId: true, reviewedAt: true, reviewNote: true, media: { select: MEDIA_ROW } }
 		}),
 		loadRegister(db),
@@ -259,104 +267,165 @@ export async function loadReview(week: string, opts: { phone?: string } = {}, db
 
 const TIME = /^([01]?\d|2[0-3]):([0-5]\d)$/;
 
+/** Why a planned night can't be written as it stands — checked before any write: the claim rules (refusal) on every part, and each value. */
+function invalidNight(sender: Sender, row: NightRow, p: Planned): string | null {
+	const parts = [p.status, ...(p.time ? ['TIME'] : []), ...(p.price ? ['PRICE'] : []), ...(p.lineup ? ['LINEUP'] : []), ...(p.offer ? ['OFFER'] : [])] as (Status | Detail)[];
+	for (const part of parts) {
+		const no = refusal(sender, row, part);
+		if (no) return no;
+	}
+	if (p.time?.start && !TIME.test(p.time.start)) return `${row.eventName}: a start time like 21:00.`;
+	if (p.time?.end && !TIME.test(p.time.end)) return `${row.eventName}: an end time like 23:00.`;
+	if (p.price) {
+		const read = readPrices(p.price.value);
+		if (read.bad.length || !read.prices.length) return `${row.eventName}: “${p.price.value}” isn’t a price — write it like “Entry 20K”, “Adults 125K; Kids 75K” or “Free”.`;
+	}
+	if (p.offer) {
+		const o = offerFrom({ ...p.offer, scope: row.residencyId ? p.offer.scope : 'date' });
+		if ('error' in o) return `${row.eventName}: ${o.error}`;
+	}
+	if ((p.status === 'SWAP' || p.status === 'REANCHOR') && !row.rotation.some((a) => a.trim().toLowerCase() === p.value.trim().toLowerCase()))
+		return `${row.eventName}: which of its acts — ${row.rotation.join(' or ')}?`;
+	return null;
+}
+
 /**
- * Settle one sender's ticked rows, in one transaction. Each action is checked
- * against the claim rules first (refusal) — on the server, whatever the page
- * sent — and written through settle.ts; each is recorded with the week's
- * messages as its evidence. A disagreement with the other side's word this
- * week goes onto the night's callNote, which puts it on Wednesday's call list.
- * Once every row is settled or left, the sender's messages are marked reviewed.
+ * Settle one sender's ticked rows: each night in its own transaction — its
+ * status and every detail, through settle.ts, each part recorded in
+ * InboxSettlement with the week's messages as its evidence and the
+ * suggestion it came from. A night that can't be written (a refusal, a value
+ * that doesn't read, a failed write) writes nothing and comes back in
+ * `errors`, by row key; the other nights still apply.
+ *
+ * An act's price: written only where the night has no price on file for that
+ * date (its own, else the standing night's). A different price on file
+ * stands, and the night gets a call note; the same price writes nothing.
+ * A disagreement with the other side's word this week goes onto the night's
+ * callNote, which puts it on Wednesday's call list. Once every row is settled
+ * or left, the sender's messages are marked reviewed.
  */
-export async function applyBlock(week: string, phone: string, choices: Choice[], now = new Date()) {
+export async function applyBlock(week: string, phone: string, choices: Choice[], now = new Date()): Promise<{ written: number; errors: Record<string, string> }> {
 	const review = await loadReview(week, { phone });
 	const block = review.blocks.find((b) => b.sender.phone === phone);
 	if (!block) throw new Invalid('That sender has nothing to settle this week.');
 	const plan = planApply(choices);
-	if (!plan.length) return 0;
+	const errors: Record<string, string> = {};
+	if (!plan.length) return { written: 0, errors };
 	const { sender } = block;
-	for (const p of plan) {
-		const row = block.rows.find((r) => r.key === p.key);
-		if (!row) throw new Invalid('A night changed since the page loaded — reload and try again.');
-		const no = refusal(sender, row, p.action);
-		if (no) throw new Invalid(no);
-		if (p.action === 'TIME' && !TIME.test(p.value)) throw new Invalid(`${row.eventName}: a time like 21:00.`);
-		if (p.action === 'LINEUP' && !p.value) throw new Invalid(`${row.eventName}: who’s on — or choose Off.`);
-		if ((p.action === 'SWAP' || p.action === 'REANCHOR') && !row.rotation.some((a) => a.trim().toLowerCase() === p.value.trim().toLowerCase()))
-			throw new Invalid(`${row.eventName}: which of its acts — ${row.rotation.join(' or ')}?`);
-	}
 	const others = (await weekSettlements(week, prisma)).filter((s) => s.senderKind !== sender.kind);
 	const who = { reported: sourceOf(sender) as 'ACT' | 'OWNER' | 'MANAGER', now, by: CALLER_NAME };
 	// settle.ts, with who's word it is bound in.
 	const writes: Writes<Tx> = {
 		confirmNight: (tx, ref) => settle.confirmNight(tx, ref, who),
-		setTime: (tx, ref, t, scope) => settle.setTime(tx, ref, t, scope, who),
+		setTime: (tx, ref, start, end, scope) => settle.setTime(tx, ref, start, end, scope, who),
 		setDatePrices: (tx, ref, prices) =>
 			settle.setDatePrices(tx, ref, prices.map((x, sortOrder) => ({ id: null, label: x.label, amount: x.amount, timing: x.timing, availableUntil: null, perTable: x.perTable, seats: x.seats, sortOrder })), who),
 		setDateLineup: (tx, ref, lineup) => settle.setDateLineup(tx, ref, lineup, who),
+		// The venue's word: it counts as heard (the offer's own confirmation). Added after the confirm, so the date reads confirmed.
+		addOffer: (tx, row, offer) => {
+			const input = offerFrom({ ...offer, scope: row.residencyId ? offer.scope : 'date' });
+			if ('error' in input) throw new Invalid(input.error);
+			const night = row.residencyId
+				? { residencyId: row.residencyId, date: row.date, dateConfirmed: true, everyWeek: input.scope === 'weekly' }
+				: { occurrenceId: row.occurrenceId! };
+			return settle.addOfferToNight(tx, night, input, { reported: 'OWNER', now, by: CALLER_NAME, heard: true });
+		},
 		cancelDate: (tx, ref) => settle.cancelDate(tx, ref, who),
 		removeFromStandingLineup: (tx, id, names) => settle.removeFromStandingLineup(tx, id, names),
 		swapTurn: (tx, ref, act) => settle.swapTurn(tx, ref, act, who),
 		reanchor: (tx, ref, act) => settle.reanchor(tx, ref, act)
 	};
 
-	await prisma.$transaction(
-		async (tx) => {
-			for (const p of plan) {
-				const row = block.rows.find((r) => r.key === p.key)!;
-				const ref = refOf(row);
-				let prices: ParsedPrice[] | undefined;
-				if (p.action === 'PRICE') {
-					const read = readPrices(p.value);
-					if (read.bad.length || !read.prices.length) throw new Invalid(`${row.eventName}: a price like “Entry 20K” or “Free”.`);
-					prices = read.prices;
-				}
-				// The write itself: which settle.ts function each action calls (lib/inbox/weekreview.ts).
-				const value = await writeAction(tx, writes, row, { ...p, prices }, sender);
-				// Filled from a suggestion (stage 2): applied as suggested, or changed first. Same write either way.
-				const suggested = await suggestionOf(tx, p.suggestionId);
-				const suggestionId =
-					suggested && nightKey({ residencyId: suggested.residencyId, occurrenceId: suggested.occurrenceId, date: suggested.date ? day(suggested.date) : '' }) === row.key
-						? await useSuggestion(tx, suggested.id, { week, phone: sender.phone, status: appliedAs(suggested, p) })
-						: null;
-				await tx.inboxSettlement.create({
-					data: {
-						week: asDate(week),
-						senderPhone: sender.phone,
-						senderKind: sender.kind,
-						occurrenceId: row.residencyId ? null : row.occurrenceId,
-						residencyId: row.residencyId,
-						date: asDate(row.date),
-						action: p.action as SettleAction,
-						value: (value ?? (p.action === 'PRICE' ? { price: p.value } : undefined)) as never,
-						messageIds: block.messageIds,
-						appliedBy: CALLER_NAME,
-						suggestionId
+	let written = 0;
+	for (const p of plan) {
+		const row = block.rows.find((r) => r.key === p.key);
+		if (!row) {
+			errors[p.key] = 'A night changed since the page loaded — reload and try again.';
+			continue;
+		}
+		const no = invalidNight(sender, row, p);
+		if (no) {
+			errors[p.key] = no;
+			continue;
+		}
+		try {
+			await prisma.$transaction(
+				async (tx) => {
+					const ref = refOf(row);
+					let prices: ParsedPrice[] | null | undefined = p.price ? readPrices(p.price.value).prices : undefined;
+					// An act's price never overrides one on file for that date: the venue's (or the register's) stands.
+					let priceNote: string | null = null;
+					if (prices && sender.kind === 'act') {
+						const onFile = await settle.pricesOn(tx, ref);
+						if (onFile.length) {
+							if (!samePrices(onFile, prices)) priceNote = `Week review: act says ${formatPrices(prices)}, price on file ${formatPrices(onFile.map((x) => ({ ...x, timing: x.timing as ParsedPrice['timing'] })))} — kept`;
+							prices = null;
+						}
 					}
-				});
-				// Named for an act whose turn it isn't (by the order): a disagreement, for Wednesday's call.
-				const named = offTurn(row, value?.lineup);
-				if (named && row.turn) await settle.appendCallNote(tx, ref, offTurnNote(sender.kind, named, row.turn), who);
-				// The other side said otherwise this week: the venue's word stands, and Wednesday calls.
-				const theirs = others.find((s) => s.key === row.key && s.value && ['CONFIRM', 'TIME', 'LINEUP'].includes(s.action));
-				if (value && theirs) {
-					const [actSide, venueSide] = sender.kind === 'act' ? [value, theirs.value] : [theirs.value, value];
-					const d = differs(actSide, venueSide, sender.kind === 'act' ? sender.names : (actSide?.lineup ?? []));
-					if (d) await settle.appendCallNote(tx, ref, `Week review: ${d}`, who);
-				}
-			}
-			// One act at two venues the same date, after these writes: noted on each night, for Wednesday.
-			await noteClashes(tx, [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(week, i)));
-		},
-		{ timeout: 30_000, maxWait: 10_000 }
-	);
-
-	// Every night settled or deliberately left: this sender's week is reviewed.
-	const after = await loadReview(week, { phone });
-	if (after.blocks[0]?.settled) {
-		const { from, to } = weekWindow(week);
-		await prisma.inboxMessage.updateMany({ where: { contactPhone: phone, direction: 'IN', sentAt: { gte: from, lt: to }, reviewedAt: null }, data: { reviewedAt: now } });
+					// The write itself: which settle.ts function each part calls (lib/inbox/weekreview.ts).
+					const parts = await writeNight(tx, writes, row, { ...p, prices }, sender);
+					// Filled from suggestions (stage 2): each applied as suggested, or changed first. Same write either way.
+					// Only the sender's own open suggestion for this night counts; anything else is a hand-made choice.
+					const used = new Map<string, { action: string; payload: unknown } | null>();
+					for (const id of new Set(parts.map((x) => x.suggestionId).filter((x): x is string => !!x))) {
+						const s = await suggestionOf(tx, id);
+						const here = s && nightKey({ residencyId: s.residencyId, occurrenceId: s.occurrenceId, date: s.date ? day(s.date) : '' }) === row.key;
+						used.set(id, here && (await useSuggestion(tx, id, { week, phone: sender.phone, status: suggestionAs(s, p), now })) ? s : null);
+					}
+					const partName = { CONFIRM: 'STATUS', OFF: 'STATUS', REMOVE: 'STATUS', SWAP: 'STATUS', REANCHOR: 'STATUS', LEAVE: 'STATUS', TIME: 'TIME', PRICE: 'PRICE', LINEUP: 'LINEUP', OFFER: 'OFFER' } as const;
+					for (const part of parts) {
+						const s = part.suggestionId ? (used.get(part.suggestionId) ?? null) : null;
+						const sid = s ? part.suggestionId : null;
+						await tx.inboxSettlement.create({
+							data: {
+								week: asDate(week),
+								senderPhone: sender.phone,
+								senderKind: sender.kind,
+								occurrenceId: row.residencyId ? null : row.occurrenceId,
+								residencyId: row.residencyId,
+								date: asDate(row.date),
+								action: part.action as SettleAction,
+								value: (part.value || s ? { ...(part.value ?? {}), ...(s && { as: partAs(s, partName[part.action], p) }) } : undefined) as never,
+								messageIds: block.messageIds,
+								appliedBy: CALLER_NAME,
+								suggestionId: sid
+							}
+						});
+					}
+					if (priceNote) await settle.appendCallNote(tx, ref, priceNote, who);
+					const night = parts[0].value as Settlement['value'];
+					// Named for an act whose turn it isn't (by the order): a disagreement, for Wednesday's call.
+					const named = offTurn(row, night?.lineup);
+					if (named && row.turn) await settle.appendCallNote(tx, ref, offTurnNote(sender.kind, named, row.turn), who);
+					// The other side said otherwise this week: the venue's word stands, and Wednesday calls.
+					const theirs = others.find((s) => s.key === row.key && s.value && ['CONFIRM', 'TIME', 'LINEUP'].includes(s.action));
+					if (night && theirs) {
+						const [actSide, venueSide] = sender.kind === 'act' ? [night, theirs.value] : [theirs.value, night];
+						const d = differs(actSide, venueSide, sender.kind === 'act' ? sender.names : (actSide?.lineup ?? []));
+						if (d) await settle.appendCallNote(tx, ref, `Week review: ${d}`, who);
+					}
+				},
+				{ timeout: 30_000, maxWait: 10_000 }
+			);
+			written++;
+		} catch (e) {
+			const message = failureMessage(e);
+			if (!message) console.error(e);
+			errors[p.key] = message ?? 'The save failed — nothing was written for this night.';
+		}
 	}
-	return plan.length;
+
+	if (written) {
+		// One act at two venues the same date, after these writes: noted on each night, for Wednesday.
+		await prisma.$transaction((tx) => noteClashes(tx, [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(week, i))), { timeout: 30_000, maxWait: 10_000 });
+		// Every night settled or deliberately left: this sender's week is reviewed.
+		const after = await loadReview(week, { phone });
+		if (after.blocks[0]?.settled) {
+			const { from, to } = weekWindow(week);
+			await prisma.inboxMessage.updateMany({ where: { contactPhone: phone, direction: 'IN', sentAt: { gte: from, lt: to }, reviewedAt: null }, data: { reviewedAt: now } });
+		}
+	}
+	return { written, errors };
 }
 
 /**
@@ -628,95 +697,59 @@ export async function whyByVenue(week: string, db: Tx = prisma): Promise<Map<str
 
 // ─── The forms: shared by /inbox/week and a thread's own panel ───────────
 
-const ACTIONS = new Set(['CONFIRM', 'TIME', 'PRICE', 'LINEUP', 'OFF', 'REMOVE', 'SWAP', 'REANCHOR', 'LEAVE']);
+const STATUSES = new Set(['CONFIRM', 'OFF', 'REMOVE', 'SWAP', 'REANCHOR', 'LEAVE']);
 
 /**
- * The page posts every row as parallel lists (c_phone, c_key, c_action,
- * c_value, c_scope, c_tick). "Apply chosen" on a block sends `only`; "Apply
- * all chosen" doesn't. Returns how many rows were written.
+ * The page posts every row as parallel lists: its status (c_status, c_value
+ * for a swap, c_tick, c_sugg) and its details — time (c_start, c_end,
+ * c_scope, c_tsugg), price (c_price, c_psugg), lineup (c_lineup, c_lsugg) and
+ * offer (c_okind, c_olabel, c_ocond, c_ountil, c_oscope, c_osugg). "Apply
+ * chosen" on a block sends `only`; "Apply all chosen" doesn't. A night that
+ * couldn't be written is refused here with its reason — after every other has.
  */
 export async function applyForm(f: FormData) {
+	const { written, errors } = await applyFormBySender(f);
+	const failed = Object.values(errors).flatMap((e) => Object.values(e));
+	const n = Object.values(written).reduce((t, x) => t + x, 0);
+	if (failed.length) throw new Invalid(`${n ? `${n} night${n === 1 ? '' : 's'} written; ` : ''}not written: ${failed.join(' ')}`);
+	return n;
+}
+
+/** applyForm, counted per sender, with each night that couldn't be written by row key: what the week page shows on each block it applied. */
+export async function applyFormBySender(f: FormData) {
 	const week = String(f.get('week') ?? '');
 	if (!/^\d{4}-\d{2}-\d{2}$/.test(week)) throw new Invalid('Which week?');
 	const list = (k: string) => f.getAll(k).map(String);
-	const [phones, keys, actions, values, scopes, ticks, suggested] = ['c_phone', 'c_key', 'c_action', 'c_value', 'c_scope', 'c_tick', 'c_sugg'].map(list);
+	const keys = list('c_key');
+	const [phones, statuses, values, ticks, sugg] = ['c_phone', 'c_status', 'c_value', 'c_tick', 'c_sugg'].map(list);
+	const [starts, ends, scopes, tsugg, prices, psugg, lineups, lsugg] = ['c_start', 'c_end', 'c_scope', 'c_tsugg', 'c_price', 'c_psugg', 'c_lineup', 'c_lsugg'].map(list);
+	const [okinds, olabels, oconds, ountils, oscopes, osugg] = ['c_okind', 'c_olabel', 'c_ocond', 'c_ountil', 'c_oscope', 'c_osugg'].map(list);
 	const only = String(f.get('only') ?? '') || null;
 	const byPhone = new Map<string, Choice[]>();
 	keys.forEach((key, i) => {
 		const phone = phones[i];
 		if (only && phone !== only) return;
-		const action = ACTIONS.has(actions[i]) ? (actions[i] as Choice['action']) : null;
-		const choice: Choice = { key, action, value: values[i] ?? '', scope: scopes[i] === 'standing' ? 'standing' : 'date', ticked: ticks[i] === '1', suggestionId: suggested[i] || null };
+		const choice: Choice = {
+			key,
+			status: STATUSES.has(statuses[i]) ? (statuses[i] as Status) : null,
+			value: values[i] ?? '',
+			ticked: ticks[i] === '1',
+			suggestionId: sugg[i] || null,
+			time: { start: starts[i] ?? '', end: ends[i] ?? '', scope: scopes[i] === 'standing' ? 'standing' : 'date', suggestionId: tsugg[i] || null },
+			price: { value: prices[i] ?? '', suggestionId: psugg[i] || null },
+			lineup: { value: lineups[i] ?? '', suggestionId: lsugg[i] || null },
+			offer: { kind: okinds[i] || 'DRINK', label: olabels[i] ?? '', condition: oconds[i] ?? '', until: ountils[i] ?? '', scope: oscopes[i] === 'weekly' ? 'weekly' : 'date', suggestionId: osugg[i] || null }
+		};
 		byPhone.set(phone, [...(byPhone.get(phone) ?? []), choice]);
 	});
-	let written = 0;
-	for (const [phone, choices] of byPhone) written += await applyBlock(week, phone, choices);
-	return written;
-}
-
-/**
- * "Add offer" on a venue's night: an offer the venue named in its reply —
- * on that date, or every week on a standing night. The venue's word, so it
- * counts as heard (the offer's own confirmation); the night's own state
- * doesn't move. Recorded as an OFFER settlement with the messages as evidence.
- */
-export async function addOffer(week: string, phone: string, key: string, input: ReturnType<typeof offerFrom>, suggestionId: string | null = null): Promise<{ message: string }> {
-	if ('error' in input) throw new Invalid(input.error);
-	const review = await loadReview(week, { phone });
-	const block = review.blocks.find((b) => b.sender.phone === phone);
-	if (!block) throw new Invalid('That sender has nothing this week.');
-	const { sender } = block;
-	if (sender.kind !== 'venue') throw new Invalid('Offers are the venue’s to say — add one from a venue’s reply.');
-	const row = block.rows.find((r) => r.key === key);
-	if (!row) throw new Invalid('A night changed since the page loaded — reload and try again.');
-	if (row.venueId !== sender.id) throw new Invalid(`${row.eventName} isn’t at ${sender.name}.`);
-	if (sender.via !== 'contact' || !sender.person)
-		throw new Invalid(`${sender.name}’s word settles a night only from a number attached by hand with a person on it — this one can only add leads.`);
-	const everyWeek = !!row.residencyId && input.scope === 'weekly';
-	const now = new Date();
-	const done = await prisma.$transaction(async (tx) => {
-		const night = row.residencyId
-			? { residencyId: row.residencyId, date: row.date, dateConfirmed: row.state === 'confirmed', everyWeek }
-			: { occurrenceId: row.occurrenceId! };
-		const r = await settle.addOfferToNight(tx, night, input, { reported: 'OWNER', now, by: CALLER_NAME, heard: true });
-		await tx.inboxSettlement.create({
-			data: {
-				week: asDate(week),
-				senderPhone: sender.phone,
-				senderKind: sender.kind,
-				residencyId: row.residencyId,
-				occurrenceId: row.residencyId ? null : row.occurrenceId,
-				date: asDate(row.date),
-				action: 'OFFER',
-				value: { offer: { kind: input.kind, label: input.label, condition: input.condition, until: input.until }, everyWeek, added: r.added } as never,
-				messageIds: block.messageIds,
-				appliedBy: CALLER_NAME,
-				suggestionId: await offeredSuggestion(tx, suggestionId, input, { week, phone: sender.phone, key, now })
-			}
-		});
-		return r;
-	});
-	const what = `${input.kind === 'THEME' ? 'Theme: ' : ''}${input.label}${input.condition ? `, ${input.condition}` : ''}`;
-	if (!done.added) return { message: `${row.eventName} already has “${what}” — nothing added.` };
-	return { message: `Offer added to ${row.eventName}: ${what} — ${everyWeek ? 'every week' : `${shortDate(row.date)} only`}${input.until ? `, until ${shortDate(input.until)}` : ''}.` };
-}
-
-/** A suggested offer, saved: as suggested (kind, wording, condition, last day, scope) — or changed first. */
-async function offeredSuggestion(tx: Tx, id: string | null, input: { kind: string; label: string; condition: string | null; until: string | null; scope: string }, o: { week: string; phone: string; key: string; now: Date }) {
-	const s = await suggestionOf(tx, id);
-	if (!s || nightKey({ residencyId: s.residencyId, occurrenceId: s.occurrenceId, date: s.date ? day(s.date) : '' }) !== o.key) return null;
-	const want = (s.payload as { offer?: typeof input }).offer;
-	const same = !!want && (['kind', 'label', 'condition', 'until', 'scope'] as const).every((k) => (want[k] ?? null) === (input[k] ?? null));
-	return useSuggestion(tx, s.id, { week: o.week, phone: o.phone, status: same ? 'ACCEPTED' : 'EDITED', now: o.now });
-}
-
-export async function offerForm(f: FormData) {
-	const s = (k: string) => String(f.get(k) ?? '').trim() || null;
-	const week = s('week');
-	const phone = s('phone');
-	const key = s('key');
-	if (!week || !phone || !key) throw new Invalid('Which week, whose reply, and which night?');
-	return addOffer(week, phone, key, offerFrom({ kind: s('o_kind'), label: s('o_label'), condition: s('o_condition'), until: s('o_until'), scope: s('o_scope') }), s('suggestionId'));
+	const written: Record<string, number> = {};
+	const errors: Record<string, Record<string, string>> = {};
+	for (const [phone, choices] of byPhone) {
+		const r = await applyBlock(week, phone, choices);
+		written[phone] = r.written;
+		if (Object.keys(r.errors).length) errors[phone] = r.errors;
+	}
+	return { week, written, errors };
 }
 
 const REPEATS = new Set<Repeat>(['once', 'weekly', 'fortnightly', 'monthly']);

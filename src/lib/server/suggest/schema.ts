@@ -6,8 +6,11 @@
 
 import type Anthropic from '@anthropic-ai/sdk';
 
+/** Every action a stored suggestion may hold — TIME, PRICE, LINEUP and OFFER only from before 22 Dec, when a night's details came apart. */
 export const ACTIONS = ['CONFIRM', 'TIME', 'PRICE', 'LINEUP', 'OFF', 'REMOVE', 'ADD', 'OFFER', 'FLYER_LEAD'] as const;
 export type SuggestActionName = (typeof ACTIONS)[number];
+/** What Claude may answer with: one suggestion per night — its status, and with CONFIRM its details. (A model that still sends a detail apart is merged by the server: check.ts.) */
+export const TOOL_ACTIONS = ['CONFIRM', 'OFF', 'REMOVE', 'ADD', 'FLYER_LEAD'] as const;
 export const CONFIDENCES = ['EXACT', 'LIKELY', 'UNSURE'] as const;
 export type Confidence = (typeof CONFIDENCES)[number];
 export const OFFER_KINDS = ['DRINK', 'FOOD', 'ENTRY', 'THEME'] as const;
@@ -76,9 +79,9 @@ export const SUGGEST_TOOL: Anthropic.Tool = {
 					properties: {
 						action: {
 							type: 'string',
-							enum: [...ACTIONS],
+							enum: [...TOOL_ACTIONS],
 							description:
-								'CONFIRM · TIME (confirm + time) · PRICE (set price) · LINEUP (this week’s lineup / who’s on) · OFF (off this week) · REMOVE (no longer plays here) · ADD (a night not in their list) · OFFER (add offer) · FLYER_LEAD (a collector’s flyer)'
+								'One per night. CONFIRM (with its time, price, lineup and — a venue’s only — offer in the payload) · OFF (off this week; no details) · REMOVE (no longer plays here; no details) · ADD (a night not in their list) · FLYER_LEAD (a collector’s flyer)'
 						},
 						target: { ...strOrNull, description: 'The night ref from THEIR NIGHTS (e.g. "N2"). null for ADD and FLYER_LEAD.' },
 						payload: {
@@ -86,15 +89,16 @@ export const SUGGEST_TOOL: Anthropic.Tool = {
 							additionalProperties: false,
 							required: ['startTime', 'endTime', 'price', 'lineup', 'offer', 'night', 'flyer'],
 							properties: {
-								startTime: { ...strOrNull, description: '24-hour HH:MM. TIME, ADD, FLYER_LEAD.' },
+								startTime: { ...strOrNull, description: '24-hour HH:MM. CONFIRM: only a start that differs from the register’s, else null. ADD, FLYER_LEAD: as stated.' },
 								endTime: { ...strOrNull, description: '24-hour HH:MM when an end is stated; null for "till late".' },
 								price: {
 									...strOrNull,
 									description:
-										'PRICE, ADD, FLYER_LEAD: as stated, one part per tier joined by ";" — "Free", "Entry 20K", "Gate 30K; Advance 20K", "Adults 125K; Kids 4–10 75K", "Entry 20K; Table of 8 300K".'
+										'CONFIRM, ADD, FLYER_LEAD: as stated, one part per tier joined by ";" — "Free", "Entry 20K", "Gate 30K; Advance 20K", "Adults 125K; Kids 4–10 75K", "Entry 20K; Table of 8 300K".'
 								},
-								lineup: { ...strings, description: 'LINEUP: everyone billed that date, the act(s) already billed first, then any guest. Else [].' },
+								lineup: { ...strings, description: 'CONFIRM, when the lineup changes that date: everyone billed, the act(s) already billed first, then any guest. Else [].' },
 								offer: {
+									description: 'CONFIRM on a venue’s own night: an offer or theme it names. null otherwise — never from an act.',
 									anyOf: [
 										{ type: 'null' },
 										{

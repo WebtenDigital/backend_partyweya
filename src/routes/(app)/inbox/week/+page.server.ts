@@ -3,7 +3,7 @@
 
 import { fail, redirect } from '@sveltejs/kit';
 import { prisma } from '#lib/server/prisma.js';
-import { addForm, applyForm, offerForm, loadReview, venueNights } from '#lib/server/weekreview.js';
+import { addForm, applyFormBySender, loadReview, venueNights } from '#lib/server/weekreview.js';
 import { failureMessage } from '#lib/server/forms.js';
 import { flyerContext, flyerFrom, leadFromFlyer, skipFlyer, unskipFlyer } from '#lib/server/flyer.js';
 import { defaultWeek, weekWindow } from '#lib/inbox/weekreview.js';
@@ -60,9 +60,18 @@ const run = async (fn: () => Promise<unknown>) => {
 };
 
 export const actions: Actions = {
-	apply: async ({ request }) => run(async () => applyForm(await request.formData())),
+	// Apply sends back only the applied senders' blocks — their nights as they now stand, their
+	// suggestions and reads — for the page to swap in where they are, rather than reloading the week.
+	apply: async ({ request }) =>
+		run(async () => {
+			const f = await request.formData();
+			// A night that couldn't be written comes back in `errors` (by sender, then row), shown on its row; the rest are written.
+			const { week, written, errors } = await applyFormBySender(f);
+			const phones = [...new Set([...Object.keys(written), String(f.get('only') ?? '')].filter(Boolean))];
+			const [review, read] = await Promise.all([loadReview(week, { phones }), weekSuggestions(week, prisma, phones)]);
+			return { written, errors, at: new Date().toISOString(), blocks: review.blocks, phones, ...read };
+		}),
 	add: async ({ request }) => run(async () => addForm(await request.formData())),
-	offer: async ({ request }) => run(async () => offerForm(await request.formData())),
 	flyer: async ({ request }) => run(async () => leadFromFlyer(flyerFrom(await request.formData()))),
 	skip: async ({ request }) =>
 		run(async () => {

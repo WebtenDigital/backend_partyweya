@@ -3,7 +3,7 @@
 // the suggestion as made (ACCEPTED) or changed first (EDITED). Pure, and safe
 // in the browser — the reading itself is server-only (lib/server/suggest/).
 
-import type { Choice } from './weekreview.js';
+import { noChoice, type Choice, type Planned, type Status } from './weekreview.js';
 
 export type SuggestAction = 'CONFIRM' | 'TIME' | 'PRICE' | 'LINEUP' | 'OFF' | 'REMOVE' | 'ADD' | 'OFFER' | 'FLYER_LEAD';
 export type Confidence = 'EXACT' | 'LIKELY' | 'UNSURE';
@@ -55,37 +55,102 @@ export interface RunView {
 	mediaOmitted: number;
 }
 
-const ROW: SuggestAction[] = ['CONFIRM', 'TIME', 'PRICE', 'LINEUP', 'OFF', 'REMOVE'];
-/** Fills the row's action slot (the rest — an offer, a new night, a flyer — have their own forms). */
+const ROW: SuggestAction[] = ['CONFIRM', 'TIME', 'PRICE', 'LINEUP', 'OFF', 'REMOVE', 'OFFER'];
+/** Fills a row: its status, its details. (A new night and a flyer have their own forms.) Before 22 Dec a time, a price, a lineup or an offer came as its own suggestion: each still fills its detail. */
 export const fillsRow = (s: Pick<SuggestionView, 'action' | 'key'>) => !!s.key && ROW.includes(s.action);
 
-/** Pre-ticked only when EXACT and a plain Confirm. Everything else arrives filled but unticked. */
-export const preTicked = (s: Pick<SuggestionView, 'action' | 'confidence' | 'status'>) => s.status === 'OPEN' && s.confidence === 'EXACT' && s.action === 'CONFIRM';
+/** The details a suggestion carries: a time, a price, a lineup, an offer. */
+export const hasDetails = (p: SuggestPayload) => !!(p.startTime || p.endTime || p.price || p.lineup?.length || p.offer);
 
-/** The value a row action carries, as the row's field holds it. */
-export function valueOf(action: SuggestAction, p: SuggestPayload): string {
-	if (action === 'TIME') return p.startTime ?? '';
-	if (action === 'PRICE') return p.price ?? '';
-	if (action === 'LINEUP') return (p.lineup ?? []).join(', ');
-	return '';
+/** Pre-ticked only when EXACT and a plain Confirm — no new time, price, lineup or offer. Everything else arrives filled but unticked, to be seen first. */
+export const preTicked = (s: Pick<SuggestionView, 'action' | 'confidence' | 'status' | 'payload'>) =>
+	s.status === 'OPEN' && s.confidence === 'EXACT' && s.action === 'CONFIRM' && !hasDetails(s.payload ?? {});
+
+/** What a suggestion proposes for a row: a status, and with a Confirm its details. A lone detail (the older shape) is a Confirm with it. */
+export function proposed(s: { action: string; payload: unknown }): { status: Status | null; payload: SuggestPayload } {
+	const p = (s.payload ?? {}) as SuggestPayload;
+	if (s.action === 'OFF' || s.action === 'REMOVE') return { status: s.action, payload: {} };
+	if (['CONFIRM', 'TIME', 'PRICE', 'LINEUP', 'OFFER'].includes(s.action)) return { status: 'CONFIRM', payload: p };
+	return { status: null, payload: {} };
 }
 
-/** The row's starting choice from an open suggestion; a stale or decided one fills nothing. */
-export function choiceFrom(key: string, s: SuggestionView | null | undefined): Choice {
-	if (!s || s.status !== 'OPEN' || !fillsRow(s)) return { key, action: null, value: '', scope: 'date', ticked: false, suggestionId: null };
-	return { key, action: s.action as Choice['action'], value: valueOf(s.action, s.payload), scope: 'date', ticked: preTicked(s), suggestionId: s.id };
+/**
+ * The row's starting choice from its open suggestions (one, now; several from
+ * before 22 Dec): the status from the first that has one, each detail from the
+ * suggestion that gave it. A stale or decided one fills nothing.
+ */
+export function choiceFrom(key: string, list: SuggestionView | SuggestionView[] | null | undefined): Choice {
+	const c = noChoice(key);
+	const open = (Array.isArray(list) ? list : list ? [list] : []).filter((s) => s.status === 'OPEN' && fillsRow(s));
+	if (!open.length) return c;
+	const lead = open.find((s) => s.action === 'CONFIRM' || s.action === 'OFF' || s.action === 'REMOVE') ?? open[0];
+	c.status = proposed(lead).status;
+	c.suggestionId = lead.id;
+	if (c.status === 'CONFIRM')
+		for (const s of open) {
+			const p = proposed(s).payload;
+			if ((p.startTime || p.endTime) && !c.time.suggestionId) c.time = { start: p.startTime ?? '', end: p.endTime ?? '', scope: 'date', suggestionId: s.id };
+			if (p.price && !c.price.suggestionId) c.price = { value: p.price, suggestionId: s.id };
+			if (p.lineup?.length && !c.lineup.suggestionId) c.lineup = { value: p.lineup.join(', '), suggestionId: s.id };
+			if (p.offer && !c.offer.suggestionId)
+				c.offer = { kind: p.offer.kind, label: p.offer.label, condition: p.offer.condition ?? '', until: p.offer.until ?? '', scope: p.offer.scope, suggestionId: s.id };
+		}
+	c.ticked = open.length === 1 && preTicked(lead);
+	return c;
 }
 
 const norm = (v: string) =>
 	v
-		.split(',')
-		.map((x) => x.trim().toLowerCase())
+		.split(/[,;]/)
+		.map((x) => x.trim().replace(/\s+/g, ' ').toLowerCase())
 		.filter(Boolean)
 		.join(',');
-/** What was applied is the suggestion as made — the same action, value and (for a time) this week only — or it was changed first. */
-export function appliedAs(s: { action: string; payload: unknown }, applied: { action: string; value: string; scope: 'date' | 'standing' }): 'ACCEPTED' | 'EDITED' {
-	const same = s.action === applied.action && norm(valueOf(s.action as SuggestAction, s.payload as SuggestPayload)) === norm(applied.value) && applied.scope === 'date';
+type PartName = 'STATUS' | 'TIME' | 'PRICE' | 'LINEUP' | 'OFFER';
+/** Whether a part was applied as the suggestion made it (ACCEPTED) or changed first (EDITED). */
+export function partAs(s: { action: string; payload: unknown }, part: PartName, applied: Planned): 'ACCEPTED' | 'EDITED' {
+	const { status, payload: p } = proposed(s);
+	const same = (() => {
+		switch (part) {
+			case 'STATUS':
+				return status === applied.status;
+			case 'TIME':
+				return !!applied.time && (p.startTime ?? null) === applied.time.start && (p.endTime ?? null) === applied.time.end && applied.time.scope === 'date';
+			case 'PRICE':
+				return !!applied.price && norm(p.price ?? '') === norm(applied.price.value);
+			case 'LINEUP':
+				return !!applied.lineup && norm((p.lineup ?? []).join(',')) === norm(applied.lineup.names.join(','));
+			case 'OFFER': {
+				const o = applied.offer;
+				return !!o && !!p.offer && p.offer.kind === o.kind && p.offer.label === o.label && (p.offer.condition ?? '') === o.condition && (p.offer.until ?? '') === o.until && p.offer.scope === o.scope;
+			}
+		}
+	})();
 	return same ? 'ACCEPTED' : 'EDITED';
+}
+
+/**
+ * The suggestion as a whole: ACCEPTED only if every part it proposed was
+ * applied as proposed — a detail cleared before Apply makes it EDITED too.
+ */
+export function suggestionAs(s: { id: string; action: string; payload: unknown }, applied: Planned): 'ACCEPTED' | 'EDITED' {
+	const { status, payload: p } = proposed(s);
+	if (status !== applied.status) return 'EDITED';
+	const parts: PartName[] = [];
+	if (s.action === 'CONFIRM' || s.action === 'OFF' || s.action === 'REMOVE') parts.push('STATUS');
+	if (status === 'CONFIRM') {
+		if (p.startTime || p.endTime) parts.push('TIME');
+		if (p.price) parts.push('PRICE');
+		if (p.lineup?.length) parts.push('LINEUP');
+		if (p.offer) parts.push('OFFER');
+	}
+	const cites: Record<PartName, string | null | undefined> = {
+		STATUS: applied.suggestionId,
+		TIME: applied.time?.suggestionId,
+		PRICE: applied.price?.suggestionId,
+		LINEUP: applied.lineup?.suggestionId,
+		OFFER: applied.offer?.suggestionId
+	};
+	return parts.every((part) => cites[part] === s.id && partAs(s, part, applied) === 'ACCEPTED') ? 'ACCEPTED' : 'EDITED';
 }
 
 const WORD: Record<SuggestAction, string> = {
@@ -105,8 +170,13 @@ export function chip(s: Pick<SuggestionView, 'action' | 'payload'>): string {
 	switch (s.action) {
 		case 'TIME':
 			return `${WORD.TIME} ${p.startTime}${p.endTime ? ` – ${p.endTime}` : ''}`;
-		case 'CONFIRM':
-			return p.endTime ? `Confirm (ends ${p.endTime})` : 'Confirm';
+		case 'CONFIRM': {
+			// One suggestion per night: the confirm, and what comes with it.
+			const time = p.startTime || p.endTime ? `${p.startTime ?? 'as on file'}${p.endTime ? ` – ${p.endTime}` : ''}` : null;
+			const offer = p.offer ? `offer: ${p.offer.kind === 'THEME' ? 'Theme: ' : ''}${p.offer.label}${p.offer.condition ? `, ${p.offer.condition}` : ''}` : null;
+			const parts = [time, p.price, p.lineup?.length ? `lineup: ${p.lineup.join(', ')}` : null, offer].filter(Boolean);
+			return parts.length ? `Confirm · ${parts.join(' · ')}` : 'Confirm';
+		}
 		case 'PRICE':
 			return `${WORD.PRICE}: ${p.price}`;
 		case 'LINEUP':

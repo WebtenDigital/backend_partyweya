@@ -18,8 +18,10 @@ import {
 	strongestWhy,
 	weekWindow,
 	whyUnconfirmed,
-	writeAction,
-	actionsFor,
+	writeNight,
+	statusesFor,
+	noChoice,
+	type Choice,
 	inRotation,
 	offTurn,
 	offTurnNote,
@@ -79,6 +81,15 @@ test('claim rules: an act settles only nights billing it; a venue only its own, 
 	assert.match(refusal({ ...venue, via: 'register' }, rows[1], 'CONFIRM')!, /only add leads/); // a booking line
 	assert.match(refusal({ ...venue, person: null }, rows[1], 'CONFIRM')!, /only add leads/);
 	assert.match(refusal(venue, rows[1], 'REMOVE')!, /can’t/);
+	// A price goes with the confirm: an act's on the nights that bill it (its confirm's reach), a venue's on its own.
+	assert.equal(refusal(act, rows[0], 'PRICE'), null);
+	assert.match(refusal(act, rows[1], 'PRICE')!, /isn’t billed/);
+	assert.equal(refusal(venue, rows[1], 'PRICE'), null);
+	assert.match(refusal({ ...venue, person: null }, rows[1], 'PRICE')!, /only add leads/);
+	// An offer is the venue's to say — never an act's, whatever its reach.
+	assert.match(refusal(act, rows[0], 'OFFER')!, /venue’s to say/);
+	assert.equal(refusal(venue, rows[1], 'OFFER'), null);
+	assert.match(refusal(venue, rows[2], 'OFFER')!, /isn’t at/);
 	assert.deepEqual([sourceOf(act), sourceOf(venue), sourceOf({ ...venue, personRole: 'MANAGER' }), sourceOf({ ...venue, personRole: null })], ['ACT', 'OWNER', 'MANAGER', 'MANAGER']);
 });
 
@@ -211,48 +222,95 @@ test('duplicate guard: says what’s there, and offers to add the act to it — 
 	);
 });
 
-test('each action goes to its settle.ts write — and Leave to none', async () => {
+const recorder = () => {
 	const calls: string[] = [];
 	const rec = (name: string) => async (...args: unknown[]) => void calls.push(`${name} ${JSON.stringify(args.slice(1))}`);
 	const w: Writes<null> = {
 		confirmNight: rec('confirm'), setTime: rec('time'), setDatePrices: rec('prices'), setDateLineup: rec('lineup'), cancelDate: rec('cancel'), removeFromStandingLineup: rec('remove'),
-		swapTurn: rec('swap'), reanchor: rec('reanchor')
+		swapTurn: rec('swap'), reanchor: rec('reanchor'),
+		addOffer: async (_tx, row, offer) => (calls.push(`offer ${JSON.stringify([row.key, offer])}`), { added: true })
 	};
+	return { calls, w };
+};
+const choice = (o: Partial<Choice> & { key: string }): Choice => ({ ...noChoice(o.key), ticked: true, ...o });
+const ENTRY = [{ label: 'Entry', amount: 20000, timing: null, perTable: false, seats: null }];
+
+test('a Confirm and its details: each detail to its settle.ts write, then the confirm, then the offer — one part each', async () => {
+	const { calls, w } = recorder();
 	const standing = rows[0];
-	const write = (action: Parameters<typeof writeAction>[3]['action'], value = '', scope: 'date' | 'standing' = 'date') => writeAction(null, w, standing, { action, value, scope, prices: [{ label: 'Entry', amount: 20000, timing: null, perTable: false, seats: null }] }, act);
-	assert.deepEqual(await write('CONFIRM'), { startTime: '21:00', lineup: ['Revamp Band'] });
-	await write('TIME', '22:00', 'standing');
-	await write('PRICE', 'Entry 20K');
-	assert.deepEqual(await write('LINEUP', 'Revamp Band, DJ X'), { startTime: '21:00', lineup: ['Revamp Band', 'DJ X'] });
-	await write('OFF');
-	await write('REMOVE');
-	const before = calls.length;
-	assert.equal(await write('LEAVE'), null);
-	assert.equal(calls.length, before); // Leave writes nothing
+	const [p] = planApply([
+		choice({
+			key: standing.key,
+			status: 'CONFIRM',
+			suggestionId: 's1',
+			time: { start: '20:00', end: '23:00', scope: 'standing', suggestionId: 's1' },
+			price: { value: 'Entry 20K', suggestionId: 's1' },
+			lineup: { value: 'Revamp Band, DJ X', suggestionId: null },
+			offer: { kind: 'DRINK', label: 'Half-price cocktails', condition: 'before 9pm', until: '', scope: 'date', suggestionId: 's1' }
+		})
+	]);
+	const parts = await writeNight(null, w, standing, { ...p, prices: ENTRY }, venue);
 	const ref = '{"residencyId":"villa-fri","date":"2026-12-18"}';
 	assert.deepEqual(calls, [
-		`confirm [${ref}]`, // a plain confirm: the standing confirmation, no dated row
-		`time [${ref},"22:00","standing"]`,
-		`confirm [${ref}]`,
-		`prices [${ref},[{"label":"Entry","amount":20000,"timing":null,"perTable":false,"seats":null}]]`,
+		`time [${ref},"20:00","23:00","standing"]`,
 		`lineup [${ref},["Revamp Band","DJ X"]]`,
-		`cancel [${ref}]`,
-		'remove ["villa-fri",["Revamp Band","Revamp"]]'
+		`prices [${ref},[{"label":"Entry","amount":20000,"timing":null,"perTable":false,"seats":null}]]`,
+		`confirm [${ref}]`, // after the details: a dated row they made is confirmed too
+		'offer ["villa-fri|2026-12-18",{"kind":"DRINK","label":"Half-price cocktails","condition":"before 9pm","until":"","scope":"date"}]'
 	]);
-	// A one-off's write goes to its own row.
-	calls.length = 0;
-	await writeAction(null, w, rows[1], { action: 'TIME', value: '23:00', scope: 'standing' }, venue);
-	assert.deepEqual(calls, ['time [{"occurrenceId":"villa-sat-oneoff"},"23:00","date"]', 'confirm [{"occurrenceId":"villa-sat-oneoff"}]']);
+	assert.deepEqual(
+		parts.map((x) => [x.action, x.suggestionId]),
+		[
+			['CONFIRM', 's1'],
+			['TIME', 's1'],
+			['PRICE', 's1'],
+			['LINEUP', null],
+			['OFFER', 's1']
+		]
+	);
+	assert.deepEqual(parts[0].value, { startTime: '20:00', lineup: ['Revamp Band', 'DJ X'] }, 'the night as left: the cross-check’s');
+	assert.deepEqual(parts[1].value, { startTime: '20:00', lineup: ['Revamp Band', 'DJ X'], endTime: '23:00', scope: 'standing' });
+	assert.deepEqual(parts[2].value, { price: 'Entry 20K', written: true });
 });
 
-test('Apply writes only ticked rows with an action', () => {
+test('an end time alone ("ends 23:00") is a time detail; an act’s price said but not written is still recorded', async () => {
+	const { calls, w } = recorder();
+	const [p] = planApply([choice({ key: rows[1].key, status: 'CONFIRM', time: { start: '', end: '23:00', scope: 'date' }, price: { value: 'Entry 20K' } })]);
+	const parts = await writeNight(null, w, rows[1], { ...p, prices: null }, act);
+	assert.deepEqual(calls, ['time [{"occurrenceId":"villa-sat-oneoff"},null,"23:00","date"]', 'confirm [{"occurrenceId":"villa-sat-oneoff"}]'], 'no price written');
+	assert.deepEqual(parts.find((x) => x.action === 'PRICE')!.value, { price: 'Entry 20K', written: false });
+});
+
+test('Off, No longer plays here and Leave carry no details: whatever the fields still hold, only the status is written', async () => {
+	const { calls, w } = recorder();
+	const full = { time: { start: '22:00', end: '', scope: 'date' as const }, price: { value: 'Entry 20K' }, lineup: { value: 'DJ X' } };
 	const plan = planApply([
-		{ key: 'a', action: 'CONFIRM', value: '', scope: 'date', ticked: true },
-		{ key: 'b', action: 'TIME', value: ' 22:00 ', scope: 'standing', ticked: false }, // chosen, not ticked
-		{ key: 'c', action: null, value: '', scope: 'date', ticked: true }, // ticked, nothing chosen
-		{ key: 'd', action: 'LEAVE', value: '', scope: 'date', ticked: true }
+		choice({ key: 'a', status: 'OFF', ...full }),
+		choice({ key: 'b', status: 'REMOVE', ...full }),
+		choice({ key: 'c', status: 'LEAVE', ...full })
 	]);
-	assert.deepEqual(plan.map((p) => [p.key, p.action]), [['a', 'CONFIRM'], ['d', 'LEAVE']]);
+	assert.deepEqual(plan.map((p) => [p.status, !!p.time, !!p.price, !!p.lineup]), [
+		['OFF', false, false, false],
+		['REMOVE', false, false, false],
+		['LEAVE', false, false, false]
+	]);
+	await writeNight(null, w, rows[0], { ...plan[0], prices: ENTRY }, act);
+	await writeNight(null, w, rows[0], plan[1], act);
+	const before = calls.length;
+	assert.deepEqual((await writeNight(null, w, rows[0], plan[2], act)).map((x) => [x.action, x.value]), [['LEAVE', null]]);
+	assert.equal(calls.length, before, 'Leave writes nothing');
+	assert.deepEqual(calls, ['cancel [{"residencyId":"villa-fri","date":"2026-12-18"}]', 'remove ["villa-fri",["Revamp Band","Revamp"]]']);
+});
+
+test('Apply writes only ticked rows with a status; an empty detail field is no detail', () => {
+	const plan = planApply([
+		choice({ key: 'a', status: 'CONFIRM', time: { start: ' ', end: '', scope: 'date' }, price: { value: '  ' } }),
+		choice({ key: 'b', status: 'CONFIRM', ticked: false, price: { value: 'Entry 20K' } }), // chosen, not ticked
+		choice({ key: 'c', status: null }), //                                                   ticked, nothing chosen
+		choice({ key: 'd', status: 'LEAVE' })
+	]);
+	assert.deepEqual(plan.map((p) => [p.key, p.status]), [['a', 'CONFIRM'], ['d', 'LEAVE']]);
+	assert.deepEqual([plan[0].time, plan[0].price, plan[0].lineup, plan[0].offer], [undefined, undefined, undefined, undefined]);
 });
 
 // ─── Markers ─────────────────────────────────────────────────────────────
@@ -331,10 +389,11 @@ test('an act’s rows hold a night whose acts take turns only on its own turn', 
 });
 
 test('swap and re-anchor are offered, and allowed, only where acts take turns', () => {
-	assert.ok(actionsFor('venue', turnNight).includes('SWAP'));
-	assert.ok(actionsFor('act', turnNight).includes('REANCHOR'));
-	assert.ok(!actionsFor('venue', rows[0]).includes('SWAP'));
-	assert.ok(!actionsFor('act', rows[0]).includes('REANCHOR'));
+	assert.ok(statusesFor('venue', turnNight).includes('SWAP'));
+	assert.ok(statusesFor('act', turnNight).includes('REANCHOR'));
+	assert.ok(!statusesFor('venue', rows[0]).includes('SWAP'));
+	assert.ok(!statusesFor('act', rows[0]).includes('REANCHOR'));
+	assert.deepEqual(statusesFor('act', rows[0]), ['CONFIRM', 'OFF', 'REMOVE', 'LEAVE'], 'Confirm + time is Confirm with a time: no second way');
 	assert.match(refusal(venue, rows[0], 'SWAP')!, /take turns/);
 	assert.match(refusal(act, rows[0], 'REANCHOR')!, /take turns/);
 });
@@ -348,14 +407,11 @@ test('the off-turn act named is a disagreement; whose turn it is, or no rotation
 });
 
 test('swap and re-anchor go to their settle.ts writes, with the act named', async () => {
-	const calls: string[] = [];
-	const rec = (name: string) => async (...args: unknown[]) => void calls.push(`${name} ${JSON.stringify(args.slice(1))}`);
-	const w: Writes<null> = {
-		confirmNight: rec('confirm'), setTime: rec('time'), setDatePrices: rec('prices'), setDateLineup: rec('lineup'), cancelDate: rec('cancel'), removeFromStandingLineup: rec('remove'),
-		swapTurn: rec('swap'), reanchor: rec('reanchor')
-	};
-	assert.deepEqual(await writeAction(null, w, turnNight, { action: 'SWAP', value: 'Quintet Band', scope: 'date' }, venue), { startTime: '21:00', lineup: ['Quintet Band', 'DJ Shiru'] });
-	assert.deepEqual(await writeAction(null, w, turnNight, { action: 'REANCHOR', value: 'Quintet Band', scope: 'date' }, venue), { startTime: '21:00', lineup: ['Quintet Band', 'DJ Shiru'] });
+	const { calls, w } = recorder();
+	const swap = await writeNight(null, w, turnNight, { key: turnNight.key, status: 'SWAP', value: 'Quintet Band' }, venue);
+	const moved = await writeNight(null, w, turnNight, { key: turnNight.key, status: 'REANCHOR', value: 'Quintet Band' }, venue);
+	assert.deepEqual(swap[0].value, { startTime: '21:00', lineup: ['Quintet Band', 'DJ Shiru'] });
+	assert.deepEqual(moved[0].value, { startTime: '21:00', lineup: ['Quintet Band', 'DJ Shiru'] });
 	const ref = '{"residencyId":"afro-sun","date":"2026-12-20"}';
 	assert.deepEqual(calls, [`swap [${ref},"Quintet Band"]`, `reanchor [${ref},"Quintet Band"]`]);
 });
@@ -372,19 +428,15 @@ test('acts take turns: an act off on another act’s turn is its own absence —
 	assert.equal(actionLabel('OFF', billedBoth, vipi), 'off this week');
 	assert.equal(actionLabel('OFF', billedBoth, venue), 'off this week');
 	assert.equal(actionLabel('CONFIRM', billedBoth, quintet), 'confirm');
-	const calls: string[] = [];
-	const rec = (name: string) => async (...args: unknown[]) => void calls.push(name);
-	const w: Writes<null> = {
-		confirmNight: rec('confirm'), setTime: rec('time'), setDatePrices: rec('prices'), setDateLineup: rec('lineup'), cancelDate: rec('cancel'), removeFromStandingLineup: rec('remove'),
-		swapTurn: rec('swap'), reanchor: rec('reanchor')
-	};
+	const { calls, w } = recorder();
+	const off = { key: billedBoth.key, status: 'OFF' as const, value: '' };
 	// Quintet off on Vipi's turn: nothing cancelled, the absence recorded
-	assert.deepEqual(await writeAction(null, w, billedBoth, { action: 'OFF', value: '', scope: 'date' }, quintet), { absent: 'Quintet Band', turn: 'Vipi Band' });
-	assert.deepEqual(calls, []);
+	assert.deepEqual((await writeNight(null, w, billedBoth, off, quintet))[0].value, { absent: 'Quintet Band', turn: 'Vipi Band' });
+	assert.equal(calls.length, 0);
 	// Vipi off on its own turn, or a venue saying off: the date is cancelled
-	await writeAction(null, w, billedBoth, { action: 'OFF', value: '', scope: 'date' }, vipi);
-	await writeAction(null, w, billedBoth, { action: 'OFF', value: '', scope: 'date' }, venue);
-	assert.deepEqual(calls, ['cancel', 'cancel']);
+	await writeNight(null, w, billedBoth, off, vipi);
+	await writeNight(null, w, billedBoth, off, venue);
+	assert.deepEqual(calls.map((c) => c.split(' ')[0]), ['cancel', 'cancel']);
 });
 
 test('Add a night: an act of the rotation is found by any of its names; such a night asks no "every week"', () => {

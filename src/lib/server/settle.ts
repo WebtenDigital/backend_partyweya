@@ -175,14 +175,27 @@ export async function confirmNight(tx: Tx, night: NightRef, who: Who) {
 	return done;
 }
 
-/** A start time: this date only (a dated row), or the standing night's own (every week). */
-export async function setTime(tx: Tx, night: NightRef, startTime: string, scope: 'date' | 'standing', who: Who) {
+/**
+ * A time: its start, its end, or both ("8–11pm"); a part not given is left as
+ * it is. This date only (a dated row), or the standing night's own (every week).
+ */
+export async function setTime(tx: Tx, night: NightRef, startTime: string | null, endTime: string | null, scope: 'date' | 'standing', who: Who) {
+	const data = { ...(startTime && { startTime }), ...(endTime && { endTime }) };
 	if (scope === 'standing') {
 		if (!('residencyId' in night)) throw new Error('Only a standing night has a time every week.');
-		return tx.residency.update({ where: { id: night.residencyId }, data: { startTime } });
+		return tx.residency.update({ where: { id: night.residencyId }, data });
 	}
 	const id = await rowFor(tx, night, who);
-	return tx.occurrence.update({ where: { id }, data: { startTime } });
+	return tx.occurrence.update({ where: { id }, data });
+}
+
+/** The price on file for a night's date: the date's own price rows, else the standing night's. Read only. */
+export async function pricesOn(tx: Tx, night: NightRef) {
+	const select = { label: true, amount: true, timing: true, perTable: true, seats: true } as const;
+	if ('occurrenceId' in night) return tx.price.findMany({ where: { occurrenceId: night.occurrenceId }, select, orderBy: { sortOrder: 'asc' } });
+	const dated = await tx.occurrence.findFirst({ where: { residencyId: night.residencyId, date: asDate(night.date), status: { not: 'CANCELLED' } }, select: { id: true } });
+	const own = dated ? await tx.price.findMany({ where: { occurrenceId: dated.id }, select, orderBy: { sortOrder: 'asc' } }) : [];
+	return own.length ? own : tx.price.findMany({ where: { residencyId: night.residencyId }, select, orderBy: { sortOrder: 'asc' } });
 }
 
 /** The entry price for that date only: the dated row's own price rows (savePrices — the model /add uses). */

@@ -86,3 +86,14 @@ export function priceLabel(rows: PriceRow[], asOf: string): PriceLabel {
  */
 export const entryRow = <T extends Pick<PriceRow, 'perTable' | 'timing' | 'label'>>(rows: T[]): T | undefined =>
 	rows.find((p) => !p.perTable && !concession(p) && p.timing === 'GATE') ?? rows.find((p) => !p.perTable && !concession(p)) ?? rows.find((p) => !p.perTable);
+
+/**
+ * The same price, however it's labelled: the same amounts, per person or per
+ * table, tier for tier ("Entry 20K" and "Gate 20,000" are; "Adults 125K;
+ * Kids 75K" and "Entry 125K" aren't). An act's price is checked this way
+ * against the one on file (week review).
+ */
+export function samePrices(a: Pick<PriceRow, 'amount' | 'perTable'>[], b: Pick<PriceRow, 'amount' | 'perTable'>[]) {
+	const key = (rows: typeof a) => rows.map((p) => `${p.amount}|${p.perTable}`).sort().join(',');
+	return key(a) === key(b);
+}
