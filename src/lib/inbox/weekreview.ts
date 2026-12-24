@@ -565,3 +565,6 @@ export function addedLine(
 	const where = norm(o.eventName).endsWith(` at ${norm(o.venueName)}`) ? o.eventName : `${o.eventName} at ${o.venueName}`;
 	return `Saved ${where} — ${o.rule ? `${patternLine(o.rule)}, starting ${day(o.start)}` : patternLine(null, o.start)}. ${o.confirmed ? 'Confirmed — the act told you.' : 'A lead until a call confirms it.'}${tail}`;
 }
+
+/** The fields each night row posts on Apply, one of each per row, in this order (index 0 the sender, 4 the tick). */
+export const ROW_FIELDS = ['c_phone', 'c_key', 'c_status', 'c_value', 'c_tick', 'c_sugg', 'c_start', 'c_end', 'c_scope', 'c_tsugg', 'c_price', 'c_psugg', 'c_lineup', 'c_lsugg', 'c_okind', 'c_olabel', 'c_ocond', 'c_ountil', 'c_oscope', 'c_osugg'] as const;

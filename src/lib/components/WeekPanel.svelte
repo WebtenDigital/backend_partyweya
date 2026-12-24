@@ -46,7 +46,7 @@
 	import { dayHeading, needsText, shortDate } from '#lib/build/week.js';
 	import { turnOn } from '#lib/build/actsOn.js';
 	import { firstRun } from '#lib/build/add.js';
-	import { defaultNightName, joinDate } from '#lib/inbox/weekreview.js';
+	import { defaultNightName, joinDate, ROW_FIELDS } from '#lib/inbox/weekreview.js';
 
 	let {
 		blocks,
@@ -207,15 +207,36 @@
 		suggestions: Record<string, SuggestionView[]>;
 		runs: Record<string, RunView>;
 	};
-	const submit = ({ submitter }: { submitter: HTMLElement | null }) => {
+	/**
+	 * Send only the rows being applied: the ticked ones (of one block, for its own Apply). The form
+	 * holds every row of every sender — ~1,850 fields on a full week, which production refused
+	 * outright (24 Dec) — and the server skips unticked rows anyway. Each row posts one of each field.
+	 */
+	function onlyTicked(fd: FormData, only: string | null) {
+		const cols = ROW_FIELDS.map((k) => fd.getAll(k));
+		const n = cols[1].length;
+		if (cols.some((c) => c.length !== n)) return; // not the shape this expects: send it as it is
+		const keep = [...Array(n).keys()].filter((i) => cols[4][i] === '1' && (!only || cols[0][i] === only));
+		for (const k of ROW_FIELDS) fd.delete(k);
+		for (const i of keep) ROW_FIELDS.forEach((k, j) => fd.append(k, cols[j][i]));
+	}
+	const submit = ({ formData, submitter }: { formData: FormData; submitter: HTMLElement | null }) => {
 		busy = true;
 		applyError = null;
 		const only = submitter?.getAttribute('name') === 'only' ? submitter.getAttribute('value') : null;
 		for (const k of Object.keys(rowErrors)) if (!only || k.startsWith(`${only}|`)) delete rowErrors[k];
+		onlyTicked(formData, only);
 		return async ({ result, update }: { result: ActionResult; update: Update }) => {
 			busy = false;
 			if (result.type === 'failure') {
 				applyError = { phone: only, text: String(result.data?.error ?? 'The save failed. Nothing was written.') };
+				return;
+			}
+			// Anything else that isn't a success (a refused request, a server error, the network):
+			// said on the page, which stays as it is — never SvelteKit's bare error page.
+			if (result.type === 'error') {
+				const status = (result as { status?: number }).status;
+				applyError = { phone: only, text: `The Apply didn’t reach the register${status ? ` (${status})` : ''} — nothing was written. Your choices are still here; try again.` };
 				return;
 			}
 			const done = result.type === 'success' ? (result.data?.done as Applied | number | undefined) : undefined;
@@ -248,9 +269,11 @@
 			});
 		};
 	};
-	// "Next sender ↓": the next block below that still has open suggestions (ticked or not).
-	const pending = (b: PanelBlock) => mine(b).some((s) => s.status === 'OPEN');
-	const nextAfter = (b: PanelBlock) => shown.slice(shown.indexOf(b) + 1).find(pending) ?? null;
+	// "Next sender ↓": the block just below, by sender (not by object, which a swapped-in block isn't).
+	const nextAfter = (b: PanelBlock) => {
+		const i = shown.findIndex((x) => x.sender.phone === b.sender.phone);
+		return i < 0 ? null : (shown[i + 1] ?? null);
+	};
 	const anySuggestions = $derived(Object.values(sugs).some((l) => l.length));
 	function jump(e: MouseEvent, phone: string) {
 		const el = document.getElementById(blockId(phone));

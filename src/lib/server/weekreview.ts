@@ -58,6 +58,7 @@ import {
 	type Writes,
 	planApply,
 	refusal,
+	ROW_FIELDS,
 	rowsFor,
 	sourceOf,
 	strongestWhy,
@@ -724,6 +725,8 @@ export async function applyFormBySender(f: FormData) {
 	const [phones, statuses, values, ticks, sugg] = ['c_phone', 'c_status', 'c_value', 'c_tick', 'c_sugg'].map(list);
 	const [starts, ends, scopes, tsugg, prices, psugg, lineups, lsugg] = ['c_start', 'c_end', 'c_scope', 'c_tsugg', 'c_price', 'c_psugg', 'c_lineup', 'c_lsugg'].map(list);
 	const [okinds, olabels, oconds, ountils, oscopes, osugg] = ['c_okind', 'c_olabel', 'c_ocond', 'c_ountil', 'c_oscope', 'c_osugg'].map(list);
+	// One of each field per row: if any count is off, the columns would pair the wrong values — refuse, write nothing.
+	if (ROW_FIELDS.some((k) => f.getAll(k).length !== keys.length)) throw new Invalid('The page sent its nights out of step — reload it and apply again. Nothing was written.');
 	const only = String(f.get('only') ?? '') || null;
 	const byPhone = new Map<string, Choice[]>();
 	keys.forEach((key, i) => {

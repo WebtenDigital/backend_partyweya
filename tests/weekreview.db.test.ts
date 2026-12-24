@@ -7,10 +7,10 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPrisma, type Tx } from '../src/lib/server/db.ts';
 import { addDays, kampalaToday, nextMonday } from '../src/lib/build/week.ts';
-import { applyBlock, addNight, loadReview, whyByVenue, type AddInput } from '../src/lib/server/weekreview.ts';
+import { applyBlock, applyFormBySender, addNight, loadReview, whyByVenue, type AddInput } from '../src/lib/server/weekreview.ts';
 import { loadWeek } from '../src/lib/server/register.ts';
 import { oneFact } from '../src/lib/build/fact.ts';
-import { noChoice, type Choice, type OfferChoice, type Status } from '../src/lib/inbox/weekreview.ts';
+import { noChoice, ROW_FIELDS, type Choice, type OfferChoice, type Status } from '../src/lib/inbox/weekreview.ts';
 import { venueNote } from '../src/lib/server/import.ts';
 import { use, reset, disconnect } from './support/prisma.ts';
 import { guard } from './support/guard.ts';
@@ -194,6 +194,29 @@ test('Time: this week only goes on a dated row; "every week" changes the standin
 		// An end time ("8–11pm"; "ends 23:00") reaches that date's night; the start left blank stays as it is.
 		await apply(week, ACT, [{ ...pick(key.wed, 'CONFIRM'), time: { start: '', end: '23:30', scope: 'date' } }]);
 		assert.deepEqual([(await tx.occurrence.findUniqueOrThrow({ where: { id: O1 } })).startTime, (await tx.occurrence.findUniqueOrThrow({ where: { id: O1 } })).endTime], ['19:30', '23:30']);
+	}));
+
+/** The Apply form as the page now posts it: only the rows being applied, one of each field per row. */
+function applyForm(rows: Partial<Record<(typeof ROW_FIELDS)[number], string>>[], only: string | null = null) {
+	const f = new FormData();
+	f.append('week', week);
+	if (only) f.append('only', only);
+	for (const r of rows) for (const k of ROW_FIELDS) f.append(k, r[k] ?? (k === 'c_scope' || k === 'c_oscope' ? 'date' : k === 'c_okind' ? 'DRINK' : ''));
+	return f;
+}
+
+test('the Apply form: only the ticked rows posted still apply (an end time with no start); fields out of step are refused whole, nothing written', () =>
+	rolledBack(async (tx) => {
+		await seed(tx);
+		const r = await applyFormBySender(applyForm([{ c_phone: ACT, c_key: key.fri, c_status: 'CONFIRM', c_tick: '1', c_end: '23:00' }], ACT));
+		assert.deepEqual([r.written, r.errors], [{ [ACT]: 1 }, {}]);
+		const o = await dated(tx, R1, fri);
+		assert.deepEqual([o?.status, o?.endTime], ['CONFIRMED', '23:00']);
+		const before = (await settlements(tx, ACT)).length;
+		const bad = applyForm([{ c_phone: ACT, c_key: key.wed, c_status: 'CONFIRM', c_tick: '1' }]);
+		bad.append('c_end', '23:00'); // one field too many
+		await assert.rejects(applyFormBySender(bad), /out of step/);
+		assert.equal((await settlements(tx, ACT)).length, before, 'the refused request wrote nothing');
 	}));
 
 test('Lineup: with a Confirm, that date’s billing, the claim re-derived; an empty lineup field is no lineup', () =>
