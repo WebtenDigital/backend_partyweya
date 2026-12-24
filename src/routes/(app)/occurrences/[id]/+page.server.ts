@@ -10,6 +10,7 @@ import { isoDate, kampalaDate } from '#lib/server/register.js';
 import { kampalaToday, nextMonday } from '#lib/build/week.js';
 import { reminders } from '#lib/server/reminders.js';
 import { dialNumber } from '#lib/phones.js';
+import { offDateForm, offsOfDate, undoForm } from '#lib/server/offs.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, url }) => {
@@ -46,6 +47,7 @@ export const load: PageServerLoad = async ({ params, url }) => {
 		week: nextMonday(kampalaToday()),
 		justLogged: url.searchParams.get('attended'),
 		reminders: await reminders({ occurrence: o.id }),
+		offs: await offsOfDate(o.id, o.status), // internal: why and who, never public
 		occurrence: {
 			id: o.id,
 			date: isoDate(o.date),
@@ -78,7 +80,22 @@ export const load: PageServerLoad = async ({ params, url }) => {
 	};
 };
 
+const run = async (fn: () => Promise<unknown>) => {
+	try {
+		await fn();
+		return { done: true };
+	} catch (e) {
+		const message = failureMessage(e);
+		if (message) return fail(400, { error: message });
+		console.error(e);
+		return fail(500, { error: 'The save failed. Nothing was written.' });
+	}
+};
+
 export const actions: Actions = {
+	// Off this date (settle.ts' cancelDate), and its Undo.
+	off: async ({ params, request }) => run(async () => offDateForm(params.id, await request.formData())),
+	undo: async ({ params, request }) => run(async () => undoForm(await request.formData(), { occurrenceId: params.id })),
 	// The record, not a call: status, claim and confirmation stay as they are.
 	save: async ({ params, request }) => {
 		const f = await request.formData();

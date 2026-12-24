@@ -48,6 +48,14 @@ enum OccurrenceStatus {
   CANCELLED
 }
 
+// Who said a date is off (DateOff.saidBy).
+enum OffSaidBy {
+  VENUE
+  ACT
+  FLYER
+  US //  PartyWeya's own call: no new source on the date
+}
+
 enum Category {
   LIVE_BAND
   DJ
@@ -384,6 +392,7 @@ model Residency {
   reminders    Reminder[]
   publications Publication[]
   visits       Visit[]
+  offs         DateOff[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
@@ -469,6 +478,7 @@ model Occurrence {
   prices       Price[]
   reminders    Reminder[]
   visits       Visit[]
+  offs         DateOff[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
@@ -996,4 +1006,29 @@ model PaidEngagement {
   @@index([actId])
   @@index([organiserId])
   @@index([startDate, endDate])
+}
+
+// One date taken off ("off this week"), kept for good: who said it and why,
+// the date as it was before, and its Undo. Internal only — never in
+// public_events or any unauthenticated response. Written by settle.ts only.
+model DateOff {
+  id           String     @id @default(cuid())
+  occurrence   Occurrence @relation(fields: [occurrenceId], references: [id])
+  occurrenceId String //               the date's row, CANCELLED by this Off
+  residency    Residency? @relation(fields: [residencyId], references: [id])
+  residencyId  String? //              a standing night's date
+  date         DateTime   @db.Date
+  reason       String
+  saidBy       OffSaidBy
+  source       Source? //               the source the Off was heard from; null when US
+  via          String //                "week-review" | "add" | "night-page"
+  before       Json //                  { status, confirmedOn, confirmedBy } — what Undo puts back
+  madeForOff   Boolean    @default(false) // the date's row was made by this Off
+  offAt        DateTime   @default(now())
+  offBy        String //                CALLER_NAME
+  undoneAt     DateTime?
+  undoneBy     String?
+
+  @@index([occurrenceId])
+  @@index([residencyId, date])
 }

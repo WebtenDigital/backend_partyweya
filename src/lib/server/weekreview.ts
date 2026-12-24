@@ -331,7 +331,8 @@ export async function applyBlock(week: string, phone: string, choices: Choice[],
 				: { occurrenceId: row.occurrenceId! };
 			return settle.addOfferToNight(tx, night, input, { reported: 'OWNER', now, by: CALLER_NAME, heard: true });
 		},
-		cancelDate: (tx, ref) => settle.cancelDate(tx, ref, who),
+		// Who said it is the sender: an act, or a venue (its source as reported, as every part of this Apply).
+		cancelDate: (tx, ref) => settle.cancelDate(tx, ref, who, { reason: `Week review — ${sender.name} said it’s off this week`, saidBy: sender.kind === 'act' ? 'ACT' : 'VENUE', via: 'week-review', source: who.reported }),
 		removeFromStandingLineup: (tx, id, names) => settle.removeFromStandingLineup(tx, id, names),
 		swapTurn: (tx, ref, act) => settle.swapTurn(tx, ref, act, who),
 		reanchor: (tx, ref, act) => settle.reanchor(tx, ref, act)

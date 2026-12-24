@@ -13,6 +13,7 @@
 	import { claimFor } from '#lib/provenance.js';
 	import type { Source } from '#lib/server/prisma.js';
 	import OrganiserPicker from '#lib/components/OrganiserPicker.svelte';
+	import { OFF_REASON_MAX, OFF_SAID_BY, type OffSaidBy } from '#lib/build/off.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -37,6 +38,9 @@
 	let day = $state('');
 	let date = $state('');
 	let residencyId = $state('');
+	// Off that date: why, and who said it (it decides the source the Off records).
+	let offReason = $state('');
+	let offSaidBy = $state<OffSaidBy>('VENUE');
 	let runningSince = $state('');
 	// The rule's period, for a night that isn't every week: a date it ran, or which one of the month.
 	let anchorDate = $state('');
@@ -81,7 +85,9 @@
 				? `a ${DAYS[Number(day)]} it actually ran`
 				: repeat === 'monthly' && !ordinal
 					? 'which one of the month'
-					: null
+					: repeat === 'cancelled' && !offReason.trim()
+						? 'why it’s off'
+						: null
 	);
 	const updating = $derived(weekly && existing && duplicate === 'existing');
 
@@ -377,7 +383,19 @@
 							{#if replaces && date && isoDay(date) !== replaces.dayOfWeek}
 								<span class="text-energy">{replaces.eventName} is on {DAYS[replaces.dayOfWeek]}s — that date is a {DAYS[isoDay(date)]}.</span>
 							{/if}
+							{#if repeat === 'cancelled' && date && date < data.today}<span class="text-energy">This date has passed — it will be marked off to correct the record.</span>{/if}
 						</label>
+						{#if repeat === 'cancelled'}
+							<label class="field sm:col-span-2"><span>Why it’s off <span class="text-dim/70">— required; stays internal</span></span>
+								<input name="offReason" class="input" required maxlength={OFF_REASON_MAX} placeholder="Called: closed for a private event" bind:value={offReason} />
+							</label>
+							<fieldset class="field sm:col-span-2">
+								<span>Who said it</span>
+								<div class="flex flex-wrap gap-x-4 gap-y-1">
+									{#each OFF_SAID_BY as o (o.key)}<label class="inline-flex h-9 items-center gap-1.5 text-sm"><input type="radio" name="offSaidBy" value={o.key} bind:group={offSaidBy} />{o.label}</label>{/each}
+								</div>
+							</fieldset>
+						{/if}
 					</div>
 				{/if}
 			</section>

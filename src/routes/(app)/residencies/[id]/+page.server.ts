@@ -13,6 +13,7 @@ import { actChoice, nextTurns, offEveryWeek, ruleActs, type ActMode } from '#lib
 import { RULE_ACTS } from '#lib/server/settle.js';
 import { clashesOn, noteClashes } from '#lib/server/clashes.js';
 import { dialNumber } from '#lib/phones.js';
+import { offStandingForm, offsOfStanding, undoForm } from '#lib/server/offs.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, url }) => {
@@ -49,6 +50,7 @@ export const load: PageServerLoad = async ({ params, url }) => {
 		week: nextMonday(kampalaToday()),
 		justLogged: url.searchParams.get('attended'),
 		reminders: await reminders({ residency: r.id }),
+		dateOffs: await offsOfStanding(r.id, kampalaToday()), // internal: why and who, never public
 		clashes: clashing,
 		residency: {
 			id: r.id,
@@ -94,7 +96,22 @@ export const load: PageServerLoad = async ({ params, url }) => {
 	};
 };
 
+const run = async (fn: () => Promise<unknown>) => {
+	try {
+		await fn();
+		return { done: true };
+	} catch (e) {
+		const message = failureMessage(e);
+		if (message) return fail(400, { error: message });
+		console.error(e);
+		return fail(500, { error: 'The save failed. Nothing was written.' });
+	}
+};
+
 export const actions: Actions = {
+	// Off one of its dates (settle.ts' cancelDate: the date's row, never the standing night), and its Undo.
+	off: async ({ params, request }) => run(async () => offStandingForm(params.id, await request.formData())),
+	undo: async ({ params, request }) => run(async () => undoForm(await request.formData(), { residencyId: params.id })),
 	// Saving the night is not a call: it changes no confirmation, claim or call
 	// cadence — only a logged call says the venue confirmed it.
 	save: async ({ params, request }) => {

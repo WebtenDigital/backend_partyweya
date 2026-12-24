@@ -12,6 +12,7 @@
 	import { offEveryWeekLine } from '#lib/build/actsOn.js';
 	import PricesEditor from '#lib/components/PricesEditor.svelte';
 	import NewActsPrompt from '#lib/components/NewActsPrompt.svelte';
+	import DateOffPanel from '#lib/components/DateOffPanel.svelte';
 	import { splitLineup } from '#lib/build/acts.js';
 	import { DAYS } from '#lib/build/add.js';
 	import { F5_WINDOW_DAYS, addDays, dayHeading, daysBetween, nextMonday, shortDate } from '#lib/build/week.js';
@@ -92,6 +93,10 @@
 
 <svelte:window onkeydown={onKey} />
 <svelte:head><title>{r.eventName} · {r.venue.name}</title></svelte:head>
+
+<div class="bg-ink px-4 pt-4 text-fg sm:px-6">
+	<DateOffPanel night={r.eventName} today={data.today} dates={data.dateOffs.dates} offs={data.dateOffs.offs} />
+</div>
 
 <form
 	method="POST"

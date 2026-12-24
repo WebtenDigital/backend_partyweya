@@ -241,6 +241,11 @@ test('Off: that date cancelled, every other week untouched; the review shows it 
 		assert.equal((await tx.occurrence.findUniqueOrThrow({ where: { id: O1 } })).status, 'CANCELLED');
 		assert.equal(await dated(tx, R1, addDays(fri, 7)), null);
 		assert.equal((await tx.residency.findUniqueOrThrow({ where: { id: R1 } })).active, true);
+		// Each Off is a DateOff (settle.ts' one path): the act said it, from the week review; the Friday's row, made for it, confirms nothing.
+		const offs = await tx.dateOff.findMany({ where: { OR: [{ residencyId: R1 }, { occurrenceId: O1 }] }, orderBy: { date: 'asc' } });
+		assert.deepEqual(offs.map((o) => [o.saidBy, o.source, o.via, o.madeForOff]), [['ACT', 'ACT', 'week-review', false], ['ACT', 'ACT', 'week-review', true]]);
+		assert.match(offs[0].reason, /^Week review — .* said it’s off this week$/);
+		assert.equal((await dated(tx, R1, fri))?.confirmedOn, null, 'not a confirmation');
 		const rows = (await loadReview(week, { phone: ACT })).blocks[0].rows;
 		assert.deepEqual(rows.map((r) => [r.key, r.state]), [
 			[key.wed, 'off'],
@@ -399,8 +404,11 @@ test('…or a new night anyway, one more click: fortnightly from its start date'
 test('Joining a rotating night puts the act on that date’s row, in the state the date already reads', () =>
 	rolledBack(async (tx) => {
 		await seed(tx);
-		await tx.residency.update({ where: { id: R2 }, data: { rotatingAct: true, lastConfirmed: new Date() } });
-		// Confirmed today: tier B holds 10 days — this week's Saturday reads confirmed, so its row is made CONFIRMED…
+		// Confirmed 4–7 days before the review week (never in the future): tier B holds 10 days, so this
+		// week reads confirmed and the next one lapsed, whatever weekday the test runs on.
+		const called = [kampalaToday(), addDays(week, -4)].sort()[0];
+		await tx.residency.update({ where: { id: R2 }, data: { rotatingAct: true, lastConfirmed: new Date(`${called}T09:00:00Z`) } });
+		// Confirmed recently: tier B holds 10 days — this week's Saturday reads confirmed, so its row is made CONFIRMED…
 		await addNight(week, ACT, add({ venueId: 'zz-wr-lounge', date: sat, join: `residency:${R2}` }));
 		let o = await dated(tx, R2, sat);
 		assert.deepEqual([o?.lineup, o?.status], [['ZZ Somebody Else', 'ZZ Review Band'], 'CONFIRMED']);

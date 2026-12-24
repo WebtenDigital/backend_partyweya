@@ -13,7 +13,8 @@ import type { ClaimType, Prisma, Source } from '../../generated/prisma/client';
 import { claimFor, sourceAfter } from '../provenance.js';
 import { lineupTransfers, ruleTransfers } from './provenance.js';
 import { Invalid, slug } from './forms.js';
-import { asDate, isoDate } from './register.js';
+import { asDate, isoDate, loadWeek } from './register.js';
+import { mondayOf } from '../build/add.js';
 import { anchorFor, claimLineupOn, lineupOn, ruleActs, ruleLineupOn, type RuleActs } from '../build/actsOn.js';
 import { savePrices, type ParsedPrice } from './price.js';
 import { addPerks, type ParsedPerk } from './perks.js';
@@ -243,10 +244,103 @@ export async function reanchor(tx: Tx, night: { residencyId: string; date: strin
 	return anchor;
 }
 
-/** Off that date: the dated row CANCELLED — the standing night drops out that week, every other week untouched. */
-export async function cancelDate(tx: Tx, night: NightRef, who: Who) {
-	const id = await rowFor(tx, night, who);
-	return tx.occurrence.update({ where: { id }, data: { status: 'CANCELLED' } });
+// ─── Off a date, and its Undo ───────────────────────────────────────────
+// One path for every screen that takes a date off (the week review, /add, a
+// night's own pages). Each Off is a DateOff row, kept for good: who said it,
+// why, and the date as it was, which is what Undo puts back. Nothing here is
+// public: public_events only stops listing the date.
+
+export type OffSaidByName = 'VENUE' | 'ACT' | 'FLYER' | 'US';
+export type OffWord = { reason: string; saidBy: OffSaidByName; via: 'week-review' | 'add' | 'night-page'; source?: Source | null };
+/** The source an Off is heard from, by who said it — as /calls records a venue's word (OWNER). Us: no new source. */
+export const OFF_SOURCE: Record<OffSaidByName, Source | null> = { VENUE: 'OWNER', ACT: 'ACT', FLYER: 'FLYER', US: null };
+type Before = { status: 'LEAD' | 'CONFIRMED' | 'CHANGED'; confirmedOn: string | null; confirmedBy: string | null };
+
+/** Whether a standing night's date reads confirmed now (no row of its own yet), as the Build reads it. */
+async function standingReadsConfirmed(tx: Tx, residencyId: string, date: string) {
+	const { rows } = await loadWeek(mondayOf(date), tx);
+	const row = rows.find((r) => r.kind === 'STANDING' && r.residencyId === residencyId && r.date === date);
+	return !!row && (row.state === 'publishable' || row.state === 'needs-time');
+}
+
+/**
+ * Off that date: its row CANCELLED — the standing night drops out that date,
+ * every other date and the standing night itself untouched. A date with no row
+ * of its own gets one, made CANCELLED, never confirmed: no confirmedOn, so it
+ * counts as no confirmation. What the date read before (confirmed or a lead)
+ * is kept on the Off for Undo. A date already off is left as it is.
+ */
+export async function cancelDate(tx: Tx, night: NightRef, who: Who, word: OffWord) {
+	const reason = word.reason.trim();
+	if (!reason) throw new Invalid('Say why it’s off — a short reason.');
+	const found =
+		'occurrenceId' in night
+			? await tx.occurrence.findUniqueOrThrow({ where: { id: night.occurrenceId }, select: { id: true, status: true, confirmedOn: true, confirmedBy: true, residencyId: true, date: true } })
+			: await tx.occurrence.findFirst({ where: { residencyId: night.residencyId, date: asDate(night.date) }, select: { id: true, status: true, confirmedOn: true, confirmedBy: true, residencyId: true, date: true } });
+	if (found?.status === 'CANCELLED') return { id: found.id, offId: null };
+	let id: string;
+	let before: Before;
+	let residencyId: string | null;
+	let date: string;
+	if (found) {
+		({ id, residencyId } = found);
+		date = isoDate(found.date);
+		before = { status: found.status, confirmedOn: found.confirmedOn?.toISOString() ?? null, confirmedBy: found.confirmedBy };
+		await tx.occurrence.update({ where: { id }, data: { status: 'CANCELLED' } });
+	} else {
+		const n = night as { residencyId: string; date: string };
+		({ residencyId, date } = n);
+		const r = await tx.residency.findUniqueOrThrow({ where: { id: n.residencyId }, select: { venueId: true, eventName: true, category: true, source: true, claimType: true, lastConfirmed: true } });
+		before = (await standingReadsConfirmed(tx, n.residencyId, n.date))
+			? { status: 'CONFIRMED', confirmedOn: r.lastConfirmed?.toISOString() ?? null, confirmedBy: null }
+			: { status: 'LEAD', confirmedOn: null, confirmedBy: null };
+		id = `${n.residencyId}-${n.date}`;
+		if (await tx.occurrence.findUnique({ where: { id } })) id = `${id}-off`;
+		// Carries nothing of its own — every blank field still falls through to the rule.
+		await tx.occurrence.create({
+			data: { id, venueId: r.venueId, residencyId: n.residencyId, date: asDate(n.date), eventName: r.eventName, category: r.category, source: r.source, claimType: r.claimType, status: 'CANCELLED' }
+		});
+	}
+	const off = await tx.dateOff.create({
+		data: {
+			occurrenceId: id,
+			residencyId,
+			date: asDate(date),
+			reason,
+			saidBy: word.saidBy,
+			source: word.source !== undefined ? word.source : OFF_SOURCE[word.saidBy],
+			via: word.via,
+			before,
+			madeForOff: !found,
+			offAt: who.now,
+			offBy: who.by ?? CALLER_NAME
+		},
+		select: { id: true }
+	});
+	return { id, offId: off.id };
+}
+
+/**
+ * Undo an Off: the date back as it was before it (confirmed or a lead, with
+ * the confirmation it had), its time, price and lineup as they are. The Off
+ * stays in the history, marked undone, by whom and when. Only a date's latest
+ * Off, and only while the date is still off.
+ */
+export async function undoOff(tx: Tx, offId: string, who: { now: Date; by?: string }) {
+	const off = await tx.dateOff.findUnique({ where: { id: offId }, include: { occurrence: { select: { status: true } } } });
+	if (!off) throw new Invalid('That Off isn’t on file — reload.');
+	if (off.undoneAt) throw new Invalid('That Off was already undone.');
+	if (off.occurrence.status !== 'CANCELLED') throw new Invalid('That date isn’t off any more — nothing to undo.');
+	const later = await tx.dateOff.findFirst({ where: { occurrenceId: off.occurrenceId, offAt: { gt: off.offAt } }, select: { id: true } });
+	if (later) throw new Invalid('A later Off of that date is the one to undo.');
+	const b = off.before as Before;
+	await tx.occurrence.update({
+		where: { id: off.occurrenceId },
+		data: { status: b.status, confirmedOn: b.confirmedOn ? new Date(b.confirmedOn) : null, confirmedBy: b.confirmedBy }
+	});
+	await fillTurn(tx, off.occurrenceId); // back on and confirmed: a rotation date carries its turn again
+	await tx.dateOff.update({ where: { id: offId }, data: { undoneAt: who.now, undoneBy: who.by ?? CALLER_NAME } });
+	return off.occurrenceId;
 }
 
 /**

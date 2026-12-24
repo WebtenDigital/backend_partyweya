@@ -9,7 +9,8 @@ import { organiserFrom, organiserOptions } from '#lib/server/organisers.js';
 import { billedLineup } from '#lib/server/provenance.js';
 import { actChoice, nextTurns, offEveryWeek, ruleActs, type ActMode } from '#lib/build/actsOn.js';
 import { noteClashes } from '#lib/server/clashes.js';
-import { ruleProvenance, provenance as provenanceOf, saveDated } from '#lib/server/settle.js';
+import { cancelDate, ruleProvenance, provenance as provenanceOf, saveDated } from '#lib/server/settle.js';
+import { offWord } from '#lib/build/off.js';
 import { createVenue } from '#lib/server/venues.js';
 import type { Source } from '#lib/server/prisma.js';
 import { asDate, kampalaDate } from '#lib/server/register.js';
@@ -230,23 +231,28 @@ export const actions: Actions = {
 						throw new Invalid(`${residency.eventName} is on ${['', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays', 'Sundays'][residency.dayOfWeek]} — pick a date that falls on one.`);
 				}
 
+				// Off that date: one path (settle.ts), with why and who said it — never a row written here.
+				if (repeat === 'cancelled') {
+					const word = offWord(text(f, 'offReason'), text(f, 'offSaidBy'));
+					if ('error' in word) throw new Invalid(word.error);
+					await cancelDate(tx, { residencyId: residency!.id, date }, { reported: 'OWNER', now, by: CALLER_NAME }, { ...word, via: 'add' });
+					return { week: mondayOf(date), highlight: null };
+				}
+
 				const eventName = text(f, 'eventName') ?? residency?.eventName;
 				const category = oneOf(Category, text(f, 'category'), 'category') ?? residency?.category;
 				if (!eventName) throw new Invalid('Give it a name, as they brand it.');
 				if (!category) throw new Invalid('Pick a category.');
 
-				const data =
-					repeat === 'cancelled'
-						? { status: 'CANCELLED' as const }
-						: {
-								category,
-								startTime,
-								endTime,
-								register,
-								...(lineup.length && { lineup }),
-								...routing,
-								status: confirmed ? ('CONFIRMED' as const) : ('LEAD' as const)
-							};
+				const data = {
+					category,
+					startTime,
+					endTime,
+					register,
+					...(lineup.length && { lineup }),
+					...routing,
+					status: confirmed ? ('CONFIRMED' as const) : ('LEAD' as const)
+				};
 				const existing = await tx.occurrence.findUnique({
 					where: { venueId_date_eventName: { venueId, date: asDate(date), eventName } }
 				});
@@ -262,13 +268,10 @@ export const actions: Actions = {
 				};
 				// Write the dated night (settle.ts): the row on file, or a new one under a readable id.
 				const { id } = await saveDated(tx, { existingId: existing?.id ?? null, venueId, data: { date: asDate(date), eventName, ...fields }, createOnly: { category } });
-				// A cancellation publishes nothing, so it carries no act or offers.
-				if (repeat !== 'cancelled') {
-					await putPrices({ occurrenceId: id });
-					await addPerks(tx, { occurrenceId: id }, f);
-				}
-				if (repeat !== 'cancelled') await noteClashes(tx, [date]);
-				return { week: mondayOf(date), highlight: repeat === 'cancelled' ? null : id };
+				await putPrices({ occurrenceId: id });
+				await addPerks(tx, { occurrenceId: id }, f);
+				await noteClashes(tx, [date]);
+				return { week: mondayOf(date), highlight: id };
 			});
 		} catch (e) {
 			const message = failureMessage(e);

@@ -10,6 +10,7 @@
 	import LineupInput from '#lib/components/LineupInput.svelte';
 	import PricesEditor from '#lib/components/PricesEditor.svelte';
 	import NewActsPrompt from '#lib/components/NewActsPrompt.svelte';
+	import DateOffPanel from '#lib/components/DateOffPanel.svelte';
 	import { mondayOf } from '#lib/build/add.js';
 	import { addDays, dayHeading, shortDate } from '#lib/build/week.js';
 	import type { PageProps } from './$types';
@@ -24,6 +25,10 @@
 </script>
 
 <svelte:head><title>{o.eventName} · {shortDate(o.date)}</title></svelte:head>
+
+<div class="bg-ink px-4 pt-4 text-fg sm:px-6">
+	<DateOffPanel night={o.eventName} today={data.today} date={o.date} off={o.status === 'CANCELLED'} offs={data.offs} />
+</div>
 
 <form
 	method="POST"
