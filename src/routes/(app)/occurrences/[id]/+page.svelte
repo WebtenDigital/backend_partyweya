@@ -26,11 +26,28 @@
 
 <svelte:head><title>{o.eventName} · {shortDate(o.date)}</title></svelte:head>
 
+<header class="bg-ink text-fg flex flex-wrap items-end justify-between gap-4 border-b border-line px-4 py-6 sm:px-6">
+	<div class="flex items-center gap-5">
+		<HomeLogo week={data.currentWeek} />
+		<div>
+			<p class="font-mono text-[11px] tracking-[0.2em] text-dim uppercase">
+				{o.residency ? 'This week’s version' : 'One-off'} · {o.venue.name} · {dayHeading(o.date)}
+			</p>
+			<h1 class="mt-1 text-2xl font-semibold tracking-tight">{o.eventName}</h1>
+		</div>
+	</div>
+	<nav class="flex flex-wrap gap-2 text-sm">
+		{#if o.residency}<a href="/residencies/{o.residency.id}" class="btn">The standing night</a>{/if}
+		<ThisWeek />
+	</nav>
+</header>
+
 <div class="bg-ink px-4 pt-4 text-fg sm:px-6">
 	<DateOffPanel night={o.eventName} today={data.today} date={o.date} off={o.status === 'CANCELLED'} offs={data.offs} />
 </div>
 
 <form
+	id="night-form"
 	method="POST"
 	action="?/save"
 	bind:this={formEl}
@@ -45,21 +62,6 @@
 	class="min-h-screen bg-ink pb-28 text-fg"
 >
 	<input type="hidden" name="updatedAt" value={o.updatedAt} />
-	<header class="flex flex-wrap items-end justify-between gap-4 border-b border-line px-4 py-6 sm:px-6">
-		<div class="flex items-center gap-5">
-			<HomeLogo week={data.currentWeek} />
-			<div>
-				<p class="font-mono text-[11px] tracking-[0.2em] text-dim uppercase">
-					{o.residency ? 'This week’s version' : 'One-off'} · {o.venue.name} · {dayHeading(o.date)}
-				</p>
-				<h1 class="mt-1 text-2xl font-semibold tracking-tight">{o.eventName}</h1>
-			</div>
-		</div>
-		<nav class="flex flex-wrap gap-2 text-sm">
-			{#if o.residency}<a href="/residencies/{o.residency.id}" class="btn">The standing night</a>{/if}
-			<ThisWeek />
-		</nav>
-	</header>
 
 	<div class="grid gap-6 px-4 py-5 sm:px-6 lg:grid-cols-[minmax(0,1fr)_300px]">
 		<main class="min-w-0 space-y-4">

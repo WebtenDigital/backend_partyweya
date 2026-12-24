@@ -94,11 +94,37 @@
 <svelte:window onkeydown={onKey} />
 <svelte:head><title>{r.eventName} · {r.venue.name}</title></svelte:head>
 
+<header class="bg-ink text-fg flex flex-wrap items-end justify-between gap-4 border-b border-line px-4 py-6 sm:px-6">
+	<div class="flex items-center gap-5">
+		<HomeLogo week={data.currentWeek} />
+		<div>
+			<a href="/venues/{r.venue.id}" class="font-mono text-[11px] tracking-[0.2em] text-chill uppercase">← {r.venue.name}</a>
+			<h1 class="mt-1 text-2xl font-semibold tracking-tight">{fields.eventName || r.eventName}</h1>
+			<p class="font-mono text-xs text-dim">
+				Every {DAYS[Number(fields.day)]} · {fields.start || 'no time'} · {[r.zone ?? 'NO ZONE', r.division].filter(Boolean).join(' · ')}
+				{#if !r.active}<span class="ml-2 rounded border border-energy/50 px-1.5 text-energy">STOPPED{r.stoppedAt ? ` ${shortDate(r.stoppedAt)}` : ''} — {r.stoppedReason ?? 'no reason recorded'}</span>{/if}
+			</p>
+		</div>
+	</div>
+	<div class="flex flex-wrap items-center gap-2">
+		{#if form?.error}<p class="max-w-xs text-sm text-energy">{form.error}</p>{/if}
+		{#if form?.saved && !saving}<p class="text-sm text-vetted">Saved ✓</p>{#each form.offTurns ?? [] as name (name)}<p class="max-w-xs text-sm text-dim">{offEveryWeekLine(name)}</p>{/each}{/if}
+		{#if r.active}
+			<button type="button" class="btn h-11" onclick={() => (stopping = !stopping)} aria-expanded={stopping}>Deactivate</button>
+		{:else}
+			<button form="night-form" name="intent" value="reactivate" class="btn h-11">Reactivate</button>
+		{/if}
+		<button form="night-form" class="btn-primary h-11" disabled={saving}>{saving ? 'Saving…' : 'Save the night'}</button>
+		<span class="text-sm"><ThisWeek /></span>
+	</div>
+</header>
+
 <div class="bg-ink px-4 pt-4 text-fg sm:px-6">
 	<DateOffPanel night={r.eventName} today={data.today} dates={data.dateOffs.dates} offs={data.dateOffs.offs} />
 </div>
 
 <form
+	id="night-form"
 	method="POST"
 	action="?/save"
 	bind:this={formEl}
@@ -114,31 +140,6 @@
 	class="min-h-screen bg-ink text-fg"
 >
 	<input type="hidden" name="updatedAt" value={r.updatedAt} />
-
-	<header class="flex flex-wrap items-end justify-between gap-4 border-b border-line px-4 py-6 sm:px-6">
-		<div class="flex items-center gap-5">
-			<HomeLogo week={data.currentWeek} />
-			<div>
-				<a href="/venues/{r.venue.id}" class="font-mono text-[11px] tracking-[0.2em] text-chill uppercase">← {r.venue.name}</a>
-				<h1 class="mt-1 text-2xl font-semibold tracking-tight">{fields.eventName || r.eventName}</h1>
-				<p class="font-mono text-xs text-dim">
-					Every {DAYS[Number(fields.day)]} · {fields.start || 'no time'} · {[r.zone ?? 'NO ZONE', r.division].filter(Boolean).join(' · ')}
-					{#if !r.active}<span class="ml-2 rounded border border-energy/50 px-1.5 text-energy">STOPPED{r.stoppedAt ? ` ${shortDate(r.stoppedAt)}` : ''} — {r.stoppedReason ?? 'no reason recorded'}</span>{/if}
-				</p>
-			</div>
-		</div>
-		<div class="flex flex-wrap items-center gap-2">
-			{#if form?.error}<p class="max-w-xs text-sm text-energy">{form.error}</p>{/if}
-			{#if form?.saved && !saving}<p class="text-sm text-vetted">Saved ✓</p>{#each form.offTurns ?? [] as name (name)}<p class="max-w-xs text-sm text-dim">{offEveryWeekLine(name)}</p>{/each}{/if}
-			{#if r.active}
-				<button type="button" class="btn h-11" onclick={() => (stopping = !stopping)} aria-expanded={stopping}>Deactivate</button>
-			{:else}
-				<button name="intent" value="reactivate" class="btn h-11">Reactivate</button>
-			{/if}
-			<button class="btn-primary h-11" disabled={saving}>{saving ? 'Saving…' : 'Save the night'}</button>
-			<span class="text-sm"><ThisWeek /></span>
-		</div>
-	</header>
 
 	{#if stopping && r.active}
 		<div class="mx-4 mt-4 flex flex-wrap items-end gap-3 rounded-md border border-energy/40 bg-energy/5 px-4 py-3 sm:mx-6">
