@@ -15,6 +15,7 @@ import { lineupTransfers, ruleTransfers } from './provenance.js';
 import { Invalid, slug } from './forms.js';
 import { asDate, isoDate, loadWeek } from './register.js';
 import { mondayOf } from '../build/add.js';
+import { OFF_SOURCE_OF } from '../build/off.js';
 import { anchorFor, claimLineupOn, lineupOn, ruleActs, ruleLineupOn, type RuleActs } from '../build/actsOn.js';
 import { savePrices, type ParsedPrice } from './price.js';
 import { addPerks, type ParsedPerk } from './perks.js';
@@ -252,8 +253,6 @@ export async function reanchor(tx: Tx, night: { residencyId: string; date: strin
 
 export type OffSaidByName = 'VENUE' | 'ACT' | 'FLYER' | 'US';
 export type OffWord = { reason: string; saidBy: OffSaidByName; via: 'week-review' | 'add' | 'night-page'; source?: Source | null };
-/** The source an Off is heard from, by who said it — as /calls records a venue's word (OWNER). Us: no new source. */
-export const OFF_SOURCE: Record<OffSaidByName, Source | null> = { VENUE: 'OWNER', ACT: 'ACT', FLYER: 'FLYER', US: null };
 type Before = { status: 'LEAD' | 'CONFIRMED' | 'CHANGED'; confirmedOn: string | null; confirmedBy: string | null };
 
 /** Whether a standing night's date reads confirmed now (no row of its own yet), as the Build reads it. */
@@ -308,7 +307,7 @@ export async function cancelDate(tx: Tx, night: NightRef, who: Who, word: OffWor
 			date: asDate(date),
 			reason,
 			saidBy: word.saidBy,
-			source: word.source !== undefined ? word.source : OFF_SOURCE[word.saidBy],
+			source: word.source !== undefined ? word.source : OFF_SOURCE_OF[word.saidBy],
 			via: word.via,
 			before,
 			madeForOff: !found,

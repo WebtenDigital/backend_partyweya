@@ -13,7 +13,7 @@
 	import { claimFor } from '#lib/provenance.js';
 	import type { Source } from '#lib/server/prisma.js';
 	import OrganiserPicker from '#lib/components/OrganiserPicker.svelte';
-	import { OFF_REASON_MAX, OFF_SAID_BY, type OffSaidBy } from '#lib/build/off.js';
+	import { OFF_REASON_MAX, OFF_SAID_BY, OFF_SOURCE_OF, type OffSaidBy } from '#lib/build/off.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -167,22 +167,33 @@
 				]
 			};
 		}
+		if (repeat === 'cancelled') {
+			return {
+				op: 'Occurrence → CANCELLED · INSERT DateOff',
+				rows: [
+					['residencyId', residencyId || '—'],
+					['date', date || '—'],
+					['status', 'CANCELLED', 'text-energy'],
+					['confirmedOn', 'unchanged — never stamped'],
+					['reason', ...c(offReason.trim() || null)],
+					['saidBy', offSaidBy],
+					['source', ...c(OFF_SOURCE_OF[offSaidBy])],
+					['via', 'add']
+				]
+			};
+		}
 		return {
 			op: 'INSERT Occurrence',
 			rows: [
 				['id', `${slug(eventName || replaces?.eventName || '') || '…'}-${date || '…'}`],
 				['venueId', v],
-				...(repeat === 'override' || repeat === 'cancelled' ? [['residencyId', residencyId || '—'] as [string, string]] : []),
+				...(repeat === 'override' ? [['residencyId', residencyId || '—'] as [string, string]] : []),
 				['date', date || '—'],
-				...(repeat === 'cancelled'
-					? [['status', 'CANCELLED', 'text-energy'] as [string, string, string]]
-					: [
-							['startTime', ...c(start, 'text-vetted')] as [string, string, string],
-							['prices', 'as entered'] as [string, string],
-							['register', ...c(register, REGISTER_TONE[register])] as [string, string, string],
-							['lineup', ...c(lineup.length ? JSON.stringify(lineup) : null)] as [string, string, string],
-							['status', prov?.confirms ? 'CONFIRMED' : 'LEAD', prov?.confirms ? 'text-vetted' : 'text-social'] as [string, string, string]
-						]),
+				['startTime', ...c(start, 'text-vetted')],
+				['prices', 'as entered'],
+				['register', ...c(register, REGISTER_TONE[register])],
+				['lineup', ...c(lineup.length ? JSON.stringify(lineup) : null)],
+				['status', prov?.confirms ? 'CONFIRMED' : 'LEAD', prov?.confirms ? 'text-vetted' : 'text-social'],
 				['claimType', ...c(claim)],
 				['source', ...c(prov ? source : null)]
 			]
@@ -190,11 +201,13 @@
 	});
 
 	const summary = $derived(
-		[
+		repeat === 'cancelled'
+			? `a cancellation, said by ${OFF_SAID_BY.find((o) => o.key === offSaidBy)?.label ?? '—'}`
+			: [
 			{ weekly: 'a standing night', fortnightly: 'a fortnightly night', monthly: 'a monthly night', once: 'a one-off', override: 'an override', cancelled: 'a cancellation', '': 'an entry' }[repeat],
 			claim ?? 'no claim',
-			prov ? (prov.confirms ? `confirmed by ${data.caller}` : 'stays a lead') : 'source not given'
-		].join(', ')
+					prov ? (prov.confirms ? `confirmed by ${data.caller}` : 'stays a lead') : 'source not given'
+				].join(', ')
 	);
 
 	function onKey(e: KeyboardEvent) {
@@ -215,7 +228,8 @@
 	action="?/save"
 	bind:this={formEl}
 	use:enhance={({ cancel }) => {
-		if (!lineupEl?.confirm() || (actMode === 'turns' && rotationEl && !rotationEl.confirm())) return cancel();
+		// The lineup box isn't there for an Off: only a box on screen can hold the save.
+		if ((lineupEl && !lineupEl.confirm()) || (actMode === 'turns' && rotationEl && !rotationEl.confirm())) return cancel();
 		saving = true;
 		return async ({ update }) => {
 			await update({ reset: false });
@@ -492,6 +506,7 @@
 				</section>
 			{/if}
 
+			{#if repeat !== 'cancelled'}
 			<!-- 5 · Where did this come from? -->
 			<section class="panel space-y-3 border-chill/40 bg-chill/5">
 				<h2 class="step"><span>5</span>Where did this come from?</h2>
@@ -528,6 +543,7 @@
 					</div>
 				{/if}
 			</section>
+			{/if}
 		</main>
 
 		<aside class="space-y-4">

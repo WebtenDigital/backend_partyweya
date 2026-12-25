@@ -20,6 +20,9 @@ export const OFF_SAID_BY: { key: OffSaidBy; label: string }[] = [
 const SAID: Record<OffSaidBy, string> = { VENUE: 'the venue', ACT: 'the act', FLYER: 'a flyer', US: 'us' };
 export const saidByLabel = (k: string) => SAID[k as OffSaidBy] ?? k.toLowerCase();
 
+/** The source an Off is heard from, by who said it — as /calls records a venue's word (OWNER). Us: no new source. */
+export const OFF_SOURCE_OF: Record<OffSaidBy, 'OWNER' | 'ACT' | 'FLYER' | null> = { VENUE: 'OWNER', ACT: 'ACT', FLYER: 'FLYER', US: null };
+
 export const OFF_REASON_MAX = 200;
 
 /** A reason and who said it, from a form — or what's missing. */

@@ -79,17 +79,18 @@ export const actions: Actions = {
 		let offTurns: string[] = []; // taken off 'every week' because they're in the turn order
 
 		try {
-			// 5 · provenance first: it decides what everything else may claim.
-			const prov = PROVENANCE.find((p) => p.key === text(f, 'provenance'));
-			if (!prov) throw new Invalid('Say where this came from — there is no default.');
-			const source = text(f, 'source') ?? prov.sources[0].key;
-			if (!prov.sources.some((s) => s.key === source)) throw new Invalid('That source doesn’t match the answer.');
-			// The source decides the claim, through claimFor(). No form can set it.
-			if (f.has('vetted') || f.has('claimType')) throw new Invalid('The claim comes from the source; it can’t be set here.');
-			const confirmed = prov.confirms;
-
 			const repeat = REPEATS.find((r) => r.key === text(f, 'repeat'))?.key as Repeat | undefined;
 			if (!repeat) throw new Invalid('Say whether it repeats.');
+			// 5 · provenance first: it decides what everything else may claim. An Off takes none —
+			// who said it goes on the Off itself, and the date keeps its own source.
+			const prov = PROVENANCE.find((p) => p.key === text(f, 'provenance'));
+			if (!prov && repeat !== 'cancelled') throw new Invalid('Say where this came from — there is no default.');
+			const source = text(f, 'source') ?? prov?.sources[0].key;
+			if (prov && !prov.sources.some((s) => s.key === source)) throw new Invalid('That source doesn’t match the answer.');
+			// The source decides the claim, through claimFor(). No form can set it.
+			if (f.has('vetted') || f.has('claimType')) throw new Invalid('The claim comes from the source; it can’t be set here.');
+			const confirmed = prov?.confirms ?? false;
+
 
 			landing = await prisma.$transaction(async (tx) => {
 				// 1 · where
@@ -101,7 +102,7 @@ export const actions: Actions = {
 					if (!name) throw new Invalid('Pick the venue, or add it — nothing can be saved without one.');
 					venueId = (await createVenue(tx, { name, location: text(f, 'new_location'), zoneName: text(f, 'new_zone') })).id;
 				}
-				if (prov.key === 'attended') {
+				if (prov?.key === 'attended') {
 					await tx.venue.update({ where: { id: venueId }, data: { lastAttended: now } });
 				}
 

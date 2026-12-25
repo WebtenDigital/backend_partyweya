@@ -41,7 +41,7 @@ async function rolledBack(fn: (tx: Tx, seeded: Seeded) => Promise<void>) {
 				}
 				throw new Rollback();
 			},
-			{ timeout: 300_000, maxWait: 20_000 }
+			{ timeout: 600_000, maxWait: 20_000 } // reading all 17 cases one after another, each query a round trip to dev: near 300 s on a slow line
 		)
 		.catch((e) => {
 			if (!(e instanceof Rollback)) throw e;
