@@ -1,5 +1,9 @@
 {
 	"$schema": "https://openapi.vercel.sh/vercel.json",
 	"regions": ["lhr1"],
-	"crons": [{ "path": "/api/cron/inbox-media", "schedule": "0 3 * * *" }]
+	"crons": [
+		{ "path": "/api/cron/inbox-media", "schedule": "0 3 * * *" },
+		{ "path": "/api/cron/inbox-read/morning", "schedule": "0 3 * * *" },
+		{ "path": "/api/cron/inbox-read/catch-up", "schedule": "0 4 * * *" }
+	]
 }

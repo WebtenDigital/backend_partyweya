@@ -211,3 +211,26 @@ export interface WeekTally {
 }
 export const tallyLine = (t: WeekTally) =>
 	`This week: ${t.runs} read${t.runs === 1 ? '' : 's'}${t.failed ? ` (${t.failed} failed)` : ''} · ${t.inputTokens.toLocaleString('en-GB')} tokens in, ${t.outputTokens.toLocaleString('en-GB')} out · about $${t.costUsd.toFixed(2)} · suggestions: ${t.accepted} accepted, ${t.edited} edited, ${t.dismissed} dismissed, ${t.open} open${t.stale ? `, ${t.stale} stale` : ''}`;
+
+/** The last scheduled read (MorningView from lib/server/suggest/readweek.ts), as the footer says it. */
+export interface MorningLineIn {
+	at: string;
+	read: number;
+	costUsd: number;
+	failed: { phone: string; error: string }[];
+	left: string[];
+	stoppedBy: 'time' | 'cost' | null;
+	error: string | null;
+}
+const atKampala = (iso: string) =>
+	new Date(iso).toLocaleString('en-GB', { timeZone: 'Africa/Kampala', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).replace(',', '');
+export function morningLine(m: MorningLineIn, nameOf: (phone: string) => string = (p) => p): { line: string; failed: boolean; partial: string | null } {
+	const failures = m.failed.map((f) => `${nameOf(f.phone)}: ${f.error}`).join('; ');
+	const partial = m.left.length
+		? `${m.left.length} sender${m.left.length === 1 ? '' : 's'} still unread${m.stoppedBy === 'cost' ? ' — stopped at the $2 cap' : m.stoppedBy === 'time' ? ' — out of time' : ''}`
+		: null;
+	if (m.error || (!m.read && m.failed.length)) return { line: `Morning read failed — Read replies to retry · ${m.error ?? failures}`, failed: true, partial };
+	if (!m.read && !partial) return { line: 'Morning read · nothing new', failed: false, partial: null };
+	const line = `Morning read · ${atKampala(m.at)} · ${m.read} sender${m.read === 1 ? '' : 's'} · $${m.costUsd.toFixed(2)}`;
+	return { line: failures ? `${line} · couldn’t read ${failures}` : line, failed: !!failures, partial };
+}

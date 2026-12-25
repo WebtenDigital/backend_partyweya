@@ -951,9 +951,45 @@ model InboxSuggestionRun {
   error            String? //           the run failed: "Couldn't read — retry"
   startedAt        DateTime          @default(now())
   finishedAt       DateTime?
+  trigger          ReadTrigger? //      what started it; null on runs from before this was kept (all the button)
+  batch            InboxReadBatch?   @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  batchId          String? //           the scheduled batch it was read in
   suggestions      InboxSuggestion[]
 
   @@index([week, contactPhone])
+  @@index([batchId])
+}
+
+/// What started a read: the "Read replies" button, a block's Re-read, the
+/// morning cron, or (2b) a "review" sent on WhatsApp.
+enum ReadTrigger {
+  BUTTON
+  REREAD
+  SCHEDULED
+  WHATSAPP
+}
+
+/// One scheduled read of a week (the morning run or its catch-up): who was
+/// due, read, failed and left, what it cost, and why it stopped early. Its
+/// slot ("morning:2026-12-28") is unique, so a cron Vercel delivers twice
+/// can't start a second batch. Suggestions only — never the register.
+model InboxReadBatch {
+  id         String               @id @default(cuid())
+  slot       String?              @unique // job:Kampala day — one per job per day; null for unscheduled reads
+  week       DateTime             @db.Date // the Monday
+  trigger    ReadTrigger
+  startedAt  DateTime             @default(now())
+  finishedAt DateTime?
+  due        Int                  @default(0)
+  read       Int                  @default(0)
+  failed     Int                  @default(0)
+  left       String[]             @default([]) // the phones not reached: time, cost, or a 429 / timeout after its retry
+  costUsd    Float                @default(0)
+  stoppedBy  String? //              'time' | 'cost' — why it stopped before the last sender
+  error      String? //              the batch itself failed
+  runs       InboxSuggestionRun[]
+
+  @@index([week, startedAt])
 }
 
 model InboxSuggestion {

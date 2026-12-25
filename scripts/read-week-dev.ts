@@ -9,7 +9,8 @@
 import { refuseProduction } from './not-production.mjs';
 import { prisma } from '../src/lib/server/prisma.ts';
 import { liveReader } from '../src/lib/server/suggest/live.ts';
-import { readAll, readers, readSender, weekTally, type ReadResult } from '../src/lib/server/suggest/run.ts';
+import { readers, readSender, weekTally, type ReadResult } from '../src/lib/server/suggest/run.ts';
+import { readAll } from '../src/lib/server/suggest/readweek.ts';
 
 refuseProduction({ DATABASE_URL: process.env.DATABASE_URL, DIRECT_URL: process.env.DIRECT_URL, PUBLIC_SUPABASE_URL: process.env.PUBLIC_SUPABASE_URL });
 if (process.env.PW_ALLOW_PRODUCTION) {

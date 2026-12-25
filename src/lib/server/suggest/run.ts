@@ -248,10 +248,29 @@ const tokensOf = (u: Anthropic.Beta.BetaUsage): Tokens => ({
 });
 const add = (a: Tokens, b: Tokens): Tokens => ({ input: a.input + b.input, output: a.output + b.output, cacheRead: a.cacheRead + b.cacheRead, cacheWrite: a.cacheWrite + b.cacheWrite });
 
-export type ReadResult = { phone: string; name: string; ok: true; runId: string; suggestions: number; notes: number; costUsd: number } | { phone: string; name: string; ok: false; runId: string; error: string };
+export type ReadResult = { phone: string; name: string; ok: true; runId: string; suggestions: number; notes: number; costUsd: number } | { phone: string; name: string; ok: false; runId: string; error: string; costUsd: number };
+
+/** What started a read, and the batch it belongs to (scheduled reads only). */
+export type ReadTriggerName = 'BUTTON' | 'REREAD' | 'SCHEDULED' | 'WHATSAPP';
+export interface ReadOptions {
+	trigger?: ReadTriggerName;
+	batchId?: string;
+	/** A batch handles rate limits and timeouts itself: rethrow them as Transient, recording nothing. */
+	transient?: 'throw';
+}
+
+/** A 429, an overloaded API, or a call cut off by its timeout: worth one retry, then left for later — not a failed read. */
+export class Transient extends Error {}
+export function isTransient(e: unknown) {
+	const err = e as { status?: number; name?: string; error?: { error?: { type?: string } }; message?: string } | null;
+	if (!err) return false;
+	if (err.status === 429 || err.status === 529 || err.status === 503) return true;
+	if (err.error?.error?.type === 'overloaded_error' || err.error?.error?.type === 'rate_limit_error') return true;
+	return err.name === 'APIConnectionTimeoutError' || /timed? ?out/i.test(err.message ?? '');
+}
 
 /** Read one sender's week: one call (one retry if no tool call came back), checked, stored. */
-export async function readSender(week: string, phone: string, deps: ReadDeps): Promise<ReadResult> {
+export async function readSender(week: string, phone: string, deps: ReadDeps, opts: ReadOptions = {}): Promise<ReadResult> {
 	const now = deps.now ?? (() => new Date());
 	const started = now();
 	const [reader] = await readers(week, deps.db, phone);
@@ -286,6 +305,8 @@ export async function readSender(week: string, phone: string, deps: ReadDeps): P
 			const one = unifyNewVenues(checked.kept, earlier);
 			checked = { kept: one.kept, notes: [...checked.notes, ...one.notes] };
 		} catch (e) {
+			// A batch retries these itself and, failing that, leaves the sender for later: nothing recorded here.
+			if (opts.transient === 'throw' && isTransient(e)) throw new Transient(e instanceof Error ? e.message.slice(0, 300) : 'rate limited');
 			// Never the key, never the request: the error's own words, short.
 			error = e instanceof NoAnswer ? e.message : e instanceof Error ? `${e.name}: ${e.message}`.slice(0, 300) : 'the read failed';
 		}
@@ -311,7 +332,9 @@ export async function readSender(week: string, phone: string, deps: ReadDeps): P
 				mediaOmitted: built.omitted,
 				error,
 				startedAt: started,
-				finishedAt: now()
+				finishedAt: now(),
+				trigger: opts.trigger ?? 'BUTTON',
+				batchId: opts.batchId ?? null
 			}
 		});
 		if (error) return r; // the last suggestions stay as they were
@@ -336,25 +359,8 @@ export async function readSender(week: string, phone: string, deps: ReadDeps): P
 		return r;
 	});
 	return error
-		? { phone, name: reader.name, ok: false, runId: run.id, error }
+		? { phone, name: reader.name, ok: false, runId: run.id, error, costUsd: cost }
 		: { phone, name: reader.name, ok: true, runId: run.id, suggestions: checked.kept.length, notes: notes.length, costUsd: cost };
-}
-
-/** "Read replies" without a browser (a script, a cron): every sender due, one after another; one failing never stops the rest. */
-export async function readAll(week: string, deps: ReadDeps, onEach?: (r: ReadResult) => void) {
-	const due = await toRead(week, deps.db);
-	const results: ReadResult[] = [];
-	for (const s of due) {
-		let r: ReadResult;
-		try {
-			r = await readSender(week, s.phone, deps);
-		} catch (e) {
-			r = { phone: s.phone, name: s.name, ok: false, runId: '', error: e instanceof Error ? e.message.slice(0, 300) : 'the read failed' };
-		}
-		results.push(r);
-		onEach?.(r);
-	}
-	return results;
 }
 
 // ─── On the page ─────────────────────────────────────────────────────────

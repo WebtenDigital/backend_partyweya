@@ -336,6 +336,33 @@ export async function seedCases(db: Tx): Promise<Seeded> {
 	return out;
 }
 
+/**
+ * For the tests only, inside their rolled-back transaction: clears the dated
+ * rows already on the dates the cases bill (the register's, not the seed's),
+ * so each case starts from its standing night as the seed describes it. A
+ * leftover from trying things by hand on dev (an Apply that confirmed a time,
+ * say) would otherwise change what the read is expected to suggest. Never
+ * call it outside a transaction that's rolled back: it deletes register rows.
+ */
+export async function resetBilledDates(db: Tx) {
+	const ids: string[] = [];
+	for (const c of CASES)
+		for (const [, venueName, isoDay] of c.billed ?? []) {
+			const venue = await findVenue(db, venueName);
+			if (!venue) continue;
+			const rows = await db.occurrence.findMany({ where: { venueId: venue.id, date: new Date(`${day(isoDay - 1)}T00:00:00Z`), id: { not: { startsWith: 'seed-s2-' } } }, select: { id: true } });
+			ids.push(...rows.map((r) => r.id));
+		}
+	if (!ids.length) return [];
+	// What points at them without cascading goes first; prices, perks, visits and reminders cascade.
+	await db.inboxSuggestion.deleteMany({ where: { occurrenceId: { in: ids } } });
+	await db.inboxSettlement.deleteMany({ where: { occurrenceId: { in: ids } } });
+	await db.dateOff.deleteMany({ where: { occurrenceId: { in: ids } } });
+	await db.publication.deleteMany({ where: { occurrenceId: { in: ids } } });
+	await db.occurrence.deleteMany({ where: { id: { in: ids } } });
+	return ids;
+}
+
 /** Takes away everything seedCases made (and what the cases' reads and applies left), nothing else. */
 export async function clearCases(db: Tx) {
 	const phones = [...SEED_PHONES];

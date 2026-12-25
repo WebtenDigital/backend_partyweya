@@ -8,7 +8,7 @@
 	import WeekPanel from '#lib/components/WeekPanel.svelte';
 	import MediaView from '#lib/components/MediaView.svelte';
 	import { addDays, shortDate } from '#lib/build/week.js';
-	import { chip, tallyLine, type SuggestionView } from '#lib/inbox/suggest.js';
+	import { chip, morningLine, tallyLine, type SuggestionView } from '#lib/inbox/suggest.js';
 	import { viewOf } from '#lib/inbox/media.js';
 	import { invalidateAll } from '$app/navigation';
 	import type { PageProps } from './$types';
@@ -27,10 +27,10 @@
 	let readingAll = $state(false);
 	let readError = $state<string | null>(null);
 
-	async function readOne(phone: string): Promise<{ ok: boolean; line: string }> {
+	async function readOne(phone: string, reread = false): Promise<{ ok: boolean; line: string }> {
 		status[phone] = 'reading';
 		try {
-			const res = await fetch('/inbox/week/read', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ week: data.week, phone }) });
+			const res = await fetch('/inbox/week/read', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ week: data.week, phone, reread }) });
 			const r = await res.json();
 			status[phone] = r.ok ? 'done' : 'failed';
 			return r.ok
@@ -68,12 +68,15 @@
 			? {
 					status,
 					reread: async (phone: string) => {
-						await readOne(phone);
+						await readOne(phone, true);
 						await invalidateAll();
 					}
 				}
 			: null
 	);
+	const senderName = (phone: string) =>
+		data.blocks.find((b) => b.sender.phone === phone)?.sender.name ?? data.collectorBlocks.find((c) => c.phone === phone)?.name ?? 'a sender';
+	const morning = $derived(data.morning ? morningLine(data.morning, senderName) : null);
 	const flyerSuggestions = (phone: string, messageId: string): SuggestionView[] =>
 		(data.suggestions[phone] ?? []).filter((s) => s.action === 'FLYER_LEAD' && s.payload.flyerMessageId === messageId);
 	function openPrefilled(phone: string, m: (typeof data.collectorBlocks)[number]['flyers'][number], s: SuggestionView) {
@@ -210,6 +213,16 @@
 			</section>
 		{/each}
 
+		{#if morning}
+			<!-- The last scheduled read (the 06:00 cron and its catch-up) — suggestions only, like the button. -->
+			<div class="flex flex-wrap items-center gap-3 border-t border-line pt-3 font-mono text-[11px]">
+				<p class={morning.failed ? 'text-energy' : 'text-dim'}>{morning.line}</p>
+				{#if morning.partial}
+					<p class="text-social">{morning.partial}</p>
+					{#if data.reading}<button type="button" class="btn h-8 text-xs" disabled={readingAll} onclick={readAll}>{readingAll ? 'Reading…' : 'Read replies'}</button>{/if}
+				{/if}
+			</div>
+		{/if}
 		{#if data.tally.runs}<p class="border-t border-line pt-3 font-mono text-[11px] text-dim">{tallyLine(data.tally)}</p>{/if}
 	</main>
 </div>

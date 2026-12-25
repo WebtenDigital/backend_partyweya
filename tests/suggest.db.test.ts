@@ -10,13 +10,14 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import type Anthropic from '@anthropic-ai/sdk';
 import { createPrisma, type Tx } from '../src/lib/server/db.ts';
-import { readSender, readAll, toRead, weekSuggestions, weekTally, dismissSuggestion, type MessagesApi, type ReadDeps } from '../src/lib/server/suggest/run.ts';
+import { readSender, toRead, weekSuggestions, weekTally, dismissSuggestion, type MessagesApi, type ReadDeps } from '../src/lib/server/suggest/run.ts';
+import { readAll, readWeek } from '../src/lib/server/suggest/readweek.ts';
 import type { RawOutput, RawSuggestion } from '../src/lib/server/suggest/schema.ts';
 import { applyBlock, addNight, type AddInput } from '../src/lib/server/weekreview.ts';
 import { leadFromFlyer, type FlyerInput } from '../src/lib/server/flyer.ts';
 import { choiceFrom, preTicked, type SuggestPayload } from '../src/lib/inbox/suggest.ts';
 import type { FileStore } from '../src/lib/server/storage.ts';
-import { seedCases, clearCases, PHONE, WEEK, type Seeded } from '../scripts/inbox-cases.ts';
+import { seedCases, clearCases, resetBilledDates, PHONE, WEEK, type Seeded } from '../scripts/inbox-cases.ts';
 import { use, reset, disconnect, prisma as appPrisma } from './support/prisma.ts';
 import { guard } from './support/guard.ts';
 
@@ -35,6 +36,7 @@ async function rolledBack(fn: (tx: Tx, seeded: Seeded) => Promise<void>) {
 				use(tx);
 				try {
 					await clearCases(tx); // the dev seed, if it's there — it comes back with the rollback
+					await resetBilledDates(tx); // the cases' dates as the seed describes them, whatever's been tried on dev — rolled back too
 					await fn(tx, await seedCases(tx));
 				} finally {
 					reset();
