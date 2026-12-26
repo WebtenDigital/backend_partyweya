@@ -7,7 +7,8 @@
 // - takes its slot ("morning:2026-12-28") first. The slot is unique, so a cron
 //   Vercel delivers twice exits on the second copy without reading anyone.
 // - reads only senders with messages newer than their last read (toRead), each
-//   at most once, three at a time on the one Prisma client.
+//   at most once: the first alone (so the shared prompt is cached for the
+//   rest), then three at a time on the one Prisma client.
 // - starts no sender past its time budget, and none whose worst case would
 //   take the batch's estimated cost past the cap. Those are "left", along with
 //   any sender still hitting a 429, an overloaded API or a timeout after one
@@ -21,7 +22,7 @@ import { readSender, toRead, Transient, type ReadDeps, type ReadResult, type Rea
 
 const asDate = (d: string) => new Date(`${d}T00:00:00Z`);
 
-/** A scheduled batch's limits inside the 300 s Hobby allows: no sender starts after 150 s, a call is cut at 120 s, a retry must fit by 280 s; $2 at most; three at a time. */
+/** A scheduled batch's limits inside the 300 s Hobby allows: no sender starts after 150 s, a call is cut at 120 s, a retry must fit by 280 s; $2 at most; the first alone, then three at a time. */
 export const SCHEDULED = { budget: { startByMs: 150_000, stopByMs: 280_000, callMs: 120_000 }, costCapUsd: 2, concurrency: 3, backoffMs: 5_000 };
 
 /** A sender's worst case: a large input (the venue list, the week's messages, 8 flyers) and every output token allowed. */
@@ -103,8 +104,8 @@ export async function readWeek(o: WeekReadOptions, deps: ReadDeps): Promise<Week
 			}
 		};
 
-		const worker = async () => {
-			while (queue.length && !stoppedBy) {
+		const worker = async (limit = Infinity) => {
+			for (let taken = 0; queue.length && !stoppedBy && taken < limit; taken++) {
 				if (o.budget && elapsed() > o.budget.startByMs) stoppedBy = 'time';
 				else if (o.costCapUsd != null && spent + reserved + worst > o.costCapUsd) stoppedBy = 'cost';
 				if (stoppedBy) break;
@@ -123,7 +124,11 @@ export async function readWeek(o: WeekReadOptions, deps: ReadDeps): Promise<Week
 				}
 			}
 		};
-		await Promise.all(Array.from({ length: Math.max(1, Math.min(o.concurrency ?? 1, queue.length)) }, worker));
+		// The first sender alone: its request writes the shared prefix (the prompt and the venue list) to the
+		// cache, so the rest read it at a tenth of the price instead of each writing it again. Then n at a time.
+		const width = Math.max(1, Math.min(o.concurrency ?? 1, queue.length));
+		if (width > 1) await worker(1);
+		await Promise.all(Array.from({ length: Math.max(1, Math.min(width, queue.length)) }, () => worker()));
 		left.push(...queue.map((s) => s.phone));
 
 		let cost = spent;
@@ -156,10 +161,13 @@ export async function readAll(week: string, deps: ReadDeps, onEach?: (r: ReadRes
 	return (await readWeek({ week, trigger: 'BUTTON', onEach }, deps)).results;
 }
 
-// ─── On the page: the last morning read ─────────────────────────────────
+// ─── On the page: the last reads, one line each ─────────────────────────
+
+export type FooterKind = 'morning' | 'catch-up' | 'whatsapp';
 
 export interface MorningView {
-	at: string; //           when the day's first scheduled batch started
+	kind?: FooterKind;
+	at: string; //           when the batch started
 	read: number;
 	costUsd: number;
 	failed: { phone: string; error: string }[]; // read and failed, with no good read of them since
@@ -168,36 +176,39 @@ export interface MorningView {
 	error: string | null; // the batch itself failed
 }
 
-const kampalaDay = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'Africa/Kampala' });
-
-/** The latest day's scheduled batches for the week (the morning run and its catch-up), as one footer line. */
-export async function morningRead(week: string, db: Tx): Promise<MorningView | null> {
-	const batches = await db.inboxReadBatch.findMany({
-		where: { week: asDate(week), trigger: 'SCHEDULED' },
-		orderBy: { startedAt: 'desc' },
-		take: 6,
-		include: { runs: { select: { contactPhone: true, error: true, startedAt: true } } }
-	});
-	if (!batches.length) return null;
-	const day = kampalaDay(batches[0].startedAt);
-	const today = batches.filter((b) => kampalaDay(b.startedAt) === day).reverse();
-	const latest = today.at(-1)!;
-	// Anyone read since (by the button, or the catch-up) no longer counts as failed or left.
-	const phones = [...new Set([...today.flatMap((b) => b.runs.map((r) => r.contactPhone)), ...latest.left])];
+/**
+ * The footer: the latest day's morning batch and its catch-up (each its own
+ * line), and the latest WhatsApp review of the week. A sender read since (by
+ * the button, the catch-up, a review) no longer counts as failed or left.
+ */
+export async function footerReads(week: string, db: Tx): Promise<(MorningView & { kind: FooterKind })[]> {
+	const include = { runs: { select: { contactPhone: true, error: true, startedAt: true } } } as const;
+	const [latest, whatsapp] = await Promise.all([
+		db.inboxReadBatch.findFirst({ where: { week: asDate(week), trigger: 'SCHEDULED', slot: { not: null } }, orderBy: { startedAt: 'desc' }, select: { slot: true } }),
+		db.inboxReadBatch.findFirst({ where: { week: asDate(week), trigger: 'WHATSAPP' }, orderBy: { startedAt: 'desc' }, include })
+	]);
+	const day = latest?.slot?.split(':')[1];
+	const scheduled = day ? await db.inboxReadBatch.findMany({ where: { slot: { in: [`morning:${day}`, `catch-up:${day}`] } }, include }) : [];
+	const shown = [
+		...(['morning', 'catch-up'] as const).flatMap((kind) => scheduled.filter((b) => b.slot === `${kind}:${day}`).map((b) => ({ kind, b }))),
+		...(whatsapp ? [{ kind: 'whatsapp' as const, b: whatsapp }] : [])
+	];
+	if (!shown.length) return [];
+	const first = new Date(Math.min(...shown.map((x) => x.b.startedAt.getTime())));
+	const phones = [...new Set(shown.flatMap(({ b }) => [...b.runs.map((r) => r.contactPhone), ...b.left]))];
 	const later = await db.inboxSuggestionRun.findMany({
-		where: { week: asDate(week), contactPhone: { in: phones }, error: null, startedAt: { gte: today[0].startedAt } },
+		where: { week: asDate(week), contactPhone: { in: phones }, error: null, startedAt: { gte: first } },
 		select: { contactPhone: true, startedAt: true }
 	});
 	const readSince = (phone: string, at: Date) => later.some((r) => r.contactPhone === phone && r.startedAt > at);
-	const failed = new Map<string, { phone: string; error: string }>();
-	for (const b of today) for (const r of b.runs) if (r.error && !readSince(r.contactPhone, r.startedAt)) failed.set(r.contactPhone, { phone: r.contactPhone, error: r.error });
-	return {
-		at: today[0].startedAt.toISOString(),
-		read: today.reduce((n, b) => n + b.read, 0),
-		costUsd: today.reduce((n, b) => n + b.costUsd, 0),
-		failed: [...failed.values()],
-		left: latest.left.filter((p) => !readSince(p, latest.startedAt)),
-		stoppedBy: (latest.stoppedBy as 'time' | 'cost' | null) ?? null,
-		error: today.find((b) => b.error)?.error ?? null
-	};
+	return shown.map(({ kind, b }) => ({
+		kind,
+		at: b.startedAt.toISOString(),
+		read: b.read,
+		costUsd: b.costUsd,
+		failed: [...new Map(b.runs.filter((r) => r.error && !readSince(r.contactPhone, r.startedAt)).map((r) => [r.contactPhone, { phone: r.contactPhone, error: r.error! }])).values()],
+		left: b.left.filter((p) => !readSince(p, b.startedAt)),
+		stoppedBy: (b.stoppedBy as 'time' | 'cost' | null) ?? null,
+		error: b.error
+	}));
 }

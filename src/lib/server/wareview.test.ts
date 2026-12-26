@@ -8,6 +8,7 @@ import { parseEvent, type ParsedMessage } from '../inbox/parse.ts';
 import type { InboxStore } from '../inbox/ingest.ts';
 import { APPLY_TITLE, appliedText, applyButtonId, batchOfButton, commandOf, isReviewText, showsApply, summaryText } from '../inbox/wa-review.ts';
 import { telnyxBody, telnyxSender } from './whatsapp.ts';
+import { readingWeek } from '../build/week.ts';
 import { handleTelnyx, type CommandIn } from './telnyx-webhook.ts';
 
 const ME = '+256700000001';
@@ -151,4 +152,16 @@ test('the webhook: a command that fails to start is logged; the reply is still a
 	});
 	assert.equal(reply.status, 200);
 	assert.match(String(lines[0][0]), /command not started/);
+});
+
+test('the week a read is for: the one containing today; on a Sunday from 12:00 Kampala, the coming one', () => {
+	const at = (iso: string) => readingWeek(new Date(iso));
+	assert.equal(at('2026-12-21T00:00:00+03:00'), '2026-12-21'); // Monday, first minute
+	assert.equal(at('2026-12-26T23:59:00+03:00'), '2026-12-21'); // Saturday night
+	assert.equal(at('2026-12-27T06:30:00+03:00'), '2026-12-21'); // Sunday's morning job
+	assert.equal(at('2026-12-27T11:59:59+03:00'), '2026-12-21');
+	assert.equal(at('2026-12-27T12:00:00+03:00'), '2026-12-28'); // Sunday from noon: the coming week
+	assert.equal(at('2026-12-27T23:59:00+03:00'), '2026-12-28');
+	assert.equal(at('2026-12-27T09:30:00Z'), '2026-12-28'); // 12:30 in Kampala, given in UTC
+	assert.equal(at('2027-01-03T13:00:00+03:00'), '2027-01-04'); // across the year
 });

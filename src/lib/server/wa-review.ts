@@ -30,9 +30,8 @@ import {
 	type ReadOutcome,
 	type Waiting
 } from '../inbox/wa-review.js';
-import { kampalaToday } from '../build/week.js';
+import { readingWeek } from '../build/week.js';
 import { dayLabel } from '../build/search.js';
-import { mondayOf } from '../build/add.js';
 
 export interface ReviewDeps {
 	send: WhatsAppSend;
@@ -106,7 +105,7 @@ function outcomeOf(r: Awaited<ReturnType<typeof readWeek>>): ReadOutcome | null 
 export async function runReview(d: ReviewDeps, messageId: string) {
 	const db = d.db ?? prisma;
 	const now = d.now ?? (() => new Date());
-	const week = mondayOf(kampalaToday(now()));
+	const week = readingWeek(now()); // Sunday from 12:00: the coming week
 	const say = (m: Outbound) => sendAndStore(db, d.send, d.reviewPhone, m, now());
 	try {
 		// Nobody due: no "Reading replies…", only the answer.

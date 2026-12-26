@@ -17,6 +17,8 @@ import { dbStore } from '../src/lib/server/inbox.ts';
 import { runApply, runReview, type ReviewDeps } from '../src/lib/server/wa-review.ts';
 import { applyBlock, loadReview } from '../src/lib/server/weekreview.ts';
 import { ALREADY_APPLIED, OUT_OF_DATE, READING } from '../src/lib/inbox/wa-review.ts';
+import { footerReads } from '../src/lib/server/suggest/readweek.ts';
+import { morningLine } from '../src/lib/inbox/suggest.ts';
 import type { Outbound } from '../src/lib/server/whatsapp.ts';
 import type { FileStore } from '../src/lib/server/storage.ts';
 import { seedCases, clearCases, resetBilledDates, PHONE, WEEK, type Seeded } from '../scripts/inbox-cases.ts';
@@ -137,7 +139,7 @@ function fakeWhatsApp() {
 }
 
 /** Everything one test needs: the review's deps over the fakes, and the webhook, signed and delivered for real. */
-function rig(seeded: Seeded, o: { failApi?: boolean; reader?: () => ReadDeps; apply?: ReviewDeps['apply'] } = {}) {
+function rig(seeded: Seeded, o: { failApi?: boolean; reader?: () => ReadDeps; apply?: ReviewDeps['apply']; now?: Date } = {}) {
 	const api = fakeApi(o.failApi);
 	const wa = fakeWhatsApp();
 	const d: ReviewDeps = {
@@ -146,7 +148,7 @@ function rig(seeded: Seeded, o: { failApi?: boolean; reader?: () => ReadDeps; ap
 		reviewPhone: ME,
 		link: (w) => `https://backend.example/inbox/week?week=${w}`,
 		db: appPrisma as never,
-		now: () => NOW,
+		now: () => o.now ?? NOW,
 		read: { sleep: async () => {} },
 		apply: o.apply
 	};
@@ -237,8 +239,10 @@ test('1 "review" from my number: "Reading replies…", one read (WHATSAPP), a su
 		// Both replies stored in my thread as the system's.
 		const out = await tx.inboxMessage.findMany({ where: { contactPhone: ME, direction: 'OUT_SYSTEM' }, orderBy: { createdAt: 'asc' } });
 		assert.deepEqual(out.map((m) => m.text), [READING, `${r.wa.sent[1].text}\n[Apply plain confirms]`]);
-		// The footer counts it with the others.
+		// The footer counts it with the others, and gives it its own line.
 		assert.ok((await weekTally(WEEK, tx)).runs >= 2);
+		const line = (await footerReads(WEEK, tx)).find((v) => v.kind === 'whatsapp');
+		assert.match(morningLine(line!).line, /^WhatsApp review · \w{3} \d\d:\d\d · 2 senders · \$\d+\.\d\d$/);
 	}));
 
 test('2 "Review " (case, spaces) is a review; "review please" is an ordinary message — stored, no read, nothing sent', () =>
@@ -392,4 +396,16 @@ test('10 a forwarded flyer from my number is stored as today: no command, unrevi
 		const m = await tx.inboxMessage.findFirstOrThrow({ where: { contactPhone: ME, kind: 'IMAGE', caption: 'review this one' } });
 		assert.deepEqual([m.direction, m.command, m.reviewedAt, r.started.length, r.wa.sent.length], ['IN', null, null, 0, 0]);
 		assert.ok((await toRead(WEEK, tx)).some((x) => x.phone === ME), 'my number is due: its flyers are read for leads, as before');
+	}));
+
+test('11 on a Sunday from 12:00 "review" reads the coming week, and its link is that week; before 12:00, the week ending that day', () =>
+	rolledBack(async (tx, seeded) => {
+		const morning = rig(seeded, { now: new Date('2026-12-20T11:59:00+03:00') });
+		await morning.deliver(text('review'));
+		const evening = rig(seeded, { now: new Date('2026-12-20T12:00:00+03:00') });
+		await evening.deliver(text('review'));
+		const [a, b] = await batches(tx);
+		assert.deepEqual([a.week.toISOString().slice(0, 10), b.week.toISOString().slice(0, 10)], ['2026-12-14', WEEK]);
+		assert.match(morning.wa.sent.at(-1)!.text, /\?week=2026-12-14$/);
+		assert.match(evening.wa.sent.at(-1)!.text, /\?week=2026-12-21$/);
 	}));

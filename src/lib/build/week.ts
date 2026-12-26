@@ -178,6 +178,19 @@ export function nextMonday(today: string) {
 	return addDays(today, 7 - dow);
 }
 
+/**
+ * The week a read is for (the WhatsApp review, the morning job and its
+ * catch-up): the one containing today, except on a Sunday from 12:00 in
+ * Kampala, when the bands are answering for the coming week. A week's
+ * window starts the Sunday before, so Sunday's messages are read either way.
+ */
+export function readingWeek(now = new Date()) {
+	const today = kampalaToday(now);
+	const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Kampala', hour: '2-digit', hourCycle: 'h23' }).format(now));
+	const dow = (new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7; // Mon = 0
+	return dow === 6 && hour >= 12 ? addDays(today, 1) : addDays(today, -dow);
+}
+
 export const isMonday = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay() === 1;
 
 // ── assembling the week ─────────────────────────────────────────────────

@@ -76,7 +76,7 @@
 	);
 	const senderName = (phone: string) =>
 		data.blocks.find((b) => b.sender.phone === phone)?.sender.name ?? data.collectorBlocks.find((c) => c.phone === phone)?.name ?? 'a sender';
-	const morning = $derived(data.morning ? morningLine(data.morning, senderName) : null);
+	const reads = $derived(data.reads.map((r) => morningLine(r, senderName)));
 	const flyerSuggestions = (phone: string, messageId: string): SuggestionView[] =>
 		(data.suggestions[phone] ?? []).filter((s) => s.action === 'FLYER_LEAD' && s.payload.flyerMessageId === messageId);
 	function openPrefilled(phone: string, m: (typeof data.collectorBlocks)[number]['flyers'][number], s: SuggestionView) {
@@ -213,14 +213,13 @@
 			</section>
 		{/each}
 
-		{#if morning}
-			<!-- The last scheduled read (the 06:00 cron and its catch-up) — suggestions only, like the button. -->
-			<div class="flex flex-wrap items-center gap-3 border-t border-line pt-3 font-mono text-[11px]">
-				<p class={morning.failed ? 'text-energy' : 'text-dim'}>{morning.line}</p>
-				{#if morning.partial}
-					<p class="text-social">{morning.partial}</p>
-					{#if data.reading}<button type="button" class="btn h-8 text-xs" disabled={readingAll} onclick={readAll}>{readingAll ? 'Reading…' : 'Read replies'}</button>{/if}
-				{/if}
+		{#if reads.length}
+			<!-- The last reads, a line each: the 06:00 cron, its catch-up, the latest WhatsApp review — suggestions only, like the button. -->
+			<div class="flex flex-col gap-1 border-t border-line pt-3 font-mono text-[11px]">
+				{#each reads as r, i (i)}
+					<p class={r.failed ? 'text-energy' : 'text-dim'}>{r.line}{#if r.partial}<span class="text-social"> · {r.partial}</span>{/if}</p>
+				{/each}
+				{#if data.reading && reads.some((r) => r.partial)}<button type="button" class="btn h-8 self-start text-xs" disabled={readingAll} onclick={readAll}>{readingAll ? 'Reading…' : 'Read replies'}</button>{/if}
 			</div>
 		{/if}
 		{#if data.tally.runs}<p class="border-t border-line pt-3 font-mono text-[11px] text-dim">{tallyLine(data.tally)}</p>{/if}
