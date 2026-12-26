@@ -43,6 +43,7 @@ export interface ParsedMessage {
 	caption: string | null;
 	mediaMeta: unknown; //       whatever id / url / mime Telnyx gives — nothing is downloaded
 	refersTo: string | null; //  an edit's or revoke's (or reaction's) original: a Telnyx UUID or a wamid
+	buttonId: string | null; //  a tap on a reply button we sent: the id we gave it (stored as TEXT, its title the text)
 	sentAt: Date; //             the message's own time — what a thread is ordered by
 	receivedAt: Date;
 }
@@ -82,8 +83,8 @@ function firstPhone(v: unknown): string | null {
 const MEDIA: Record<string, Kind> = { image: 'IMAGE', video: 'VIDEO', audio: 'AUDIO', voice: 'VOICE', document: 'DOCUMENT', sticker: 'STICKER' };
 
 /** What the message is, from the coexistence body or the general messaging fields. */
-function readBody(payload: J): Pick<ParsedMessage, 'kind' | 'text' | 'caption' | 'mediaMeta' | 'refersTo'> {
-	const none = { text: null, caption: null, mediaMeta: null, refersTo: null };
+function readBody(payload: J): Pick<ParsedMessage, 'kind' | 'text' | 'caption' | 'mediaMeta' | 'refersTo' | 'buttonId'> {
+	const none = { text: null, caption: null, mediaMeta: null, refersTo: null, buttonId: null };
 	const body = obj(payload.body);
 	const type = str(body?.type);
 	if (body && type) {
@@ -105,6 +106,17 @@ function readBody(payload: J): Pick<ParsedMessage, 'kind' | 'text' | 'caption' |
 			const original = str(part?.original_message_id);
 			const text = str(obj(edited?.text)?.body) ?? str(obj(edited?.[str(edited?.type) ?? ''])?.caption);
 			if (original) return { ...none, kind: 'EDIT', text, refersTo: original };
+		}
+		// A tap on a reply button we sent. Meta's shape, which Telnyx passes through (its own docs give no
+		// sample): interactive.button_reply {id, title}; a template's quick reply is button {payload, text}.
+		if (type === 'interactive') {
+			const reply = obj(part?.button_reply);
+			const id = str(reply?.id);
+			if (id) return { ...none, kind: 'TEXT', text: str(reply?.title) ?? id, buttonId: id };
+		}
+		if (type === 'button') {
+			const id = str(part?.payload);
+			if (id) return { ...none, kind: 'TEXT', text: str(part?.text) ?? id, buttonId: id };
 		}
 		if (type === 'revoke') {
 			const original = str(part?.original_message_id);

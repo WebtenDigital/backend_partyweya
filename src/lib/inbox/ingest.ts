@@ -17,7 +17,7 @@ export interface InboxStore {
 	hasEvent(eventId: string): Promise<boolean>;
 	/** A stored message whose Telnyx id or wamid is `ref`. */
 	findByRef(ref: string): Promise<{ id: string } | null>;
-	insertMessage(m: ParsedMessage & { editsMessageId: string | null; revokesMessageId: string | null; raw: unknown }): Promise<{ id: string }>;
+	insertMessage(m: ParsedMessage & { command?: string | null; editsMessageId: string | null; revokesMessageId: string | null; raw: unknown }): Promise<{ id: string }>;
 	/** Point every waiting edit / revoke whose refersTo is one of `refs` at `originalId`. */
 	linkWaiting(originalId: string, refs: string[]): Promise<void>;
 	insertAccountEvent(a: ParsedAccount & { raw: unknown }): Promise<void>;
@@ -26,7 +26,7 @@ export interface InboxStore {
 export type Outcome = 'stored' | 'duplicate_event' | 'duplicate_message';
 
 /** `stored` hears the new message's id once it's in — for its media, fetched only after the message is safe. */
-export async function ingestMessage(store: InboxStore, m: ParsedMessage, raw: unknown, stored?: (id: string) => void): Promise<Outcome> {
+export async function ingestMessage(store: InboxStore, m: ParsedMessage & { command?: string | null }, raw: unknown, stored?: (id: string) => void): Promise<Outcome> {
 	if (await store.hasEvent(m.eventId)) return 'duplicate_event';
 	for (const ref of [m.messageId, m.wamid]) if (ref && (await store.findByRef(ref))) return 'duplicate_message';
 

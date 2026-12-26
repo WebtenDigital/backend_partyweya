@@ -163,7 +163,7 @@ test('the same job delivered twice: the second exits without reading anyone; the
 		assert.equal(await tx.inboxReadBatch.count({ where: { slot: 'morning:2026-12-28' } }), 1);
 		// The catch-up has its own slot: it runs, and reads the one who wrote since.
 		const catchUp = fakeApi();
-		const c = await readWeek(scheduled('catch-up:2026-12-28', { after: 'morning:2026-12-28' }), clocked(catchUp.api));
+		const c = await readWeek(scheduled('catch-up:2026-12-28', { after: 'morning:2026-12-28' }), deps(seeded, catchUp.api));
 		assert.equal(c.status, 'done');
 		assert.deepEqual(catchUp.calls, ['Zawee Band']);
 		const twice = fakeApi();

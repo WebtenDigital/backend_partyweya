@@ -43,6 +43,22 @@ export const variables = defineEnvVars({
 		description: 'The Claude model that reads the week’s replies. Default claude-sonnet-5-5.',
 		schema: (value: string | undefined) => value?.trim() || 'claude-sonnet-5-5'
 	},
+	REVIEW_PHONE: {
+		description: 'The one number (E.164) whose WhatsApp "review" starts a read and whose [Apply plain confirms] tap applies. Optional: without it no message is a command.',
+		schema: (value: string | undefined) => value?.trim() ?? ''
+	},
+	TELNYX_API_KEY: {
+		description: 'Telnyx API key, server only: the WhatsApp review’s replies (POST /v2/messages/whatsapp). Optional: without it the review never starts.',
+		schema: (value: string | undefined) => value?.trim() ?? ''
+	},
+	WHATSAPP_FROM: {
+		description: 'The PartyWeya WhatsApp number (E.164) the review’s replies are sent from. Optional: without it the review never starts.',
+		schema: (value: string | undefined) => value?.trim() ?? ''
+	},
+	TELNYX_MESSAGING_PROFILE_ID: {
+		description: 'The Telnyx messaging profile the WhatsApp number is on — sent with each reply when set (Telnyx requires it for a number not bought from Telnyx). Optional.',
+		schema: (value: string | undefined) => value?.trim() ?? ''
+	},
 	SESSION_SECRET: {
 		description: 'HMAC key for the session cookie; rotate it to log everyone out',
 		schema: required('SESSION_SECRET', 32)

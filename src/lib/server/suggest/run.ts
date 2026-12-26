@@ -61,7 +61,8 @@ export async function readers(week: string, db: Tx, phone?: string): Promise<Rea
 		loadReview(week, phone ? { phone } : {}, db),
 		db.inboxContact.findMany({ where: { collector: true, ignored: false, ...(phone && { phone }) }, select: { phone: true, label: true, person: true } }),
 		db.inboxMessage.findMany({
-			where: { direction: 'IN', sentAt: { gte: from, lt: to }, ...(phone && { contactPhone: phone }) },
+			// A command ("review", a button tap) is nobody's word: it never makes its number due.
+			where: { direction: 'IN', command: null, sentAt: { gte: from, lt: to }, ...(phone && { contactPhone: phone }) },
 			select: { id: true, contactPhone: true, sentAt: true },
 			orderBy: { sentAt: 'desc' }
 		})
@@ -123,7 +124,8 @@ export async function inputFor(week: string, reader: Reader, deps: Pick<ReadDeps
 	const { from, to } = weekWindow(week);
 	const [rows, venues] = await Promise.all([
 		deps.db.inboxMessage.findMany({
-			where: { contactPhone: reader.phone, sentAt: { gte: from, lt: to } },
+			// Neither a command nor the system's own replies are part of what anyone said.
+			where: { contactPhone: reader.phone, sentAt: { gte: from, lt: to }, command: null, direction: { not: 'OUT_SYSTEM' } },
 			select: {
 				id: true,
 				kind: true,
@@ -378,7 +380,7 @@ export async function weekSuggestions(week: string, db: Tx, phones?: string[]) {
 	const runs = await latestRuns(week, db, phones);
 	const newest = await db.inboxMessage.groupBy({
 		by: ['contactPhone'],
-		where: { direction: 'IN', sentAt: { gte: from, lt: to }, contactPhone: { in: [...runs.keys()] } },
+		where: { direction: 'IN', command: null, sentAt: { gte: from, lt: to }, contactPhone: { in: [...runs.keys()] } },
 		_max: { sentAt: true }
 	});
 	const lastIn = new Map(newest.map((n) => [n.contactPhone, n._max.sentAt]));

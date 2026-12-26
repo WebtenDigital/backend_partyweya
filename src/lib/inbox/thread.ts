@@ -9,7 +9,7 @@ import type { MediaRow } from './media.js';
 export interface Row {
 	id: string;
 	kind: string;
-	direction: 'IN' | 'OUT_ECHO';
+	direction: 'IN' | 'OUT_ECHO' | 'OUT_SYSTEM';
 	text: string | null;
 	caption: string | null;
 	sentAt: Date | string;

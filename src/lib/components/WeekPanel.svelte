@@ -9,7 +9,7 @@
 		deleted: boolean;
 		orphan: boolean;
 	};
-	export type PanelBlock = { sender: Sender; rows: PanelRow[]; messages: PanelMessage[]; lastAt: string; settled: boolean };
+	export type PanelBlock = { sender: Sender; rows: PanelRow[]; messages: PanelMessage[]; lastAt: string; settled: boolean; whatsapp?: { n: number; at: string } | null };
 </script>
 
 <script lang="ts">
@@ -165,12 +165,14 @@
 	type Update = (o?: { reset?: boolean; navigate?: boolean }) => Promise<void>;
 	// What the last Apply wrote on each block ("Applied 4 · 21:12"); an applied block's nights fold
 	// away until opened again. Kept by phone, so a reload of the week doesn't lose them.
-	let applied = $state<Record<string, { n: number; at: string }>>({});
+	let applied = $state<Record<string, { n: number; at: string; via?: string }>>({});
+	// An Apply from WhatsApp ([Apply plain confirms]) reads like one made here — until an Apply here, or the sender writes again.
+	const appliedOf = (b: PanelBlock) => applied[b.sender.phone] ?? (b.whatsapp && b.whatsapp.at > b.lastAt ? { ...b.whatsapp, via: 'WhatsApp' } : undefined);
 	let expanded = $state<Record<string, boolean>>({});
 	let applyError = $state<{ phone: string | null; text: string } | null>(null);
 	// Nights that couldn't be written on the last Apply, by row id: the row keeps its choice and says why.
 	let rowErrors = $state<Record<string, string>>({});
-	const folded = (b: PanelBlock) => (applied[b.sender.phone]?.n ?? 0) > 0 && !expanded[b.sender.phone];
+	const folded = (b: PanelBlock) => (appliedOf(b)?.n ?? 0) > 0 && !expanded[b.sender.phone];
 	// Below the state it resets: a $effect.pre's first run is during setup.
 	$effect.pre(() => {
 		const phones = shown.map((b) => b.sender.phone);
@@ -434,7 +436,7 @@
 	{#each shown as b (b.sender.phone)}
 		{@const leadOnly = b.sender.kind === 'venue' && (b.sender.via !== 'contact' || !b.sender.person)}
 		{@const run = reads[b.sender.phone]}
-		{@const done = applied[b.sender.phone]}
+		{@const done = appliedOf(b)}
 		{@const next = nextAfter(b)}
 		<section id={blockId(b.sender.phone)} data-block class="panel grid scroll-mt-20 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] {b.settled ? 'opacity-70' : ''}">
 			<!-- What they said -->
@@ -486,7 +488,7 @@
 				{#if !b.rows.length}<p class="text-sm text-dim">No nights on file this week{b.sender.kind === 'act' ? ' billing this act' : ''}.</p>{/if}
 				{#if done && done.n > 0}
 					<p class="flex flex-wrap items-center gap-x-3 rounded border border-vetted/50 bg-vetted/5 px-2 py-1 text-xs" role="status">
-						<span>✓ Applied {done.n} · {hhmm(done.at)}</span>
+						<span>✓ Applied {done.n} · {hhmm(done.at)}{done.via ? ` · via ${done.via}` : ''}</span>
 						{#if b.rows.length}
 							<button type="button" class="text-chill underline" onclick={() => (expanded[b.sender.phone] = !expanded[b.sender.phone])}>
 								{expanded[b.sender.phone] ? 'hide the nights' : `show the nights (${b.rows.length})`}

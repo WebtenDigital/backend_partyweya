@@ -32,6 +32,9 @@ export const dbStore = (db: Tx = prisma): InboxStore => ({
 				caption: m.caption,
 				mediaMeta: (m.mediaMeta ?? undefined) as never,
 				refersTo: m.refersTo,
+				// A command is stored like any message, marked, and needs no reviewing: it isn't anyone's word on a night.
+				command: m.command ?? null,
+				reviewedAt: m.command ? m.receivedAt : undefined,
 				editsMessageId: m.editsMessageId,
 				revokesMessageId: m.revokesMessageId,
 				sentAt: m.sentAt,
@@ -85,7 +88,7 @@ export interface Thread {
 const previewOf = (m: { kind: string; text: string | null; caption: string | null; direction: string }) => {
 	const body =
 		m.kind === 'TEXT' ? m.text : m.kind === 'VOICE' || m.kind === 'AUDIO' ? '🎙 voice note' : m.kind === 'UNPARSED' ? 'unparsed message' : `${m.kind.toLowerCase()}${m.caption ? `: ${m.caption}` : ''}`;
-	return `${m.direction === 'OUT_ECHO' ? 'You: ' : ''}${body ?? ''}`.slice(0, 140);
+	return `${m.direction === 'OUT_ECHO' ? 'You: ' : m.direction === 'OUT_SYSTEM' ? 'PartyWeya: ' : ''}${body ?? ''}`.slice(0, 140);
 };
 
 /** One thread per contact, newest activity first, filtered. Ignored contacts only under "ignored" (and "all"). */

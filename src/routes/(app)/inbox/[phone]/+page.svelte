@@ -202,10 +202,10 @@
 
 		<ol class="space-y-2">
 			{#each data.messages as s (s.row.id)}
-				{@const ours = s.row.direction === 'OUT_ECHO'}
+				{@const ours = s.row.direction === 'OUT_ECHO' || s.row.direction === 'OUT_SYSTEM'}
 				<li class="flex {ours ? 'justify-end' : 'justify-start'}">
 					<div class="max-w-[85%] space-y-1 rounded-md border px-3 py-2 text-sm {ours ? 'border-chill/40 bg-chill/10' : 'border-line bg-panel'} {s.row.direction === 'IN' && !s.row.reviewedAt ? 'border-l-4 border-l-social' : ''}">
-						<p class="font-mono text-[10px] text-dim">{ours ? 'you, from phone · ' : ''}{time(s.row.sentAt)}{s.edited ? ' · edited' : ''}</p>
+						<p class="font-mono text-[10px] text-dim">{s.row.direction === 'OUT_ECHO' ? 'you, from phone · ' : s.row.direction === 'OUT_SYSTEM' ? 'PartyWeya (system) · ' : ''}{time(s.row.sentAt)}{s.edited ? ' · edited' : ''}</p>
 						{#if s.deleted}
 							<p class="text-dim italic">deleted by sender</p>
 							{#if s.text}<details class="text-xs text-dim"><summary class="cursor-pointer">what it said</summary>{s.text}</details>{/if}

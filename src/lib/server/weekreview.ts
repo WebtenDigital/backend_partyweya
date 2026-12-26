@@ -157,6 +157,13 @@ async function weekSettlements(week: string, db: Tx): Promise<Settlement[]> {
 	}));
 }
 
+/** A sender's nights applied from WhatsApp this week: how many, and the latest. */
+function whatsappApplied(rows: { residencyId: string | null; occurrenceId: string | null; date: Date; appliedAt: Date }[]) {
+	if (!rows.length) return null;
+	const nights = new Set(rows.map((s) => nightKey({ residencyId: s.residencyId, occurrenceId: s.occurrenceId, date: day(s.date) })));
+	return { n: nights.size, at: rows.reduce((t, s) => (s.appliedAt > t ? s.appliedAt : t), rows[0].appliedAt).toISOString() };
+}
+
 /** Every number we have for each act, every name it's billed under, and each venue's numbers. */
 async function numbers(db: Tx) {
 	const [acts, contacts, venues] = await Promise.all([
@@ -189,6 +196,7 @@ export interface Block {
 	messageIds: string[]; //  the IN messages this week: a settlement's evidence
 	lastAt: string;
 	settled: boolean;
+	whatsapp: { n: number; at: string } | null; // applied from WhatsApp this week: its nights, and when
 }
 
 /**
@@ -199,7 +207,7 @@ export interface Block {
  */
 export async function loadReview(week: string, opts: { phone?: string; phones?: string[] } = {}, db: Tx = prisma) {
 	const { from, to } = weekWindow(week);
-	const [messages, index, nights, settlements, book] = await Promise.all([
+	const [messages, index, nights, settlements, book, viaWhatsApp] = await Promise.all([
 		db.inboxMessage.findMany({
 			where: {
 				sentAt: { gte: from, lt: to },
@@ -211,7 +219,8 @@ export async function loadReview(week: string, opts: { phone?: string; phones?: 
 		loadRegister(db),
 		weekNights(week, db),
 		weekSettlements(week, db),
-		numbers(db)
+		numbers(db),
+		db.inboxSettlement.findMany({ where: { week: asDate(week), via: 'WHATSAPP' }, select: { senderPhone: true, residencyId: true, occurrenceId: true, date: true, appliedAt: true } })
 	]);
 	const byPhone = new Map<string, typeof messages>();
 	for (const m of messages) byPhone.set(m.contactPhone, [...(byPhone.get(m.contactPhone) ?? []), m]);
@@ -259,7 +268,8 @@ export async function loadReview(week: string, opts: { phone?: string; phones?: 
 			messages: threadOf(own).map((m) => ({ ...m, row: { ...m.row, sentAt: new Date(m.row.sentAt).toISOString() } })),
 			messageIds: own.filter((m) => m.direction === 'IN').map((m) => m.id),
 			lastAt,
-			settled: blockSettled(rows, sender.phone, settlements)
+			settled: blockSettled(rows, sender.phone, settlements),
+			whatsapp: whatsappApplied(viaWhatsApp.filter((s) => s.senderPhone === sender.phone))
 		};
 	});
 	blocks.sort((a, b) => Number(a.settled) - Number(b.settled) || b.lastAt.localeCompare(a.lastAt));
@@ -305,7 +315,13 @@ function invalidNight(sender: Sender, row: NightRow, p: Planned): string | null 
  * callNote, which puts it on Wednesday's call list. Once every row is settled
  * or left, the sender's messages are marked reviewed.
  */
-export async function applyBlock(week: string, phone: string, choices: Choice[], now = new Date()): Promise<{ written: number; errors: Record<string, string> }> {
+export async function applyBlock(
+	week: string,
+	phone: string,
+	choices: Choice[],
+	now = new Date(),
+	opts: { via?: 'WHATSAPP' } = {}
+): Promise<{ written: number; errors: Record<string, string> }> {
 	const review = await loadReview(week, { phone });
 	const block = review.blocks.find((b) => b.sender.phone === phone);
 	if (!block) throw new Invalid('That sender has nothing to settle this week.');
@@ -390,7 +406,8 @@ export async function applyBlock(week: string, phone: string, choices: Choice[],
 								value: (part.value || s ? { ...(part.value ?? {}), ...(s && { as: partAs(s, partName[part.action], p) }) } : undefined) as never,
 								messageIds: block.messageIds,
 								appliedBy: CALLER_NAME,
-								suggestionId: sid
+								suggestionId: sid,
+								via: opts.via ?? null
 							}
 						});
 					}

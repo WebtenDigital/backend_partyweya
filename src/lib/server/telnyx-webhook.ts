@@ -9,6 +9,14 @@
 import { verifyTelnyx } from './telnyx.js';
 import { parseEvent } from '../inbox/parse.js';
 import { ingestAccount, ingestMessage, type InboxStore, type Outcome } from '../inbox/ingest.js';
+import { commandOf, type Command } from '../inbox/wa-review.js';
+
+/** A command, stored and new: what the route hands to the work that runs after the reply. */
+export interface CommandIn {
+	command: Command;
+	messageId: string; // the stored InboxMessage
+	buttonId: string | null;
+}
 
 export interface Reply {
 	status: number;
@@ -29,6 +37,13 @@ export async function handleTelnyx(o: {
 	/** After a new message is stored: copy its image or document (stage 1c). Its failure never fails the reply. */
 	afterStore?: (messageId: string) => Promise<unknown>;
 	wantsMedia?: (m: { kind: string; mediaMeta: unknown }) => boolean;
+	/** REVIEW_PHONE, E.164: the one number whose "review" (and button taps) are commands. Unset: no commands. */
+	reviewPhone?: string | null;
+	/**
+	 * A new command, once it's stored: started, not awaited — the reply goes back to Telnyx at once
+	 * (it waits 10 s, then retries). A duplicate delivery is never stored twice, so it never starts twice.
+	 */
+	onCommand?: (c: CommandIn) => void;
 	log?: Log;
 	now?: Date;
 }): Promise<Reply> {
@@ -56,14 +71,23 @@ export async function handleTelnyx(o: {
 
 	let outcome: Outcome;
 	let savedId: string | null = null;
+	const command = event.type === 'message' ? commandOf(event, o.reviewPhone ?? null) : null;
 	try {
-		outcome = event.type === 'account' ? await ingestAccount(o.store, event, body) : await ingestMessage(o.store, event, body, (id) => (savedId = id));
+		outcome = event.type === 'account' ? await ingestAccount(o.store, event, body) : await ingestMessage(o.store, { ...event, command }, body, (id) => (savedId = id));
 	} catch (e) {
 		if (isUniqueViolation(e)) outcome = 'duplicate_event';
 		else {
 			// Telnyx tries once more and then drops it: this log line may be the only copy left.
 			log.error('telnyx webhook: store failed', { eventId: event.eventId, eventType: event.eventType, rawBody: o.rawBody, error: e });
 			return { status: 500, body: { error: 'store failed' } };
+		}
+	}
+	// A command, new and stored: handed off before anything slow. Only `stored` — a duplicate never starts it again.
+	if (savedId && command && outcome === 'stored' && o.onCommand && event.type === 'message') {
+		try {
+			o.onCommand({ command, messageId: savedId, buttonId: event.buttonId });
+		} catch (e) {
+			log.error('telnyx webhook: command not started (the message is stored)', { eventId: event.eventId, error: e });
 		}
 	}
 	// The message is safe; now its media. A failure here is recorded (FAILED, retried later) or logged — never a 500.

@@ -715,6 +715,7 @@ model Reminder {
 enum InboxDirection {
   IN //       someone wrote to us (message.received)
   OUT_ECHO // we wrote from the phone app (message.echo) — never fed to any reply logic
+  OUT_SYSTEM // the system wrote, through the Telnyx API (the WhatsApp review's replies): stored as sent, never echoed back
 }
 
 enum InboxKind {
@@ -758,6 +759,7 @@ model InboxMessage {
   raw              Json //                 the whole event, as Telnyx sent it
   reviewedAt       DateTime?
   reviewNote       String?
+  command          String? //              "review" | "apply": a command from REVIEW_PHONE, not a message to read — never makes anyone due, never a flyer or a lead
   media            InboxMedia? //          the stored image / document, if it was one (stage 1c)
   createdAt        DateTime       @default(now())
 
@@ -852,6 +854,7 @@ model InboxSettlement {
   appliedAt    DateTime     @default(now())
   appliedBy    String //                CALLER_NAME
   suggestionId String? //               the InboxSuggestion it came from (stage 2), if any — ACCEPTED as suggested, or EDITED first
+  via          String? //               "WHATSAPP": applied by the [Apply plain confirms] button; null: the web page
 
   @@index([week, senderPhone])
   @@index([occurrenceId])
@@ -987,6 +990,7 @@ model InboxReadBatch {
   costUsd    Float                @default(0)
   stoppedBy  String? //              'time' | 'cost' — why it stopped before the last sender
   error      String? //              the batch itself failed
+  appliedAt  DateTime? //            a WhatsApp review's [Apply plain confirms] was taken: set once, so a second tap applies nothing
   runs       InboxSuggestionRun[]
 
   @@index([week, startedAt])
