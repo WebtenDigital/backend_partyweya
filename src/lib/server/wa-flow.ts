@@ -167,6 +167,8 @@ const senderOf = (c: Ctx, phone: string) => c.data.senders.find((s) => s.phone =
 const openIds = async (c: Ctx, ids: string[]) =>
 	new Set((await c.db.inboxSuggestion.findMany({ where: { id: { in: ids }, status: 'OPEN' }, select: { id: true } })).map((x) => x.id));
 
+const withNotes = (text: string, notes: string[]) => (notes.length ? `${text}\n\n${notes.join('\n')}` : text).slice(0, 1000);
+
 /** Send whatever comes next — skipping what's been settled meanwhile (on the page, or by a newer tap) — or the closing message. */
 async function next(c: Ctx): Promise<void> {
 	while (c.data.queue.length) {
@@ -176,6 +178,13 @@ async function next(c: Ctx): Promise<void> {
 			const open = await openIds(c, s.items.map((x) => x.id));
 			const items = s.items.filter((x) => open.has(x.id));
 			if (!items.length) continue;
+			// One open item: its own question straight away, the sender's notes under it — no sender message.
+			if (items.length === 1) {
+				await save(c);
+				const m = itemMessage(s, items[0]);
+				await ask(c, { kind: 'item', phone: s.phone, suggestionId: items[0].id, text: withNotes(m.text, s.notes), buttons: m.buttons, data: { phone: s.phone, item: items[0] } });
+				return;
+			}
 			const current = { ...s, items };
 			await save(c);
 			await ask(c, { kind: 'sender', phone: s.phone, text: senderText(current), buttons: senderButtons(current), data: { phone: s.phone } });
@@ -301,7 +310,7 @@ async function addLead(c: Ctx, s: FlowSender, item: FlowItem, lead: Lead): Promi
 		await addNight(c.week, s.phone, {
 			venueId: lead.venueId ?? null,
 			newVenue: lead.newVenue ? n.venueAsWritten : null,
-			newVenueLocation: lead.newVenue ? (n.place ?? null) : null,
+			newVenueLocation: lead.newVenue ? (n.location ?? null) : null, // the band's own words, never the matcher's town
 			repeat: n.repeat === 'weekly' ? 'weekly' : 'once',
 			day: n.repeat === 'weekly' ? n.day : null,
 			date: n.repeat === 'weekly' ? null : n.date,

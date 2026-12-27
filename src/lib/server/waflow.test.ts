@@ -29,6 +29,7 @@ import {
 } from '../inbox/wa-flow.ts';
 import type { NightRow } from '../inbox/weekreview.ts';
 import type { SuggestionView } from '../inbox/suggest.ts';
+import { locationSaid } from './suggest/check.ts';
 
 const ME = '+256700000001';
 const NOW = new Date('2026-12-29T07:00:00Z');
@@ -237,4 +238,17 @@ test('close matches for a new venue: a shared distinctive word, never “bar” 
 	assert.deepEqual(venueMatches('Palms Arena', 'Kololo', venues).map((x) => x.id), ['a']);
 	assert.deepEqual(venueMatches('Palms Arena', null, venues).map((x) => x.id).sort(), ['a', 'b']);
 	assert.deepEqual(venueMatches('Mediterraneo', null, venues), []);
+});
+
+test('a new venue’s location is the band’s own words: found in their message and taken from it exactly, or nothing', () => {
+	const said = ['Thursday 31st Palms Arena, Namugongo - off Serwanga Musoke Rd 9pm'];
+	assert.equal(locationSaid('Namugongo - off Serwanga Musoke Rd', said), 'Namugongo - off Serwanga Musoke Rd');
+	assert.equal(locationSaid('namugongo – off serwanga  musoke rd', said), 'Namugongo - off Serwanga Musoke Rd', 'case, spacing and dash style aside: their text');
+	assert.equal(locationSaid('Namugongo - off Serwanga Musoke Rd.', said), 'Namugongo - off Serwanga Musoke Rd', 'a stray full stop at the end');
+	assert.equal(locationSaid('Namugongo', said), 'Namugongo');
+	for (const reworded of ['Namugongo, off Serwanga Musoke Road', 'off Serwanga Musoke Road, Namugongo', 'Namugongo Kira', 'Namugon', 'Serwanga Musoke Rd 9pm Friday'])
+		assert.equal(locationSaid(reworded, said), null, reworded);
+	assert.equal(locationSaid(null, said), null);
+	assert.equal(locationSaid('  ', said), null);
+	assert.equal(locationSaid('Kololo (opposite Acacia Mall)', ['Saturday Sky Lounge, Kololo (opposite Acacia Mall)']), 'Kololo (opposite Acacia Mall)', 'brackets are text, not a pattern');
 });

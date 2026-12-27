@@ -75,13 +75,16 @@ const msg = (t: string, snippet: string) => [...t.slice(0, t.indexOf(snippet)).m
 const flyers = (t: string) => [...t.matchAll(/^(M\d+) · .* · sender: image/gm)].map((x) => x[1]);
 const none = { startTime: null, endTime: null, price: null, lineup: [], offer: null, night: null, flyer: null };
 const s = (o: Partial<RawSuggestion> & Pick<RawSuggestion, 'action'>): RawSuggestion => ({ target: null, confidence: 'LIKELY', reason: 'test', evidence: [], ...o, payload: { ...none, ...(o.payload ?? {}) } });
-const add = (date: string, venueName: string, venueMatch: string | null, o: { place?: string; start?: string; category?: 'LIVE_BAND' } = {}) => ({
+const add = (date: string, venueName: string, venueMatch: string | null, o: { place?: string; location?: string; start?: string; category?: 'LIVE_BAND' } = {}) => ({
 	...none,
 	startTime: o.start ?? null,
-	night: { venueName, venueMatch, venuePlace: o.place ?? null, date, repeat: 'once' as const, name: null, acts: [], category: o.category ?? 'LIVE_BAND' }
+	night: { venueName, venueMatch, venuePlace: o.place ?? null, venueLocation: o.location ?? null, date, repeat: 'once' as const, name: null, acts: [], category: o.category ?? 'LIVE_BAND' }
 });
 const lead = (t: string, ref: string, date: string, venueName: string) =>
 	s({ action: 'FLYER_LEAD', confidence: 'LIKELY', evidence: [ref], payload: { ...none, flyer: ref, night: { venueName, venueMatch: null, venuePlace: null, date, repeat: 'once', name: null, acts: [], category: 'LIVE_BAND' } } });
+
+/** Where the Gang Band said Palms Arena is — word for word, as the model is told to copy it. */
+let GANG_LOCATION = 'Namugongo - off Serwanga Musoke Rd';
 
 function answer(t: string): RawOutput {
 	switch (nameIn(t)) {
@@ -114,7 +117,7 @@ function answer(t: string): RawOutput {
 			const m = msg(t, 'Thursday 31st Palms Arena');
 			return {
 				suggestions: [
-					s({ action: 'ADD', evidence: [m], payload: add('2026-12-31', 'Palms Arena', null, { place: 'Kololo', start: '21:00' }) }),
+					s({ action: 'ADD', evidence: [m], payload: add('2026-12-31', 'Palms Arena', null, { place: 'Namugongo', location: GANG_LOCATION, start: '21:00' }) }),
 					s({ action: 'OFF', confidence: 'UNSURE', target: night(t, '2026-12-31', 'Naguru Gardens'), evidence: [m] })
 				],
 				forYsm: ['The Gang Band says Palms Arena Thu 31 Dec; register has Naguru Gardens.']
@@ -312,7 +315,7 @@ test('the 22: who comes first, each sender’s lines and [Accept all (n)], and t
 
 /** Answer every question the way tonight would: Accept all; Gang Band on the band's word; Yeffe to Wednesday's call. */
 function policy(m: Outbound): string {
-	const t = m.text.split('\n\n').at(-1)!;
+	const t = m.text.split('\n\n').find((p) => !p.startsWith('✓'))!; // the question: after any acks, before any notes
 	if (/Accept all/.test(choices(m).map((c) => c.title).join())) return button(m, /^Accept all/);
 	if (choices(m).some((c) => c.title === 'One by one')) return button(m, 'One by one');
 	if (/^The Gang Band says/.test(t)) return button(m, 'Band’s word');
@@ -342,6 +345,8 @@ test('the 22 on fixtures: [Apply plain confirms], then [Go through them] answere
 			if (m.list) assert.ok(choices(m).length > 3, 'a list only for more than three choices');
 			await r.deliver(m.list ? pick(policy(m)) : tap(policy(m)));
 		}
+		assert.equal(flow.length, 10, 'one-item senders: their item straight away, no sender message');
+		assert.match(flow[0], /^The Gang Band says Thu 31 Dec Palms Arena 21:00; register has Naguru Gardens\.\n\nThe Gang Band says Palms Arena/);
 		const last = flow.at(-1)!;
 		assert.match(last, /Done · applied 9 · left 0 · Wednesday call 1\n\nAlso:\n• Flyers: .+\n• ROMANNI: .+\n• Zawee Band: Said “Let me share” and sent nothing yet\.\n\nReview: /);
 		assert.equal(r.wa.sent.length - before, flow.length);
@@ -356,7 +361,8 @@ test('the 22 on fixtures: [Apply plain confirms], then [Go through them] answere
 		assert.deepEqual(by(PHONE28.yeffe), ['CALL 2026-12-31']);
 		// The Gang Band's new venue: as they gave it, a lead, no zone (zone from a pin only).
 		const palms = await tx.venue.findFirstOrThrow({ where: { name: 'Palms Arena' } });
-		assert.deepEqual([palms.zoneName, palms.lat, palms.location], [null, null, 'Kololo']);
+		// The location is the band's own words, exactly — what the pin is found from.
+		assert.deepEqual([palms.zoneName, palms.lat, palms.location], [null, null, 'Namugongo - off Serwanga Musoke Rd']);
 		const palmsNight = await tx.occurrence.findFirstOrThrow({ where: { venueId: palms.id } });
 		assert.deepEqual([palmsNight.status === 'CONFIRMED', palmsNight.lineup, palmsNight.startTime], [false, ['The Gang Band'], '21:00']);
 		// Yeffe: Arrow's Bar's night that date (Abeeka's) has the call note — and nothing else changed on it.
@@ -377,17 +383,17 @@ test('One by one, Leave, No and Skip sender write nothing; Keep register settles
 		const r = rig(seeded);
 		const summary = await reviewed(r);
 		await r.deliver(tap(button(summary, 'Go through them')));
-		// The Gang Band: One by one, then Keep register.
-		await r.deliver(tap(button(r.wa.sent.at(-1)!, 'One by one')));
+		// The Gang Band (one item: its clash straight away): Keep register.
 		assert.deepEqual(choices(r.wa.sent.at(-1)!).map((c) => c.title), ['Band’s word', 'Keep register', 'Wednesday call']);
 		await r.deliver(tap(button(r.wa.sent.at(-1)!, 'Keep register')));
 		assert.deepEqual((await tx.inboxSuggestion.findMany({ where: { contactPhone: PHONE28.gang } })).map((x) => [x.status, x.dismissReason]), [
 			['DISMISSED', 'Keep register (WhatsApp review)'],
 			['DISMISSED', 'Keep register (WhatsApp review)']
 		]);
-		// Yeffe: Skip sender. Revamp: Skip.
-		assert.match(r.wa.sent.at(-1)!.text, /^✓ Kept the register: Thu 31 Dec Naguru Gardens\n\nYeffe Band · 1/);
-		await r.deliver(tap(button(r.wa.sent.at(-1)!, 'Skip sender')));
+		// Yeffe (one item): Keep register too. Revamp (five): Skip sender.
+		assert.match(r.wa.sent.at(-1)!.text, /^✓ Kept the register: Thu 31 Dec Naguru Gardens\n\nYeffe Band says Thu 31 Dec Kebab House 18:00/);
+		await r.deliver(tap(button(r.wa.sent.at(-1)!, 'Keep register')));
+		assert.match(r.wa.sent.at(-1)!.text, /\n\nRevamp Band · 5\n/);
 		await r.deliver(tap(button(r.wa.sent.at(-1)!, 'Skip sender')));
 		// Vanessa: One by one — Confirm, Leave, Leave, then her off: No.
 		const v = r.wa.sent.at(-1)!;
@@ -415,8 +421,8 @@ test('a second tap does nothing and says so; a tap from an older read is out of 
 		await r.deliver(tap(button(summary, 'Go through them')));
 		assert.equal(r.wa.sent.at(-1)!.text, FLOW_RUNNING);
 		const gang = r.wa.sent.at(-2)!;
-		await r.deliver(tap(button(gang, 'One by one')));
-		await r.deliver(tap(button(gang, 'One by one')));
+		await r.deliver(tap(button(gang, 'Keep register')));
+		await r.deliver(tap(button(gang, 'Keep register')));
 		assert.equal(r.wa.sent.at(-1)!.text, STEP_ANSWERED);
 		// Someone else tapping my button: stored as their message, nothing started, nothing sent.
 		const n = r.wa.sent.length;
@@ -431,6 +437,7 @@ test('a second tap does nothing and says so; a tap from an older read is out of 
 		assert.equal(r.wa.sent.at(-1)!.text, STEP_OUT_OF_DATE);
 		assert.equal(STEP_OUT_OF_DATE, 'Out of date: send review again.');
 		assert.equal((await viaWhatsApp(tx)).length, 0);
+		assert.equal((await tx.inboxSuggestion.findMany({ where: { contactPhone: PHONE28.yeffe, status: 'OPEN' } })).length, 1, 'Yeffe’s clash untouched');
 		await r.deliver(tap('rv:nope:nope:w'));
 		assert.equal(r.wa.sent.at(-1)!.text, STEP_OUT_OF_DATE);
 	}));
@@ -456,14 +463,13 @@ test('a failed send stops the flow, and the next message says so; nothing is sen
 
 test('a new venue: a close match is asked first — one match as buttons, several as a list; New venue makes it with no zone', () =>
 	rolledBack(async (tx, seeded) => {
-		await tx.venue.create({ data: { id: 'seed-s2b-palms-lounge', name: 'Palms Lounge', zoneName: 'KOLOLO', areas: ['Kololo'] } });
+		await tx.venue.create({ data: { id: 'seed-s2b-palms-lounge', name: 'Palms Lounge', zoneName: null, areas: ['Namugongo'], location: 'Namugongo' } });
 		const r = rig(seeded);
 		const summary = await reviewed(r);
 		await r.deliver(tap(button(summary, 'Go through them')));
-		await r.deliver(tap(button(r.wa.sent.at(-1)!, 'One by one')));
 		await r.deliver(tap(button(r.wa.sent.at(-1)!, 'Band’s word')));
 		const q = r.wa.sent.at(-1)!;
-		assert.equal(q.text, 'Is Palms Arena = Palms Lounge (KOLOLO)?');
+		assert.equal(q.text, 'Is Palms Arena = Palms Lounge (Namugongo)?');
 		assert.deepEqual(choices(q).map((c) => c.title), ['That one', 'New venue', 'Leave']);
 		await r.deliver(tap(button(q, 'That one')));
 		// Palms Lounge has no register: asked.
@@ -479,22 +485,57 @@ test('several close matches: a list of up to ten rows, and the row picked is the
 	rolledBack(async (tx, seeded) => {
 		for (const [id, name] of [
 			['seed-s2b-palms-lounge', 'Palms Lounge'],
-			['seed-s2b-the-palms', 'The Palms Kololo'],
+			['seed-s2b-the-palms', 'The Palms Namugongo'],
 			['seed-s2b-palms-gardens', 'Palms Gardens']
 		])
-			await tx.venue.create({ data: { id, name, zoneName: 'KOLOLO', areas: ['Kololo'], register: 'SOCIAL' } });
+			await tx.venue.create({ data: { id, name, zoneName: null, areas: ['Namugongo'], register: 'SOCIAL' } });
 		const r = rig(seeded);
 		const summary = await reviewed(r);
 		await r.deliver(tap(button(summary, 'Go through them')));
-		await r.deliver(tap(button(r.wa.sent.at(-1)!, 'One by one')));
 		await r.deliver(tap(button(r.wa.sent.at(-1)!, 'Band’s word')));
 		const q = r.wa.sent.at(-1)!;
 		assert.ok(q.list, 'a list message');
 		assert.equal(q.buttons, undefined);
 		assert.ok(q.list!.rows.length > 3 && q.list!.rows.length <= 10);
 		assert.deepEqual(q.list!.rows.slice(-2).map((x) => x.title), ['New venue', 'Leave']);
-		const row = q.list!.rows.find((x) => /The Palms Kololo/.test(x.title))!;
+		const row = q.list!.rows.find((x) => /The Palms Namugongo/.test(x.title))!;
 		await r.deliver(pick(row.id, row.title));
 		const night = await tx.occurrence.findFirstOrThrow({ where: { venueId: 'seed-s2b-the-palms' } });
 		assert.deepEqual([night.register, day(night.date)], ['SOCIAL', '2026-12-31']);
+	}));
+
+test('a new venue from WhatsApp carries the band’s location text exactly — their spelling, from their message', () =>
+	rolledBack(async (tx, seeded) => {
+		const said = async (location: string) => {
+			GANG_LOCATION = location;
+			const r = rig(seeded);
+			const summary = await reviewed(r);
+			await r.deliver(tap(button(summary, 'Go through them')));
+			await r.deliver(tap(button(r.wa.sent.at(-1)!, 'Band’s word')));
+			await r.deliver(tap(button(r.wa.sent.at(-1)!, 'Social')));
+			return tx.venue.findFirstOrThrow({ where: { name: 'Palms Arena' }, orderBy: { createdAt: 'desc' } });
+		};
+		try {
+			// The model's copy, case and spacing aside: stored as the band wrote it.
+			const v = await said('namugongo  -  off serwanga musoke rd');
+			assert.equal(v.location, 'Namugongo - off Serwanga Musoke Rd');
+			assert.equal(v.zoneName, null);
+		} finally {
+			GANG_LOCATION = 'Namugongo - off Serwanga Musoke Rd';
+		}
+	}));
+
+test('a reworded location is not the band’s words: left out with a note, the venue made without one', () =>
+	rolledBack(async (tx, seeded) => {
+		GANG_LOCATION = 'Namugongo, off Serwanga Musoke Road';
+		try {
+			const r = rig(seeded);
+			await reviewed(r);
+			const sugg = await tx.inboxSuggestion.findFirstOrThrow({ where: { contactPhone: PHONE28.gang, action: 'ADD' } });
+			assert.equal((sugg.payload as { night: { location: string | null } }).night.location, null);
+			const run = await tx.inboxSuggestionRun.findFirstOrThrow({ where: { contactPhone: PHONE28.gang } });
+			assert.ok(run.notes.some((n) => /location “Namugongo, off Serwanga Musoke Road” left out — not in their words/.test(n)));
+		} finally {
+			GANG_LOCATION = 'Namugongo - off Serwanga Musoke Rd';
+		}
 	}));

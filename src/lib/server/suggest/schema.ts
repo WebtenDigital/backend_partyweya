@@ -27,6 +27,7 @@ export interface RawNight {
 	venueName: string; //       as the sender wrote it
 	venueMatch: string | null; // the venue list's name it matched, or null
 	venuePlace?: string | null; // the town or area the message names for the venue ("Hoima"), or null — checked against the match (place.ts)
+	venueLocation?: string | null; // where the message says the venue is, word for word ("Namugongo - off Serwanga Musoke Rd") — a new venue's location
 	date: string; //            YYYY-MM-DD — the night's date (a weekly night: its first in or after the week)
 	repeat: 'once' | 'weekly';
 	name: string | null;
@@ -121,7 +122,7 @@ export const SUGGEST_TOOL: Anthropic.Tool = {
 										{
 											type: 'object',
 											additionalProperties: false,
-											required: ['venueName', 'venueMatch', 'venuePlace', 'date', 'repeat', 'name', 'acts', 'category'],
+											required: ['venueName', 'venueMatch', 'venuePlace', 'venueLocation', 'date', 'repeat', 'name', 'acts', 'category'],
 											properties: {
 												venueName: { ...str, description: 'The venue as the message or flyer writes it.' },
 												venueMatch: {
@@ -129,6 +130,10 @@ export const SUGGEST_TOOL: Anthropic.Tool = {
 													description: 'The exact name from the VENUE LIST it matches, or null if none. A place named in the message must agree with the match’s zone or areas.'
 												},
 												venuePlace: { ...strOrNull, description: 'The town or area the message names for this venue ("Hoima" in "Arrows bar Hoima", "Kololo"), or null if none.' },
+												venueLocation: {
+													...strOrNull,
+													description: 'Where the message says the venue is, copied exactly as written — every word, as spelled ("Namugongo - off Serwanga Musoke Rd"), or null. Never reworded.'
+												},
 												date: { ...str, description: 'YYYY-MM-DD.' },
 												repeat: { type: 'string', enum: ['once', 'weekly'] },
 												name: { ...strOrNull, description: 'The night’s name when one is given ("Xmas Brunch"), else null.' },

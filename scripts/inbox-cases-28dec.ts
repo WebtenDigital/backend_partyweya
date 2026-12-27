@@ -11,7 +11,7 @@
 //   Vanessa and the Band "Same apart from 30th Dec"  3 confirms (LIKELY) + Off Wed 30 Dec Pearl Liquors (EXACT)
 //   Lysha N Band         31 Dec Mediterraneo, 1 Jan Protea Skyz: 2 confirms (LIKELY); "Tonight" on 27 Dec, a note
 //   D Maestroz Band      Sun 3 Jan Happy Boys - Nakulabye: 1 add (LIKELY); two NYE flyers, two prices: a note
-//   The Gang Band        Thu 31 Dec Palms Arena (not in the register) — register has Naguru Gardens: add + its UNSURE off
+//   The Gang Band        Thu 31 Dec Palms Arena, Namugongo - off Serwanga Musoke Rd (not in the register) — register has Naguru Gardens: add + its UNSURE off
 //   Yeffe Band           Thu 31 Dec Kebab House 18:00 — register has Arrow's Bar that night, billing Abeeka Band: 1 add
 //   Zawee Band           "Let me share", nothing sent: a note
 //   ROMANNI (collector)  4 flyers waiting for Lead / Skip; "Thee Unnamed Band no longer plays at Infinity Hotel": a note
@@ -88,7 +88,7 @@ export const CASES28: Case[] = [
 	{
 		key: 'gang',
 		contact: { act: 'The Gang Band', person: 'Gerald', role: 'BAND_LEADER' },
-		messages: [ask('17:04'), { from: 'them', at: at28(0, '14:00'), text: 'Thursday 31st Palms Arena Kololo 9pm' }],
+		messages: [ask('17:04'), { from: 'them', at: at28(0, '14:00'), text: 'Thursday 31st Palms Arena, Namugongo - off Serwanga Musoke Rd 9pm' }],
 		billed: [['The Gang Band', 'Naguru Gardens', day(3), '21:00']]
 	},
 	{ key: 'yeffe', contact: { act: 'Yeffe Band', person: 'Yeffe', role: 'BAND_LEADER' }, messages: [ask('17:05'), { from: 'them', at: at28(0, '15:00'), text: 'Thursday 31st Kebab House 6pm' }] },

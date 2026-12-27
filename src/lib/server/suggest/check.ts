@@ -74,6 +74,27 @@ const WORD: Record<SuggestActionName, string> = {
 };
 const where = (n: NightRow) => `${DAYS[isoDay(n.date)].slice(0, 3)} ${n.venueName}`;
 
+/**
+ * A new venue's location in the sender's own words: the model's copy, found in
+ * their messages and taken from there exactly as they wrote it (spacing, case
+ * and dash style aside, it must be the same words). Not found word for word:
+ * null — a paraphrase never becomes a venue's location.
+ */
+export function locationSaid(said: string | null | undefined, texts: string[]): string | null {
+	const t = said?.trim().replace(/[\s,.;:–—-]+$/, '');
+	if (!t) return null;
+	const pattern = t
+		.split(/\s+/)
+		.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[-–—]/g, '[-–—]'))
+		.join('\\s+');
+	const re = new RegExp(`(?<![\\p{L}\\p{N}])${pattern}(?![\\p{L}\\p{N}])`, 'iu');
+	for (const text of texts) {
+		const m = text.match(re);
+		if (m) return m[0];
+	}
+	return null;
+}
+
 /** The venue a new night names: the list's name Claude matched, else the near-matcher's single match, else a new venue (a lead). */
 function venueOf(night: { venueName: string; venueMatch: string | null }, venues: CheckContext['venues']) {
 	const exact = night.venueMatch ? (sameVenue(night.venueMatch, venues) ?? null) : null;
@@ -288,10 +309,10 @@ function checkOne(
 	if (s.action === 'ADD' && outside) confidence = 'UNSURE'; // rule: outside the week, a lead, unsure
 	let venue = venueOf(n, ctx.venues);
 	if (venue.guessed) confidence = atMost(confidence, 'LIKELY');
+	const texts = evidence.map((id) => [...ctx.messages.values()].find((m) => m.id === id)?.text ?? '').filter(Boolean);
 	// A place named in the message must agree with the venue matched: "Arrows bar Hoima" isn't a Kampala Arrow's Bar.
 	if (venue.venueId) {
 		const matched = ctx.venues.find((v) => v.id === venue.venueId)!;
-		const texts = evidence.map((id) => [...ctx.messages.values()].find((m) => m.id === id)?.text ?? '').filter(Boolean);
 		const place = placesSaid(n, texts).find((p) => placeAgrees(p, matched) === false);
 		if (place) {
 			venue = { venueId: null, venueName: newVenueName(n.venueName, place), guessed: false };
@@ -305,7 +326,12 @@ function checkOne(
 	const end = p.endTime ? hhmm(p.endTime) : null;
 	// A price that doesn't read is left out — the night itself still stands.
 	const price = priceOf(p.price);
-	const note = p.price?.trim() && !price ? `${WORD[s.action]} ${n.venueName} ${n.date}: price “${oneLine(p.price)}” left out — not readable` : undefined;
+	const location = locationSaid(n.venueLocation, texts);
+	const notes = [
+		p.price?.trim() && !price ? `price “${oneLine(p.price)}” left out — not readable` : null,
+		n.venueLocation?.trim() && !location ? `location “${oneLine(n.venueLocation)}” left out — not in their words` : null
+	].filter(Boolean);
+	const note = notes.length ? `${WORD[s.action]} ${n.venueName} ${n.date}: ${notes.join('; ')}` : undefined;
 	let flyerMessageId: string | null = null;
 	if (s.action === 'FLYER_LEAD') {
 		const f = p.flyer ? ctx.messages.get(p.flyer.trim().toUpperCase()) : undefined;
@@ -327,6 +353,7 @@ function checkOne(
 			venueName: venue.venueName,
 			venueAsWritten: n.venueName.trim(),
 			place: n.venuePlace?.trim() || null,
+			location,
 			...(venue.guessed && { guessed: true }),
 			date: n.date,
 			repeat: n.repeat === 'weekly' ? 'weekly' : 'once',
