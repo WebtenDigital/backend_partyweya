@@ -4,9 +4,26 @@
 // imports to their .ts files the way Vite does.
 import { existsSync } from 'node:fs';
 import { registerHooks } from 'node:module';
+import { connect } from 'node:net';
 import { refuseProduction } from './not-production.mjs';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
+// With TEST_DATABASE_URL set, the tests run on the local Postgres
+// (scripts/test-pg.sh) instead of PW Dev: every URL a test can reach is that one.
+// The dev server, dev scripts and seeds don't load this file and stay on PW Dev.
+if (process.env.TEST_DATABASE_URL) {
+	refuseProduction(process.env.TEST_DATABASE_URL);
+	process.env.DATABASE_URL = process.env.DIRECT_URL = process.env.TEST_DATABASE_URL;
+	const { hostname, port } = new URL(process.env.TEST_DATABASE_URL);
+	const up = await new Promise((done) => {
+		const s = connect({ host: hostname, port: Number(port) }, () => (s.end(), done(true)));
+		s.on('error', () => done(false));
+	});
+	if (!up) {
+		console.error(`The local test Postgres isn't running (${hostname}:${port}). Start it: sh scripts/test-pg.sh start`);
+		process.exit(1);
+	}
+}
 // Database tests never run against production — whatever .env says.
 refuseProduction();
 

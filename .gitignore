@@ -35,3 +35,7 @@ vite.config.ts.timestamp-*
 !/data/partyweya_area_zone_map.csv
 !/data/place_matcher.py
 
+
+# Local Postgres for the DB tests (scripts/test-pg.sh): holds a copy of PW Dev's
+# register, contact details included — never in git, never copied elsewhere.
+/.pgtest/
