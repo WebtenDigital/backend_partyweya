@@ -2,6 +2,7 @@
 // Every test builds its own venues inside a transaction and rolls it back, so
 // the register is never touched.
 import { test, after } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { createPrisma, type Tx } from '../src/lib/server/db.ts';
 import { loadDiscovery, loadOwed } from '../src/lib/server/queue.ts';
@@ -63,16 +64,6 @@ test('group 2: the same night, confirmed this week, is not', () =>
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000);
 
-test('group 1: a tier B venue a week past its last confirmation is cadence — whatever the stored columns say', () =>
-	rolledBack(async (tx) => {
-		// Venue.tier / nextContactDue are not read: these values would say "A, not due".
-		const v = await venue(tx, 'g1', { conversationTest: 'CAN_TALK', tier: 'A', nextContactDue: new Date(Date.now() + 30 * 86_400_000) });
-		await night(tx, v.id, { lastConfirmed: daysAgo(8), runningSince: daysAgo(30) });
-		// Tier B holds 10 days (lib/tier.ts FRESH_DAYS): 8 days old today is lapsed by the
-		// build week, so it's "before publishing" — more urgent than cadence, never off the round.
-		assert.deepEqual((await groupsOf(tx, v.id)).queue, ['this-week']);
-	}));
-
 // A frozen calendar, not today's: whether 31 days old is still inside the
 // 35-day window by the night being published depends on the weekday this runs
 // (Mon–Wed it isn't, and the night is "before publishing" instead). Thursday,
@@ -80,6 +71,17 @@ test('group 1: a tier B venue a week past its last confirmation is cadence — w
 const thursday = '2026-11-05';
 const frozen = { today: thursday, week: nextMonday(thursday) };
 const before = (n: number) => new Date(`${addDays(thursday, -n)}T12:00:00+03:00`);
+
+test('group 1: a tier B venue a week past its last confirmation is cadence — whatever the stored columns say', () =>
+	rolledBack(async (tx) => {
+		// Venue.tier / nextContactDue are not read: these values would say "A, not due".
+		const v = await venue(tx, 'g1', { conversationTest: 'CAN_TALK', tier: 'A', nextContactDue: new Date(Date.now() + 30 * 86_400_000) });
+		await night(tx, v.id, { lastConfirmed: before(8), runningSince: before(30) });
+		// Tier B holds 10 days (lib/tier.ts FRESH_DAYS): 8 days old on the frozen Thursday is
+		// lapsed by the build week, so it's "before publishing" — more urgent than cadence,
+		// never off the round. (On today's calendar the answer moved with the weekday.)
+		assert.deepEqual((await groupsOf(tx, v.id, frozen)).queue, ['this-week']);
+	}));
 
 test('group 1: tier A — confirmed and held 3+ months — a month past its last confirmation is cadence', () =>
 	rolledBack(async (tx) => {
@@ -168,15 +170,42 @@ test('firstConfirmedAt is set by the first confirmation and never overwritten by
 		assert.deepEqual((await groupsOf(tx, v.id)).queue.filter((g) => g !== 'unclassified'), []);
 	}));
 
-test('the backfill: every confirmed residency has firstConfirmedAt equal to its lastConfirmed', () =>
-	rolledBack(async (tx) => {
-		const rows = await tx.residency.findMany({ where: { lastConfirmed: { not: null } }, select: { id: true, lastConfirmed: true, firstConfirmedAt: true } });
-		assert.ok(rows.length > 0);
-		// Every row confirmed only once so far (no second call since the migration) is equal;
-		// none is missing it, and none starts its clock after its own last confirmation.
-		for (const r of rows) {
-			assert.ok(r.firstConfirmedAt, r.id);
-			assert.ok(+r.firstConfirmedAt! <= +r.lastConfirmed!, r.id);
-		}
-		assert.equal(rows.filter((r) => +r.firstConfirmedAt! === +r.lastConfirmed!).length, rows.length);
-	}));
+// The migration's own backfill statement, run on nights seeded as they stood
+// before it — not on whatever the register holds today, where nights confirmed
+// again since then rightly differ.
+const BACKFILL = readFileSync(new URL('../prisma/migrations/20261108150000_first_confirmed/migration.sql', import.meta.url), 'utf8').match(/^UPDATE "Residency"[^;]*;/m)![0];
+
+// It switches a trigger off, which must never happen on PW Dev, even in a rolled-back
+// transaction: only on the local test database (scripts/test-pg.sh).
+const onLocalTestDb = (() => {
+	const url = process.env.TEST_DATABASE_URL;
+	if (!url || process.env.DIRECT_URL !== url) return false;
+	const u = new URL(url);
+	return ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname) && u.port === '54329' && u.pathname === '/pwtest';
+})();
+
+test(
+	'the backfill: a night confirmed before the migration gets firstConfirmedAt = lastConfirmed; one never confirmed stays empty',
+	{ skip: onLocalTestDb ? false : 'only on the local test database (TEST_DATABASE_URL → localhost:54329/pwtest): it disables a trigger, never on PW Dev' },
+	() =>
+		rolledBack(async (tx) => {
+			const v = await venue(tx, 'backfill');
+			const confirmed = daysAgo(20);
+			const earlier = daysAgo(200);
+			// Before the migration there was no trigger: rows held lastConfirmed and no firstConfirmedAt.
+			// Switching it off is DDL, so it rolls back with the test.
+			await tx.$executeRawUnsafe('ALTER TABLE "Residency" DISABLE TRIGGER residency_first_confirmed');
+			await night(tx, v.id, { id: `${v.id}-once`, lastConfirmed: confirmed });
+			await night(tx, v.id, { id: `${v.id}-never`, eventName: 'ZZ Test Never', dayOfWeek: 6, lastConfirmed: null });
+			await night(tx, v.id, { id: `${v.id}-kept`, eventName: 'ZZ Test Kept', dayOfWeek: 4, lastConfirmed: confirmed, firstConfirmedAt: earlier });
+			const pre = await tx.residency.findMany({ where: { venueId: v.id }, select: { id: true, firstConfirmedAt: true } });
+			assert.deepEqual(new Set(pre.filter((r) => r.firstConfirmedAt === null).map((r) => r.id)), new Set([`${v.id}-once`, `${v.id}-never`]));
+			await tx.$executeRawUnsafe('ALTER TABLE "Residency" ENABLE TRIGGER residency_first_confirmed');
+
+			await tx.$executeRawUnsafe(BACKFILL);
+			const post = new Map((await tx.residency.findMany({ where: { venueId: v.id } })).map((r) => [r.id.slice(v.id.length + 1), r.firstConfirmedAt]));
+			assert.equal(+post.get('once')!, +confirmed);
+			assert.equal(post.get('never'), null);
+			assert.equal(+post.get('kept')!, +earlier); // already set: the backfill leaves it
+		})
+);
