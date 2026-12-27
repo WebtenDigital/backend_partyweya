@@ -34,6 +34,9 @@ vite.config.ts.timestamp-*
 # place matcher. Both were lost once when they lived only outside the repo.
 !/data/partyweya_area_zone_map.csv
 !/data/place_matcher.py
+# …and the zone outlines (scripts/geo/build.sh): public UBOS boundaries and the
+# parish → zone decisions, nothing personal.
+!/data/geo/
 
 
 # Local Postgres for the DB tests (scripts/test-pg.sh): holds a copy of PW Dev's
