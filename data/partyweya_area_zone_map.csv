@@ -15,13 +15,13 @@ Lugogo,BUKOTO–NTINDA,Nakawa
 Nabisunsa,BUKOTO–NTINDA,Nakawa
 Naguru,BUKOTO–NTINDA,Nakawa
 Ntinda,BUKOTO–NTINDA,Nakawa
-Bulaga,BULENGA–KYENGERA,Wakiso / Kyengera TC
-Bulenga,BULENGA–KYENGERA,Wakiso / Kyengera TC
-Buloba,BULENGA–KYENGERA,Wakiso / Kyengera TC
-Hoima Rd.,BULENGA–KYENGERA,Wakiso / Kyengera TC
+Bulaga,BULENGA–KYENGERA,Kyengera TC
+Bulenga,BULENGA–KYENGERA,Kyengera TC
+Buloba,BULENGA–KYENGERA,Kyengera TC
+Hoima Rd.,BULENGA–KYENGERA,Kyengera TC
 Kakiri,WAKISO,Wakiso
-Kyengera,BULENGA–KYENGERA,Wakiso / Kyengera TC
-Nabbingo,BULENGA–KYENGERA,Wakiso / Kyengera TC
+Kyengera,BULENGA–KYENGERA,Kyengera TC
+Nabbingo,BULENGA–KYENGERA,Kyengera TC
 Wakiso,WAKISO,Wakiso
 Bukesa,CBD,Kampala Central
 Civic Centre,CBD,Kampala Central
@@ -76,7 +76,7 @@ Kawempe,KAWEMPE,Kawempe
 Kazo,KAWEMPE,Kawempe
 Kikaaya,KAWEMPE,Kawempe
 Kisota,KAWEMPE,Kawempe
-Komamboga,KAWEMPE,Kawempe
+Komamboga,KYANJA,Nakawa
 Kyebando,KAWEMPE,Kawempe
 Maganjo,KAWEMPE,Kawempe
 Matugga,KAWEMPE,Kawempe
@@ -120,16 +120,16 @@ Mbuya,MBUYA–LUZIRA,Nakawa
 Mutungo,MBUYA–LUZIRA,Nakawa
 Port Bell Rd.,MBUYA–LUZIRA,Nakawa
 Ew'Antoni,MUKONO,Mukono
-Kalagi,MUKONO,Mukono
-Kasawo,MUKONO,Mukono
+Kalagi,UPCOUNTRY,Outside Kampala region
+Kasawo,UPCOUNTRY,Outside Kampala region
 Kayunga,UPCOUNTRY,Outside Kampala region
-Kisoga,MUKONO,Mukono
-Mbalala,MUKONO,Mukono
+Kisoga,UPCOUNTRY,Outside Kampala region
+Mbalala,UPCOUNTRY,Outside Kampala region
 Mpunge,MUKONO,Mukono
 Mukono,MUKONO,Mukono
-Nakifuma,MUKONO,Mukono
-Nakisunga,MUKONO,Mukono
-Namanve,MUKONO,Mukono
+Nakifuma,UPCOUNTRY,Outside Kampala region
+Nakisunga,UPCOUNTRY,Outside Kampala region
+Namanve,KIREKA–BWEYOGERERE,Kira MC
 Nkokonjeru,UPCOUNTRY,Outside Kampala region
 Seeta,MUKONO,Mukono
 Kavule,MULAGO–MAKERERE,Kawempe
@@ -137,6 +137,14 @@ Makerere,MULAGO–MAKERERE,Kawempe
 Mulago,MULAGO–MAKERERE,Kawempe
 Wandegeya,MULAGO–MAKERERE,Kawempe
 Munyonyo,MUNYONYO,Makindye
+Bulingugwe Island,MUNYONYO,Makindye
+Katuso,MUNYONYO,Makindye
+Kigaaga,MUNYONYO,Makindye
+Kosovo,MUNYONYO,Makindye
+Kyamula,MUNYONYO,Makindye
+Mawanga,MUNYONYO,Makindye
+Mulungu,MUNYONYO,Makindye
+Nakinyuguzi,MUNYONYO,Makindye
 Kyaliwajjala,NAALYA–NAMUGONGO,Kira MC
 Mbalwa,NAALYA–NAMUGONGO,Kira MC
 Naalya,NAALYA–NAMUGONGO,Kira MC

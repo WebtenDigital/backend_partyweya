@@ -56,7 +56,7 @@ const SCOPES = {
 	'Makindye-Ssabagabo MC': (p) => p.county === 'SSABAGABO-MAKINDYE MUNICIPALITY',
 	'Katabi / Kajjansi TC': (p) => p.subcounty === 'KATABI TOWN COUNCIL' || p.subcounty === 'KAJJANSI TOWN COUNCIL',
 	'Entebbe MC': (p) => p.county === 'ENTEBBE MUNICIPALITY',
-	'Wakiso / Kyengera TC': (p) => p.subcounty === 'WAKISO TOWN COUNCIL' || p.subcounty === 'KYENGERA TOWN COUNCIL',
+	'Kyengera TC': (p) => p.subcounty === 'KYENGERA TOWN COUNCIL',
 	Mukono: (p) => p.district === 'MUKONO',
 	// WAKISO (YSM, 27 Dec 2026): Wakiso town council and the rural sub-counties
 	// outside every other town zone, islands (Bussi) included.
@@ -67,6 +67,8 @@ const SCOPES = {
 };
 for (const z of zones) if (!(z.division in SCOPES)) throw new Error(`No UBOS reading for zone ${z.name}'s division "${z.division}"`);
 const divisionOf = new Map(zones.map((z) => [z.name, z.division]));
+// A retired zone (active FALSE: KIRA–BULINDO) takes no parish and is offered nowhere.
+const retired = new Set(zones.filter((z) => z.active.toUpperCase() !== 'TRUE').map((z) => z.name));
 
 // YSM's rulings, most specific first: a parish (district|sub-county|parish), a
 // sub-county (district|sub-county), a whole division as SCOPES reads it. A
@@ -77,6 +79,7 @@ const RANK = { parish: 0, subcounty: 1, division: 2 };
 for (const d of decisions) {
 	if (!(d.scope in RANK)) throw new Error(`zone-decisions.csv: unknown scope "${d.scope}"`);
 	if (!divisionOf.has(d.zone)) throw new Error(`zone-decisions.csv: "${d.zone}" isn't a zone in data/0_zone.csv`);
+	if (retired.has(d.zone)) throw new Error(`zone-decisions.csv: "${d.zone}" is retired`);
 	if (d.scope === 'division' && !(d.match in SCOPES)) throw new Error(`zone-decisions.csv: no UBOS reading for division "${d.match}"`);
 }
 const ruling = (p) => {
@@ -137,7 +140,7 @@ for (const p of parishes) {
 	} else if (zonesHere.length > 1) {
 		basis.push(`names areas in different zones: ${here.map((h) => `${h.a.area} → ${h.a.zone}`).join(', ')}`);
 	} else {
-		const inScope = zones.filter((z) => SCOPES[z.division](p)).map((z) => z.name);
+		const inScope = zones.filter((z) => !retired.has(z.name) && SCOPES[z.division](p)).map((z) => z.name);
 		if (inScope.length === 1) basis.push(`no area of this name; the only zone for ${divisionOf.get(inScope[0])} is ${inScope[0]}`);
 		else if (inScope.length > 1) basis.push(`no area of this name; ${divisionOf.get(inScope[0])} holds ${inScope.join(' / ')}`);
 		else basis.push(`outside every zone's division`);
@@ -165,5 +168,5 @@ for (const d of decisions) if (!ruled.has(d)) throw new Error(`zone-decisions.cs
 const settled = out.slice(1).filter((r) => r[3] !== '?').length;
 console.error(`${out.length - 1} parishes: ${settled} settled, ${out.length - 1 - settled} "?"`);
 const zonesWith = new Set(out.slice(1).map((r) => r[3]));
-console.error(`zones with no settled parish: ${zones.map((z) => z.name).filter((z) => z !== 'UPCOUNTRY' && !zonesWith.has(z)).join(', ') || 'none'}`);
+console.error(`zones with no settled parish: ${zones.map((z) => z.name).filter((z) => z !== 'UPCOUNTRY' && !retired.has(z) && !zonesWith.has(z)).join(', ') || 'none'}`);
 console.error(`areas that name no parish here (${areas.filter((a) => a.zone !== 'UPCOUNTRY' && !used.has(a.area)).length}): ${areas.filter((a) => a.zone !== 'UPCOUNTRY' && !used.has(a.area)).map((a) => a.area).join(', ')}`);

@@ -76,7 +76,7 @@ The zones and their divisions come from `data/0_zone.csv`, the Zone table's rows
    - Its name is an area in `data/partyweya_area_zone_map.csv`. Case, punctuation and doubled letters are ignored. So are trailing qualifiers such as I–IV, A/B, WARD, ESTATE and NORTH, and each part of a joined name counts. Two spellings are listed by hand: CIVIC CENTER = Civic Centre, NAJJANANKUBI = Najjanankumbi.
    - That area's division (the Zone table's `division`) is the parish's own division.
 
-Zones nest in divisions except where YSM ruled otherwise (Maganjo and Matuga, UBOS's Nansana MC, are in KAWEMPE). If two rulings of the same rank disagree on a parish, the build stops. Every such row says "crosses a division" in its basis, and no check rejects it.
+Zones nest in divisions except where YSM ruled otherwise (Maganjo and Matuga, UBOS's Nansana MC, are in KAWEMPE). If two rulings of the same rank disagree on a parish, the build stops. A retired zone (`active` FALSE in the zone list: KIRA–BULINDO, merged into KIRA on 27 Dec 2026) takes no parish; a ruling that names one stops the build. Every such row says "crosses a division" in its basis, and no check rejects it.
 
 Everything else is `?`, with what is known about it in the basis: the zones its division holds, or another division's area of the same name.
 
@@ -85,4 +85,4 @@ Reading the Zone table's divisions as UBOS units:
 - An MC (Kira, Nansana, Makindye-Ssabagabo, Entebbe) is a county.
 - A TC (Kasangati, Katabi, Kajjansi, Wakiso, Kyengera) is a sub-county.
 - "Mukono" is the whole district. Since 27 Dec 2026 the MUKONO zone is only Mukono Municipality (Central and Goma divisions) plus SEETA-NAZIGO and MPUNGE, by ruling. The rest of the district is ruled UPCOUNTRY, so UPCOUNTRY has an outline there.
-- "Wakiso" (WAKISO, new on 27 Dec 2026) is WAKISO TC plus the rural sub-counties KAKIRI, KAKIRI TC, MASULITA, MASULITA TC, KASANJE, WAKISO, NAMAYUMBA, NAMAYUMBA TC, MENDE and BUSSI (the islands). BULENGA–KYENGERA's division is still labelled "Wakiso / Kyengera TC", but a sub-county ruling puts WAKISO TC in WAKISO.
+- "Wakiso" (WAKISO, new on 27 Dec 2026) is WAKISO TC plus the rural sub-counties KAKIRI, KAKIRI TC, MASULITA, MASULITA TC, KASANJE, WAKISO, NAMAYUMBA, NAMAYUMBA TC, MENDE and BUSSI (the islands). BULENGA–KYENGERA's division is "Kyengera TC" (KYENGERA TOWN COUNCIL), relabelled from "Wakiso / Kyengera TC" when Wakiso town joined WAKISO.

@@ -68,3 +68,10 @@ test('the area → zone map agrees with the zone list: each area’s zone exists
 		.map(([area, zone, div]) => `${area}: ${zone} (${div}) — zone list says ${division.get(zone) ?? 'no such zone'}`);
 	assert.deepEqual(wrong, []);
 });
+
+test('no area points at a retired zone', () => {
+	const retired = new Set(readFileSync('data/0_zone.csv', 'utf8').trim().split(/\r?\n/).slice(1).map((l) => l.split(',')).filter(([, , active]) => active !== 'TRUE').map(([n]) => n));
+	assert.deepEqual([...retired], ['KIRA–BULINDO']);
+	const pointing = readFileSync('data/partyweya_area_zone_map.csv', 'utf8').trim().split(/\r?\n/).slice(1).map((l) => l.split(',')).filter(([, zone]) => retired.has(zone));
+	assert.deepEqual(pointing, []);
+});
