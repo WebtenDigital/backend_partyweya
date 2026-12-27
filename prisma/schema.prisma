@@ -154,6 +154,19 @@ enum Tier {
   C // weekly
 }
 
+// Where a venue's pin came from.
+enum PinSource {
+  MANUAL //   a Maps link, Plus Code or coordinates YSM pasted
+  WHATSAPP // a location the venue shared
+  GOOGLE //   Places lookup (stage 3)
+}
+
+// Whether a venue's zone is the pin's, or set by hand against it.
+enum ZoneSource {
+  COMPUTED
+  OVERRIDE
+}
+
 enum PostType {
   ROUND_UP
   CAROUSEL_CUT
@@ -221,6 +234,20 @@ model Venue {
   zoneName String? // null = not yet placed. 18 of 239 at import.
 
   // ── everything above is public-safe. everything below is internal only. ──
+
+  // The pin: where the venue is on the ground. The zone is worked out from it
+  // (#lib/server/pins.ts) against the outlines in data/geo/; a zone set by hand
+  // that disagrees with the pin is kept, as OVERRIDE, and shown beside it.
+  lat           Float? //      WGS84; set and cleared together with lng and pinSource
+  lng           Float?
+  pinSource     PinSource?
+  googlePlaceId String? //     kept even when the pin isn't Google's (stage 3)
+  parish        String? //     the UBOS parish the pin is in: computed, never typed
+  district      String? //     the district the pin is in, for UPCOUNTRY too: computed
+  zoneSource    ZoneSource? // null = no pin, or a zone typed before its pin
+  // The zones a pin within NEAR_LINE_M of a zone line could be in, for YSM to pick
+  // from; empty once he has (his pick is OVERRIDE) or when the pin is clear of a line.
+  nearLine      String[]    @default([])
 
   contactName     String?
   contactRole     ContactRole?
