@@ -8,6 +8,7 @@
 // that number only (lib/server/wa-review.ts). It runs after the answer, under
 // waitUntil — Telnyx waits 10 s and retries — within this route's 300 s.
 
+import { reviewLink } from '#lib/inbox/attention.js';
 import { json } from '@sveltejs/kit';
 import { waitUntil } from '@vercel/functions';
 import { REVIEW_PHONE, TELNYX_API_KEY, TELNYX_MESSAGING_PROFILE_ID, TELNYX_PUBLIC_KEY, WHATSAPP_FROM } from '$app/env/private';
@@ -52,7 +53,7 @@ async function command(c: CommandIn, phone: string, origin: string) {
 		send: telnyxSender({ apiKey: TELNYX_API_KEY, from: WHATSAPP_FROM, profileId: TELNYX_MESSAGING_PROFILE_ID || null }),
 		reader: () => liveReader({ timeoutMs: SCHEDULED.budget.callMs, maxRetries: 0 }),
 		reviewPhone: phone,
-		link: (week) => `${origin}/inbox/week?week=${week}`
+		link: (week) => reviewLink(origin, week) // opens on what needs me
 	};
 	try {
 		if (c.command === 'review') await runReview(deps, c.messageId);

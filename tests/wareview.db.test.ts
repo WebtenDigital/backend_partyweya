@@ -10,11 +10,13 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import type Anthropic from '@anthropic-ai/sdk';
 import { createPrisma, type Tx } from '../src/lib/server/db.ts';
-import { readers, toRead, weekTally, type MessagesApi, type ReadDeps } from '../src/lib/server/suggest/run.ts';
+import { readers, toRead, weekSuggestions, weekTally, type MessagesApi, type ReadDeps } from '../src/lib/server/suggest/run.ts';
 import type { RawOutput, RawSuggestion } from '../src/lib/server/suggest/schema.ts';
 import { handleTelnyx, type CommandIn } from '../src/lib/server/telnyx-webhook.ts';
 import { dbStore } from '../src/lib/server/inbox.ts';
-import { runApply, runReview, type ReviewDeps } from '../src/lib/server/wa-review.ts';
+import { runApply, runReview, waiting, type ReviewDeps } from '../src/lib/server/wa-review.ts';
+import { weekCollectors } from '../src/lib/server/collectors.ts';
+import { ATTENTION_ORDER, attentionOf, byAttention, counts, reviewLink, unattached } from '../src/lib/inbox/attention.ts';
 import { applyBlock, loadReview } from '../src/lib/server/weekreview.ts';
 import { ALREADY_APPLIED, OUT_OF_DATE, READING } from '../src/lib/inbox/wa-review.ts';
 import { footerReads } from '../src/lib/server/suggest/readweek.ts';
@@ -408,4 +410,38 @@ test('11 on a Sunday from 12:00 "review" reads the coming week, and its link is 
 		assert.deepEqual([a.week.toISOString().slice(0, 10), b.week.toISOString().slice(0, 10)], ['2026-12-14', WEEK]);
 		assert.match(morning.wa.sent.at(-1)!.text, /\?week=2026-12-14$/);
 		assert.match(evening.wa.sent.at(-1)!.text, /\?week=2026-12-21$/);
+	}));
+
+test('12 the three states, and the page’s "Needs you" count is the summary’s "N need you" — one rule over the same senders', () =>
+	rolledBack(async (tx, seeded) => {
+		await readThenWrite(tx, [PHONE.vipi, PHONE.zawee]);
+		const r = rig(seeded);
+		await r.deliver(text('review'));
+		// Vipi: three plain confirms and Sunday's new time — needs me. Set the time aside: only plain confirms — Ready.
+		const time = (await openOf(tx, PHONE.vipi)).find((x) => (x.payload as { startTime?: string }).startTime);
+		await tx.inboxSuggestion.update({ where: { id: time!.id }, data: { status: 'DISMISSED' } });
+		// As /inbox/week loads it, and as WeekPanel decides it.
+		const [review, read, collectors] = await Promise.all([loadReview(WEEK, {}, tx), weekSuggestions(WEEK, tx), weekCollectors(WEEK, tx)]);
+		const own = new Set(review.blocks.map((b) => b.sender.phone));
+		const page = [
+			...review.blocks.map((b) => ({ name: b.sender.name, state: attentionOf({ rows: b.rows, suggestions: read.suggestions[b.sender.phone] ?? [], run: read.runs[b.sender.phone], appliedAt: b.appliedAt, unattached: unattached(b.sender) }).state })),
+			...collectors.filter((c) => !own.has(c.phone)).map((c) => ({ name: c.name, state: attentionOf({ rows: [], suggestions: read.suggestions[c.phone] ?? [], run: read.runs[c.phone], appliedAt: null }).state }))
+		].sort(byAttention);
+		const state = (name: string) => page.find((x) => x.name === name)?.state;
+		assert.deepEqual([state('Vipi Band'), state('Zawee Band')], ['ready', 'needs']);
+		assert.ok(page.some((x) => x.state === 'done'), 'and the rest have nothing to do');
+		const n = counts(page.map((x) => x.state));
+		const w = await waiting(WEEK, tx);
+		assert.equal(n.needs, w.needYou.length, 'the page and the summary count the same senders');
+		assert.deepEqual(page.filter((x) => x.state === 'needs').map((x) => x.name).sort(), [...w.needYou].sort());
+		assert.equal(w.plain, 3);
+		// Needs you, then Ready, then Done; by name within each.
+		const groups = page.map((x) => x.state);
+		assert.deepEqual(groups, [...groups].sort((a, b) => ATTENTION_ORDER[a] - ATTENTION_ORDER[b]));
+		for (const g of ['needs', 'ready', 'done'] as const) {
+			const names = page.filter((x) => x.state === g).map((x) => x.name);
+			assert.deepEqual(names, [...names].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' })));
+		}
+		// The summary's link opens on what needs me.
+		assert.match(reviewLink('https://backend.partyweya.com', WEEK), /\?week=2026-12-21&show=needs$/);
 	}));

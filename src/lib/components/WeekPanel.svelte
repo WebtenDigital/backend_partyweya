@@ -9,7 +9,17 @@
 		deleted: boolean;
 		orphan: boolean;
 	};
-	export type PanelBlock = { sender: Sender; rows: PanelRow[]; messages: PanelMessage[]; lastAt: string; settled: boolean; whatsapp?: { n: number; at: string } | null };
+	export type PanelBlock = {
+		sender: Sender;
+		rows: PanelRow[];
+		messages: PanelMessage[];
+		lastAt: string;
+		settled: boolean;
+		whatsapp?: { n: number; at: string } | null;
+		appliedAt?: string | null; // the latest Apply on this sender's week, here or from WhatsApp
+	};
+	/** A collector's flyers, drawn by the page (a snippet) but sorted, filtered and searched with everyone. */
+	export type CollectorItem = { phone: string; name: string; words: string[] };
 </script>
 
 <script lang="ts">
@@ -21,7 +31,8 @@
 	// thread's own page.
 	import { enhance, deserialize } from '$app/forms';
 	import type { ActionResult } from '$app/forms';
-	import { tick } from 'svelte';
+	import { tick, type Snippet } from 'svelte';
+	import { attentionLine, attentionOf, byAttention, counts, matchesSearch, unattached, SHOWS, type Attention, type Show } from '#lib/inbox/attention.js';
 	import { choiceFrom, chip, fillsRow, type RunView, type SuggestionView } from '#lib/inbox/suggest.js';
 	import {
 		statusesFor,
@@ -55,7 +66,11 @@
 		nights,
 		suggestions = {},
 		runs = {},
-		reader = null
+		reader = null,
+		view = null,
+		onview = () => {},
+		collectors = [],
+		collector
 	}: {
 		blocks: PanelBlock[];
 		week: string;
@@ -65,6 +80,11 @@
 		suggestions?: Record<string, SuggestionView[]>;
 		runs?: Record<string, RunView>;
 		reader?: { status: Record<string, string>; reread: (phone: string) => void } | null;
+		// /inbox/week: Needs you · Ready · All and the search (the page keeps them in the URL). Null on a thread page: every block, as it comes.
+		view?: { show: Show; q: string } | null;
+		onview?: (v: { show: Show; q: string }, push: boolean) => void;
+		collectors?: CollectorItem[];
+		collector?: Snippet<[CollectorItem]>;
 	} = $props();
 
 	// After an Apply, the applied senders' blocks as the server now has them, swapped in where they
@@ -77,11 +97,16 @@
 	// The blocks stay in the order they were first shown this week: a block applied (settled) keeps
 	// its place rather than dropping to the bottom under you.
 	let seen = $state<{ week: string; phones: string[] }>({ week: '', phones: [] });
-	const shown = $derived.by(() => {
-		const byPhone = new Map(blocks.map((b) => [b.sender.phone, b]));
-		const known = seen.week === week ? seen.phones.filter((p) => byPhone.has(p)) : [];
-		const phones = [...known, ...blocks.map((b) => b.sender.phone).filter((p) => !known.includes(p))];
-		return phones.map((p) => current?.blocks[p] ?? byPhone.get(p)!);
+	type Item = { phone: string; name: string; kind: 'act' | 'venue' | 'collector'; block: PanelBlock | null; collector: CollectorItem | null };
+	const items = $derived.by((): Item[] => {
+		const own = new Set(blocks.map((b) => b.sender.phone));
+		return [
+			...blocks.map((b) => {
+				const cur = current?.blocks[b.sender.phone] ?? b;
+				return { phone: b.sender.phone, name: cur.sender.name, kind: cur.sender.kind, block: cur, collector: null };
+			}),
+			...collectors.filter((c) => !own.has(c.phone)).map((c) => ({ phone: c.phone, name: c.name, kind: 'collector' as const, block: null, collector: c }))
+		];
 	});
 	const blockId = (phone: string) => `block-${phone.replace(/[^0-9a-z]/gi, '')}`;
 
@@ -94,23 +119,6 @@
 	const newNights = (b: PanelBlock) => mine(b).filter((s) => s.action === 'ADD');
 	let choices = $state<Record<string, Choice>>({});
 	let filledFrom: Record<string, string> = {}; // the open suggestions each row was last filled from
-	$effect.pre(() => {
-		for (const b of shown)
-			for (const r of b.rows) {
-				const k = id(b, r);
-				const list = rowSuggestions(b, r);
-				const open = list
-					.filter((s) => s.status === 'OPEN')
-					.map((s) => s.id)
-					.join(',');
-				const c = choices[k];
-				// A fresh read refills a row nobody has chosen on, or one still holding an older suggestion.
-				if (!c || ((filledFrom[k] ?? '') !== open && (!c.status || filledFrom[k]))) {
-					choices[k] = choiceFrom(r.key, list);
-					filledFrom[k] = open;
-				}
-			}
-	});
 	/** A row's parts filled from suggestion `sid`, emptied; the status too if it came from it. */
 	function unfill(c: Choice, sid: string): Choice {
 		const n = noChoice(c.key);
@@ -160,7 +168,11 @@
 		// A swap starts from the act whose turn it isn't. The details stay as typed: they go only with a Confirm.
 		c.value = status === 'SWAP' || status === 'REANCHOR' ? (r.rotation.find((a) => a !== r.turn) ?? '') : '';
 	}
-	const chosen = $derived(Object.values(choices).filter((c) => c.ticked && c.status).length);
+	const ticks = $derived(Object.entries(choices).filter(([, c]) => c.ticked && c.status).map(([k]) => k.slice(0, k.indexOf('|'))));
+	const chosen = $derived(ticks.length);
+	// Ticks in blocks not drawn (another view, the search, a folded line) are never applied unseen: "Apply all chosen" leaves them unless you say so.
+	const hiddenTicks = $derived(view ? ticks.filter((p) => !open_.has(p)).length : 0);
+	let withHidden = $state(false);
 	let busy = $state(false);
 	type Update = (o?: { reset?: boolean; navigate?: boolean }) => Promise<void>;
 	// What the last Apply wrote on each block ("Applied 4 · 21:12"); an applied block's nights fold
@@ -173,14 +185,83 @@
 	// Nights that couldn't be written on the last Apply, by row id: the row keeps its choice and says why.
 	let rowErrors = $state<Record<string, string>>({});
 	const folded = (b: PanelBlock) => (appliedOf(b)?.n ?? 0) > 0 && !expanded[b.sender.phone];
+
+	// ─── Who needs me: the same rule as the WhatsApp summary's "N need you" (lib/inbox/attention.ts) ───
+	const latestApplied = (it: Item) => [applied[it.phone]?.at, it.block?.appliedAt, it.block?.whatsapp?.at].filter((t): t is string => !!t).sort().at(-1) ?? null;
+	const states = $derived(
+		Object.fromEntries(
+			items.map((it) => [
+				it.phone,
+				attentionOf(
+					it.block
+						? { rows: it.block.rows, suggestions: mine(it.block), run: reads[it.phone], appliedAt: latestApplied(it), unattached: unattached(it.block.sender) }
+						: { rows: [], suggestions: (sugs[it.phone] ?? []).filter((s) => !gone.includes(s.id)), run: reads[it.phone], appliedAt: null }
+				)
+			])
+		)
+	);
+	const stateOf = (it: Item): Attention => states[it.phone]?.state ?? 'done';
+	// The order is set when the week is first shown — Needs you, Ready, Done, by name — and then kept:
+	// a block whose state changes after an Apply stays where it is rather than moving under you.
+	const ordered = $derived.by(() => {
+		const byPhone = new Map(items.map((it) => [it.phone, it]));
+		const known = seen.week === week ? seen.phones.filter((p) => byPhone.has(p)) : [];
+		const added = items.filter((it) => !known.includes(it.phone));
+		if (view) added.sort((a, b) => byAttention({ state: stateOf(a), name: a.name }, { state: stateOf(b), name: b.name }));
+		return [...known, ...added.map((it) => it.phone)].map((p) => byPhone.get(p)!);
+	});
+	const shown = $derived(ordered.flatMap((it) => (it.block ? [it.block] : [])));
+	// Applied while in view, then out of its group: kept as one line ("moved to Done") until the next load.
+	let moved = $state<Record<string, true>>({});
+	const wordsOf = (it: Item) =>
+		it.block ? [it.name, ...it.block.sender.names, ...it.block.rows.flatMap((r) => [r.eventName, r.venueName, r.billing, ...r.lineup])] : [it.name, ...(it.collector?.words ?? [])];
+	const inView = (it: Item) => !view || ((view.show === 'all' || stateOf(it) === view.show || !!moved[it.phone]) && matchesSearch(view.q, wordsOf(it)));
+	/** One line, opened on a click: a Done block in All, or a block an Apply moved out of the view. */
+	const oneLine = (it: Item) => !!view && !expanded[it.phone] && ((view.show === 'all' && stateOf(it) === 'done') || (!!moved[it.phone] && view.show !== 'all' && stateOf(it) !== view.show));
+	const visible = $derived(ordered.filter(inView));
+	const open_ = $derived(new Set(visible.filter((it) => !oneLine(it)).map((it) => it.phone))); // the blocks drawn in full
+	const tally = $derived(counts(ordered.map(stateOf)));
+	const SHOW_LABEL: Record<Show, string> = { needs: 'Needs you', ready: 'Ready', all: 'All' };
+	const TONE: Record<Attention, string> = { needs: 'text-social', ready: 'text-chill', done: 'text-dim' };
+	const STATE_LABEL: Record<Attention, string> = { needs: 'needs you', ready: 'ready', done: 'done' };
+	const MOVED_TO: Record<Attention, string> = { needs: 'Needs you', ready: 'Ready', done: 'Done' };
+	const appliedInfo = (it: Item) => (it.block ? appliedOf(it.block) : undefined) ?? null;
+	let searchEl = $state<HTMLInputElement | null>(null);
+	function onKey(e: KeyboardEvent) {
+		if (!view || e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+		const t = e.target as HTMLElement | null;
+		if (t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return;
+		e.preventDefault();
+		searchEl?.focus();
+	}
+
+	// Each row's choice, filled from its open suggestion (after `shown`, which it walks).
+	$effect.pre(() => {
+		for (const b of shown)
+			for (const r of b.rows) {
+				const k = id(b, r);
+				const list = rowSuggestions(b, r);
+				const open = list
+					.filter((s) => s.status === 'OPEN')
+					.map((s) => s.id)
+					.join(',');
+				const c = choices[k];
+				// A fresh read refills a row nobody has chosen on, or one still holding an older suggestion.
+				if (!c || ((filledFrom[k] ?? '') !== open && (!c.status || filledFrom[k]))) {
+					choices[k] = choiceFrom(r.key, list);
+					filledFrom[k] = open;
+				}
+			}
+	});
 	// Below the state it resets: a $effect.pre's first run is during setup.
 	$effect.pre(() => {
-		const phones = shown.map((b) => b.sender.phone);
+		const phones = ordered.map((it) => it.phone);
 		if (seen.week !== week) {
 			// Another week: what was applied or dismissed on this one says nothing about it.
 			applied = {};
 			expanded = {};
 			gone = [];
+			moved = {};
 		}
 		if (seen.week !== week || phones.length !== seen.phones.length || phones.some((p, i) => p !== seen.phones[i])) seen = { week, phones };
 	});
@@ -193,12 +274,14 @@
 				filledFrom[k] = '';
 			}
 	};
-	/** Keep `el` where it is on screen across a change to the page (rows folding away above it). */
-	async function holdPlace(el: Element | null | undefined, change: () => void) {
+	const drawn = (el: Element | null | undefined): el is Element => !!el && el.isConnected && el.getClientRects().length > 0;
+	/** Keep the place where it is on screen across a change to the page (rows folding away above it). `after`: where that place is once changed — a block folded to one line has its own. */
+	async function holdPlace(el: Element | null | undefined, change: () => void, after?: () => Element | null) {
 		const before = el?.getBoundingClientRect().top;
 		change();
 		await tick();
-		if (el?.isConnected && before !== undefined) window.scrollBy(0, el.getBoundingClientRect().top - before);
+		const now = drawn(el) ? el : after?.();
+		if (drawn(now) && before !== undefined) window.scrollBy(0, now.getBoundingClientRect().top - before);
 	}
 	type Applied = {
 		written: Record<string, number>;
@@ -214,11 +297,11 @@
 	 * holds every row of every sender — ~1,850 fields on a full week, which production refused
 	 * outright (24 Dec) — and the server skips unticked rows anyway. Each row posts one of each field.
 	 */
-	function onlyTicked(fd: FormData, only: string | null) {
+	function onlyTicked(fd: FormData, only: string | null, phones: Set<string> | null) {
 		const cols = ROW_FIELDS.map((k) => fd.getAll(k));
 		const n = cols[1].length;
 		if (cols.some((c) => c.length !== n)) return; // not the shape this expects: send it as it is
-		const keep = [...Array(n).keys()].filter((i) => cols[4][i] === '1' && (!only || cols[0][i] === only));
+		const keep = [...Array(n).keys()].filter((i) => cols[4][i] === '1' && (only ? cols[0][i] === only : !phones || phones.has(String(cols[0][i]))));
 		for (const k of ROW_FIELDS) fd.delete(k);
 		for (const i of keep) ROW_FIELDS.forEach((k, j) => fd.append(k, cols[j][i]));
 	}
@@ -227,7 +310,7 @@
 		applyError = null;
 		const only = submitter?.getAttribute('name') === 'only' ? submitter.getAttribute('value') : null;
 		for (const k of Object.keys(rowErrors)) if (!only || k.startsWith(`${only}|`)) delete rowErrors[k];
-		onlyTicked(formData, only);
+		onlyTicked(formData, only, view && !withHidden ? open_ : null);
 		return async ({ result, update }: { result: ActionResult; update: Update }) => {
 			busy = false;
 			if (result.type === 'failure') {
@@ -253,6 +336,7 @@
 			const anchor = only
 				? document.getElementById(`${blockId(only)}-foot`)
 				: [...document.querySelectorAll('[data-block]')].find((el) => el.getBoundingClientRect().bottom > 80);
+			const wasOpen = new Set(open_);
 			await holdPlace(anchor, () => {
 				const was = current ?? { base: blocks, blocks: {}, suggestions: {}, runs: {} };
 				const next: Fresh = { base: blocks, blocks: { ...was.blocks }, suggestions: { ...was.suggestions }, runs: { ...was.runs } };
@@ -266,22 +350,29 @@
 				for (const [p, n] of Object.entries(done.written)) {
 					applied[p] = { n, at: done.at };
 					expanded[p] = !!done.errors?.[p]; // a night that failed stays in view, with its reason
+					if (wasOpen.has(p)) moved[p] = true; // if it leaves the view now, it stays as one line
 				}
 				clearTicked(Object.keys(done.written));
-			});
+				withHidden = false;
+			}, () => document.getElementById(`${blockId(only ?? '')}-line`));
 		};
 	};
 	// "Next sender ↓": the block just below, by sender (not by object, which a swapped-in block isn't).
-	const nextAfter = (b: PanelBlock) => {
-		const i = shown.findIndex((x) => x.sender.phone === b.sender.phone);
-		return i < 0 ? null : (shown[i + 1] ?? null);
+	// In view only: the next block drawn in full after this one.
+	const nextAfter = (phone: string) => {
+		const list = view ? visible.filter((it) => !oneLine(it)) : ordered;
+		const i = list.findIndex((x) => x.phone === phone);
+		return i < 0 ? null : (list[i + 1] ?? null);
 	};
 	const anySuggestions = $derived(Object.values(sugs).some((l) => l.length));
-	function jump(e: MouseEvent, phone: string) {
-		const el = document.getElementById(blockId(phone));
-		if (!el) return;
+	async function jump(e: MouseEvent, phone: string) {
 		e.preventDefault();
-		el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+		const it = ordered.find((x) => x.phone === phone);
+		if (it && oneLine(it)) {
+			expanded[phone] = true; // a folded line opens
+			await tick();
+		}
+		document.getElementById(blockId(phone))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 	}
 
 	const STATE: Record<string, string> = { lead: 'text-dim', confirmed: 'text-vetted', off: 'text-energy' };
@@ -422,23 +513,112 @@
 	<p class="text-dim">{s.reason}</p>
 {/snippet}
 
+<!-- Capture: ahead of the header's search, which also wants "/" and steps aside when this takes it. -->
+<svelte:window onkeydowncapture={onKey} />
+
 <form method="POST" action="?/apply" use:enhance={submit} class="space-y-4">
 	<input type="hidden" name="week" value={week} />
-	{#if blocks.length > 1}
-		<div class="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-line bg-ink/95 py-2">
-			<p class="text-xs text-dim">{chosen} chosen across {blocks.length} senders</p>
-			<button class="btn-primary h-11 text-sm" disabled={busy || !chosen}>Apply all chosen</button>
+	{#if view}
+		<!-- What needs me, without scrolling: the three groups, the search, and everyone in view. -->
+		<div class="space-y-2">
+			<div class="flex flex-wrap items-center gap-2">
+				<div class="flex gap-1" role="group" aria-label="Show">
+					{#each SHOWS as k (k)}
+						<button
+							type="button"
+							class="h-9 rounded border px-3 text-sm {view.show === k ? 'border-chill bg-chill/15' : 'border-line text-dim hover:text-fg'}"
+							aria-pressed={view.show === k}
+							onclick={() => onview({ show: k, q: view.q }, true)}>{SHOW_LABEL[k]} <span class="font-mono text-xs">{tally[k]}</span></button
+						>
+					{/each}
+				</div>
+				<input
+					bind:this={searchEl}
+					type="search"
+					value={view.q}
+					oninput={(e) => onview({ show: view.show, q: e.currentTarget.value }, false)}
+					onkeydown={(e) => {
+						if (e.key === 'Escape') {
+							e.preventDefault();
+							onview({ show: view.show, q: '' }, false);
+						}
+					}}
+					class="input h-9 min-w-0 flex-1 sm:max-w-72"
+					placeholder="Search senders, acts, venues  ( / )"
+					aria-label="Search senders, acts and venues"
+				/>
+			</div>
+			<ul class="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2 lg:grid-cols-3" aria-label="Senders in view">
+				{#each visible as it (it.phone)}
+					<li class="flex min-w-0 items-baseline gap-2">
+						<a href="#{blockId(it.phone)}" class="truncate text-chill underline" onclick={(e) => jump(e, it.phone)}>{it.name}</a>
+						<span class="shrink-0 font-mono text-[10px] tracking-wider text-dim uppercase">{it.kind}</span>
+						<span class="ml-auto shrink-0 text-xs {TONE[stateOf(it)]}">{attentionLine(states[it.phone], appliedInfo(it))}</span>
+						{#if reader && states[it.phone]?.read}
+							<!-- Not read yet, new messages since, or a failed read: read them from here. -->
+							{#if reader.status[it.phone] === 'reading'}<span class="shrink-0 text-xs text-chill">Reading…</span>
+							{:else}<button type="button" class="shrink-0 text-xs text-chill underline" disabled={busy} onclick={() => reader.reread(it.phone)}>{states[it.phone].read === 'unread' ? 'Read' : states[it.phone].read === 'failed' ? 'Retry' : 'Re-read'}</button>{/if}
+						{/if}
+					</li>
+				{:else}
+					<li class="text-dim">
+						{#if view.q.trim()}Nothing matches “{view.q.trim()}” in {SHOW_LABEL[view.show]}{view.show !== 'all' ? '' : '.'}{#if view.show !== 'all'} — <button type="button" class="text-chill underline" onclick={() => onview({ show: 'all', q: view.q }, true)}>search All</button>{/if}
+						{:else if view.show === 'needs'}Nothing needs you this week.{tally.ready ? ` ${tally.ready} ready to apply.` : ''}
+						{:else}Nothing here.{/if}
+					</li>
+				{/each}
+			</ul>
+		</div>
+	{/if}
+	{#if ordered.length > 1}
+		<div class="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b border-line bg-ink/95 py-2">
+			<p class="text-xs text-dim">
+				{chosen} chosen{hiddenTicks ? `, ${hiddenTicks} in a hidden block` : ` across ${view ? open_.size : ordered.length} senders`}
+				{#if hiddenTicks}
+					<label class="ml-2 inline-flex items-center gap-1 text-fg"><input type="checkbox" bind:checked={withHidden} /> apply {hiddenTicks === 1 ? 'it' : 'them'} too</label>
+				{/if}
+			</p>
+			<button class="btn-primary h-11 text-sm" disabled={busy || !(withHidden ? chosen : chosen - hiddenTicks)}>Apply all chosen</button>
 		</div>
 	{/if}
 
 	{#if applyError && !applyError.phone}<p class="text-sm text-energy" role="alert">{applyError.text}</p>{/if}
 
-	{#each shown as b (b.sender.phone)}
-		{@const leadOnly = b.sender.kind === 'venue' && (b.sender.via !== 'contact' || !b.sender.person)}
+	{#each ordered as it (it.phone)}
+		{@const shownHere = inView(it)}
+		{@const line = shownHere && oneLine(it)}
+		{#if line}
+			<!-- Done (in All), or moved out of this view by an Apply: one line, opened on a click. -->
+			<button
+				type="button"
+				id="{blockId(it.phone)}-line"
+				class="panel flex w-full flex-wrap items-baseline gap-x-3 gap-y-1 py-2 text-left text-sm"
+				onclick={() => (expanded[it.phone] = true)}
+			>
+				<span class="font-semibold">{it.name}</span>
+				<span class="font-mono text-[10px] tracking-wider text-dim uppercase">{it.kind} · {STATE_LABEL[stateOf(it)]}</span>
+				<span class="text-xs text-dim">
+					{#if appliedInfo(it)?.n}✓ Applied {appliedInfo(it)!.n} · {hhmm(appliedInfo(it)!.at)}{appliedInfo(it)!.via ? ` · via ${appliedInfo(it)!.via}` : ''}{:else}{attentionLine(states[it.phone], appliedInfo(it))}{/if}
+					{#if moved[it.phone] && view && stateOf(it) !== view.show}<span class="text-chill"> · moved to {MOVED_TO[stateOf(it)]}</span>{/if}
+				</span>
+				<span class="ml-auto text-xs text-chill underline">show</span>
+			</button>
+		{/if}
+		{#if it.collector}
+			<section id={blockId(it.phone)} data-block hidden={!shownHere || line} class="panel scroll-mt-20">
+				{@render collector?.(it.collector)}
+				{#if nextAfter(it.phone)}
+					{@const nx = nextAfter(it.phone)!}
+					<p class="pt-2 text-right"><a href="#{blockId(nx.phone)}" class="text-sm text-chill underline" onclick={(e) => jump(e, nx.phone)}>Next sender ↓ <span class="text-dim">{nx.name}</span></a></p>
+				{/if}
+			</section>
+		{:else if it.block}
+		{@const b = it.block}
+		{@const leadOnly = unattached(b.sender)}
 		{@const run = reads[b.sender.phone]}
 		{@const done = appliedOf(b)}
-		{@const next = nextAfter(b)}
-		<section id={blockId(b.sender.phone)} data-block class="panel grid scroll-mt-20 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] {b.settled ? 'opacity-70' : ''}">
+		{@const next = nextAfter(b.sender.phone)}
+		<section id={blockId(b.sender.phone)} data-block hidden={!shownHere || line} class="panel grid scroll-mt-20 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] {b.settled ? 'opacity-70' : ''}">
 			<!-- What they said -->
 			<div class="min-w-0 space-y-2">
 				<p class="text-lg font-semibold">{b.sender.name}</p>
@@ -615,7 +795,7 @@
 					<button name="only" value={b.sender.phone} class="btn h-11 text-sm" disabled={busy}>Apply chosen</button>
 					<button type="button" class="h-11 text-sm text-chill underline" onclick={() => toggleAdd(b.sender.phone)}>Add a night</button>
 					{#if next}
-						<a href="#{blockId(next.sender.phone)}" class="ml-auto content-center text-sm text-chill underline" onclick={(e) => jump(e, next.sender.phone)}>Next sender ↓ <span class="text-dim">{next.sender.name}</span></a>
+						<a href="#{blockId(next.phone)}" class="ml-auto content-center text-sm text-chill underline" onclick={(e) => jump(e, next.phone)}>Next sender ↓ <span class="text-dim">{next.name}</span></a>
 					{:else if anySuggestions && shown.length > 1}
 						<span class="ml-auto text-xs text-dim">No open suggestions below</span>
 					{/if}
@@ -714,6 +894,7 @@
 				{/if}
 			</div>
 		</section>
+		{/if}
 	{/each}
 </form>
 {#each shown as b (b.sender.phone)}<form id="add-{b.sender.phone}" method="POST" action="?/add" use:enhance={submitAdd(b.sender.phone)}></form>{/each}

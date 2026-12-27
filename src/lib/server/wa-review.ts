@@ -15,7 +15,8 @@ import { loadReview, applyBlock } from './weekreview.js';
 import { readWeek, SCHEDULED, type WeekReadOptions } from './suggest/readweek.js';
 import { toRead, weekSuggestions, type ReadDeps } from './suggest/run.js';
 import { sendAndStore, type Outbound, type WhatsAppSend } from './whatsapp.js';
-import { choiceFrom, fillsRow } from '../inbox/suggest.js';
+import { attentionOf, unattached } from '../inbox/attention.js';
+import { weekCollectors } from './collectors.js';
 import type { Choice } from '../inbox/weekreview.js';
 import {
 	ALREADY_APPLIED,
@@ -56,32 +57,26 @@ interface Plain {
 	label: string; // "Vipi Band at Georgia Hotel, Thu 24 Dec": named if it fails
 }
 
-/** What /inbox/week would show as waiting: the rows that arrive ticked (plain confirms), and who has anything else open. */
+/**
+ * What /inbox/week shows as waiting: the rows that arrive ticked (plain confirms), and who needs me —
+ * the page's own rule (lib/inbox/attention.ts) over the same senders, so "N need you" is the page's count.
+ */
 export async function waiting(week: string, db: Tx = prisma): Promise<Waiting & { rows: Plain[] }> {
-	const [review, read, collectors] = await Promise.all([
-		loadReview(week, {}, db),
-		weekSuggestions(week, db),
-		db.inboxContact.findMany({ where: { collector: true }, select: { phone: true, label: true, person: true } })
-	]);
+	const [review, read, collectors] = await Promise.all([loadReview(week, {}, db), weekSuggestions(week, db), weekCollectors(week, db)]);
 	const rows: Plain[] = [];
-	const ticked = new Set<string>();
-	for (const b of review.blocks)
-		for (const r of b.rows) {
-			const list = (read.suggestions[b.sender.phone] ?? []).filter((s) => s.key === r.key && fillsRow(s));
-			const c = choiceFrom(r.key, list);
-			if (!c.ticked) continue;
-			rows.push({ phone: b.sender.phone, choice: c, label: `${r.eventName}, ${dayLabel(r.date)}` });
-			if (c.suggestionId) ticked.add(c.suggestionId);
+	const needYou: string[] = [];
+	for (const b of review.blocks) {
+		const a = attentionOf({ rows: b.rows, suggestions: read.suggestions[b.sender.phone] ?? [], run: read.runs[b.sender.phone], appliedAt: b.appliedAt, unattached: unattached(b.sender) });
+		for (const p of a.plain) {
+			const r = b.rows.find((x) => x.key === p.key)!;
+			rows.push({ phone: b.sender.phone, choice: p.choice, label: `${r.eventName}, ${dayLabel(r.date)}` });
 		}
-	const names = new Map<string, string>([
-		...collectors.map((c) => [c.phone, c.label ?? c.person ?? 'Collector'] as [string, string]),
-		...review.blocks.map((b) => [b.sender.phone, b.sender.name] as [string, string])
-	]);
-	const needYou = Object.entries(read.suggestions)
-		.filter(([, list]) => list.some((s) => s.status === 'OPEN' && !ticked.has(s.id)))
-		.map(([phone]) => names.get(phone) ?? phone)
-		.sort((a, b) => a.localeCompare(b));
-	return { plain: rows.length, needYou, rows };
+		if (a.state === 'needs') needYou.push(b.sender.name);
+	}
+	const own = new Set(review.blocks.map((b) => b.sender.phone));
+	for (const c of collectors)
+		if (!own.has(c.phone) && attentionOf({ rows: [], suggestions: read.suggestions[c.phone] ?? [], run: read.runs[c.phone], appliedAt: null }).state === 'needs') needYou.push(c.name);
+	return { plain: rows.length, needYou: needYou.sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' })), rows };
 }
 
 function outcomeOf(r: Awaited<ReturnType<typeof readWeek>>): ReadOutcome | null {

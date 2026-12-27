@@ -5,15 +5,51 @@
 	// replies on one screen. Every write is a click; nothing is sent.
 	import HomeLogo from '#lib/components/HomeLogo.svelte';
 	import GlobalSearch from '#lib/components/GlobalSearch.svelte';
-	import WeekPanel from '#lib/components/WeekPanel.svelte';
+	import WeekPanel, { type CollectorItem } from '#lib/components/WeekPanel.svelte';
 	import MediaView from '#lib/components/MediaView.svelte';
 	import { addDays, shortDate } from '#lib/build/week.js';
 	import { chip, morningLine, tallyLine, type SuggestionView } from '#lib/inbox/suggest.js';
 	import { viewOf } from '#lib/inbox/media.js';
-	import { invalidateAll } from '$app/navigation';
+	import { goto, invalidateAll } from '$app/navigation';
+	import { page } from '$app/state';
+	import { showOf, type Show } from '#lib/inbox/attention.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+
+	// What's shown — Needs you · Ready · All, and the search — lives in the URL (?show=, ?q=), so a
+	// link opens a view and Back steps through them. Changed in place: nothing reloads.
+	const viewUrl = $derived(page.shallow?.url ?? page.url);
+	const show = $derived(showOf(viewUrl.searchParams.get('show')));
+	let q = $state('');
+	$effect.pre(() => {
+		q = viewUrl.searchParams.get('q') ?? ''; // on load, and on Back / Forward
+	});
+	let typing: ReturnType<typeof setTimeout> | undefined;
+	function setView(v: { show: Show; q: string }, push: boolean) {
+		const u = new URL(viewUrl.href);
+		u.searchParams.set('show', v.show);
+		if (v.q.trim()) u.searchParams.set('q', v.q);
+		else u.searchParams.delete('q');
+		clearTimeout(typing);
+		const go = () => goto(u, { shallow: true, replace: !push, reset: false });
+		if (push) {
+			q = v.q;
+			go();
+		} else {
+			q = v.q; // the blocks filter as you type; the URL catches up after a pause
+			typing = setTimeout(go, 300);
+		}
+	}
+	const view = $derived({ show, q });
+	const collectors: CollectorItem[] = $derived(
+		data.collectorBlocks.map((c) => ({
+			phone: c.phone,
+			name: c.name,
+			// The search finds a collector by the nights its flyers suggest, too.
+			words: (data.suggestions[c.phone] ?? []).flatMap((s) => [s.payload.night?.venueName, s.payload.night?.name, ...(s.payload.night?.acts ?? [])].filter((w): w is string => !!w))
+		}))
+	);
 
 	// "Lead from this flyer": every MediaView on the page reads this.
 	const flyer = new FlyerUi(() => data.flyer);
@@ -167,12 +203,13 @@
 			</div>
 		{/if}
 		{#if !data.blocks.length}<p class="panel text-sm text-dim">No act or venue has replied this week yet.</p>{/if}
-		<WeekPanel blocks={data.blocks} week={data.week} venues={data.venues} nights={data.nights} suggestions={data.suggestions} runs={data.runs} {reader} />
+		<WeekPanel blocks={data.blocks} week={data.week} venues={data.venues} nights={data.nights} suggestions={data.suggestions} runs={data.runs} {reader} {view} onview={setView} {collectors} collector={collectorBlock} />
 
-		{#each data.collectorBlocks as c (c.phone)}
+		{#snippet collectorBlock(item: CollectorItem)}
+			{@const c = data.collectorBlocks.find((x) => x.phone === item.phone)!}
 			{@const run = data.runs[c.phone]}
 			<!-- A collector's flyers: leads, never confirmations. -->
-			<section class="panel space-y-2">
+			<div class="space-y-2">
 				<div class="flex flex-wrap items-baseline justify-between gap-2">
 					<p class="text-lg font-semibold">{c.name} <span class="font-mono text-[10px] tracking-wider text-dim">COLLECTOR · FLYERS ARE LEADS</span></p>
 					{#if reader}
@@ -210,8 +247,8 @@
 						</div>
 					{/each}
 				</div>
-			</section>
-		{/each}
+			</div>
+		{/snippet}
 
 		{#if reads.length}
 			<!-- The last reads, a line each: the 06:00 cron, its catch-up, the latest WhatsApp review — suggestions only, like the button. -->

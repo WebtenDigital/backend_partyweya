@@ -112,9 +112,9 @@
 		if (active >= 0) box?.querySelector(`[data-i="${active}"]`)?.scrollIntoView({ block: 'nearest' });
 	});
 
-	// "/" anywhere outside a text field focuses the search.
+	// "/" anywhere outside a text field focuses the search — unless the page has its own and took it (/inbox/week).
 	function onWindowKey(e: KeyboardEvent) {
-		if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+		if (e.defaultPrevented || e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
 		const t = e.target as HTMLElement | null;
 		if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
 		e.preventDefault();

@@ -197,6 +197,7 @@ export interface Block {
 	lastAt: string;
 	settled: boolean;
 	whatsapp: { n: number; at: string } | null; // applied from WhatsApp this week: its nights, and when
+	appliedAt: string | null; // the latest Apply on this sender's week, here or from WhatsApp (a note read before it is answered)
 }
 
 /**
@@ -207,7 +208,7 @@ export interface Block {
  */
 export async function loadReview(week: string, opts: { phone?: string; phones?: string[] } = {}, db: Tx = prisma) {
 	const { from, to } = weekWindow(week);
-	const [messages, index, nights, settlements, book, viaWhatsApp] = await Promise.all([
+	const [messages, index, nights, settlements, book, applies] = await Promise.all([
 		db.inboxMessage.findMany({
 			where: {
 				sentAt: { gte: from, lt: to },
@@ -220,8 +221,14 @@ export async function loadReview(week: string, opts: { phone?: string; phones?: 
 		weekNights(week, db),
 		weekSettlements(week, db),
 		numbers(db),
-		db.inboxSettlement.findMany({ where: { week: asDate(week), via: 'WHATSAPP' }, select: { senderPhone: true, residencyId: true, occurrenceId: true, date: true, appliedAt: true } })
+		db.inboxSettlement.findMany({ where: { week: asDate(week) }, select: { senderPhone: true, residencyId: true, occurrenceId: true, date: true, appliedAt: true, via: true } })
 	]);
+	const viaWhatsApp = applies.filter((s) => s.via === 'WHATSAPP');
+	const lastApplied = new Map<string, string>();
+	for (const s of applies) {
+		const at = s.appliedAt.toISOString();
+		if (at > (lastApplied.get(s.senderPhone) ?? '')) lastApplied.set(s.senderPhone, at);
+	}
 	const byPhone = new Map<string, typeof messages>();
 	for (const m of messages) byPhone.set(m.contactPhone, [...(byPhone.get(m.contactPhone) ?? []), m]);
 	const replied = new Set(messages.filter((m) => m.direction === 'IN').map((m) => m.contactPhone));
@@ -269,7 +276,8 @@ export async function loadReview(week: string, opts: { phone?: string; phones?: 
 			messageIds: own.filter((m) => m.direction === 'IN').map((m) => m.id),
 			lastAt,
 			settled: blockSettled(rows, sender.phone, settlements),
-			whatsapp: whatsappApplied(viaWhatsApp.filter((s) => s.senderPhone === sender.phone))
+			whatsapp: whatsappApplied(viaWhatsApp.filter((s) => s.senderPhone === sender.phone)),
+			appliedAt: lastApplied.get(sender.phone) ?? null
 		};
 	});
 	blocks.sort((a, b) => Number(a.settled) - Number(b.settled) || b.lastAt.localeCompare(a.lastAt));
