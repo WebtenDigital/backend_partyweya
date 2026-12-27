@@ -1,212 +1,212 @@
 district,sub-county,parish,zone,basis
-WAKISO,KASANGATI TOWN COUNCIL,KITEEZI,?,"no area of this name; the only zone for Kasangati TC is KASANGATI; its sub-county is named after area ""Kasangati"" → KASANGATI"
+WAKISO,KASANGATI TOWN COUNCIL,KITEEZI,KASANGATI,"YSM 2026-12-27: every parish of Kasangati TC → KASANGATI; no area of this name; the only zone for Kasangati TC is KASANGATI; its sub-county is named after area ""Kasangati"" → KASANGATI"
 KAMPALA,KAWEMPE,MPERERWE,KAWEMPE,"area ""Mpererwe"", KAWEMPE in Kawempe"
 KAMPALA,RUBAGA,NAKULABYE,NAMIREMBE–KASUBI,"area ""Nakulabye"", NAMIREMBE–KASUBI in Rubaga"
-WAKISO,NANSANA DIVISION,NABWERU NORTH WARD,NANSANA,"area ""Nabweru"", NANSANA in Nansana MC"
-WAKISO,KASANGATI TOWN COUNCIL,WATTUBBA,?,"no area of this name; the only zone for Kasangati TC is KASANGATI; its sub-county is named after area ""Kasangati"" → KASANGATI"
-WAKISO,GOMBE DIVISION,NASSE,?,no area of this name; the only zone for Nansana MC is NANSANA
-WAKISO,GOMBE DIVISION,TTIKALU,?,no area of this name; the only zone for Nansana MC is NANSANA
+WAKISO,NANSANA DIVISION,NABWERU NORTH WARD,NANSANA,"YSM 2026-12-27: every parish of Nansana MC → NANSANA (its name agrees); area ""Nabweru"", NANSANA in Nansana MC"
+WAKISO,KASANGATI TOWN COUNCIL,WATTUBBA,KASANGATI,"YSM 2026-12-27: every parish of Kasangati TC → KASANGATI; no area of this name; the only zone for Kasangati TC is KASANGATI; its sub-county is named after area ""Kasangati"" → KASANGATI"
+WAKISO,GOMBE DIVISION,NASSE,NANSANA,YSM 2026-12-27: every parish of Nansana MC → NANSANA; no area of this name; the only zone for Nansana MC is NANSANA
+WAKISO,GOMBE DIVISION,TTIKALU,NANSANA,YSM 2026-12-27: every parish of Nansana MC → NANSANA; no area of this name; the only zone for Nansana MC is NANSANA
 KAMPALA,RUBAGA,NDEEBA,RUBAGA,"area ""Ndeeba"", RUBAGA in Rubaga"
 MUKONO,NAMA,NAMUBIRU,?,no area of this name; the only zone for Mukono is MUKONO
-WAKISO,KAKIRI TOWN COUNCIL,BUKALANGO WARD,?,outside every zone's division
-WAKISO,GOMBE DIVISION,MWERERWE,?,no area of this name; the only zone for Nansana MC is NANSANA
-WAKISO,KAJJANSI TOWN COUNCIL,SSISA,?,"no area of this name; the only zone for Katabi / Kajjansi TC is ENTEBBE RD. SOUTH; its sub-county is named after area ""Kajjansi"" → ENTEBBE RD. SOUTH"
-WAKISO,NDEJJE DIVISION,MUTUNGO,?,"no area of this name; the only zone for Makindye-Ssabagabo MC is ENTEBBE RD. NORTH; ""MUTUNGO"" is also area ""Mutungo"" → MBUYA–LUZIRA (Nakawa), another division"
-WAKISO,NAMAYUMBA TOWN COUNCIL,KYAMPISI,?,outside every zone's division
-WAKISO,WAKISO TOWN COUNCIL,KAVUMBA WARD,?,"no area of this name; the only zone for Wakiso / Kyengera TC is BULENGA–KYENGERA; its sub-county is named after area ""Wakiso"" → BULENGA–KYENGERA"
+WAKISO,KAKIRI TOWN COUNCIL,BUKALANGO WARD,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO; its sub-county is named after area ""Kakiri"" → WAKISO"
+WAKISO,GOMBE DIVISION,MWERERWE,NANSANA,YSM 2026-12-27: every parish of Nansana MC → NANSANA; no area of this name; the only zone for Nansana MC is NANSANA
+WAKISO,KAJJANSI TOWN COUNCIL,SSISA,ENTEBBE RD. SOUTH,"YSM 2026-12-27: every parish of Katabi / Kajjansi TC → ENTEBBE RD. SOUTH; no area of this name; the only zone for Katabi / Kajjansi TC is ENTEBBE RD. SOUTH; its sub-county is named after area ""Kajjansi"" → ENTEBBE RD. SOUTH"
+WAKISO,NDEJJE DIVISION,MUTUNGO,ENTEBBE RD. NORTH,"YSM 2026-12-27: every parish of Makindye-Ssabagabo MC → ENTEBBE RD. NORTH; no area of this name; the only zone for Makindye-Ssabagabo MC is ENTEBBE RD. NORTH; ""MUTUNGO"" is also area ""Mutungo"" → MBUYA–LUZIRA (Nakawa), another division; its sub-county is named after area ""Ndejje"" → ENTEBBE RD. NORTH"
+WAKISO,NAMAYUMBA TOWN COUNCIL,KYAMPISI,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
+WAKISO,WAKISO TOWN COUNCIL,KAVUMBA WARD,BULENGA–KYENGERA,"YSM 2026-12-27: every parish of Wakiso / Kyengera TC → BULENGA–KYENGERA; no area of this name; the only zone for Wakiso / Kyengera TC is BULENGA–KYENGERA; its sub-county is named after area ""Wakiso"" → BULENGA–KYENGERA"
 KAMPALA,MAKINDYE,MAKINDYE I,MAKINDYE,"area ""Makindye"", MAKINDYE in Makindye"
 KAMPALA,NAKAWA,NAGURU I,BUKOTO–NTINDA,"area ""Naguru"", BUKOTO–NTINDA in Nakawa"
 MUKONO,KIMENYEDDE,NANGA,?,no area of this name; the only zone for Mukono is MUKONO
 KAMPALA,RUBAGA,LUNGUJJA,RUBAGA,"area ""Lungujja"", RUBAGA in Rubaga"
-WAKISO,DIVISION B,KIWAFU WARD,?,no area of this name; the only zone for Entebbe MC is ENTEBBE
-WAKISO,NAMAYUMBA,KYASA,?,outside every zone's division
+WAKISO,DIVISION B,KIWAFU WARD,ENTEBBE,YSM 2026-12-27: every parish of Entebbe MC → ENTEBBE; no area of this name; the only zone for Entebbe MC is ENTEBBE
+WAKISO,NAMAYUMBA,KYASA,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
 MUKONO,KASAWO,KASANA,?,"no area of this name; the only zone for Mukono is MUKONO; its sub-county is named after area ""Kasawo"" → MUKONO"
-WAKISO,GOMBE DIVISION,MATUGA,?,"no area of this name; the only zone for Nansana MC is NANSANA; ""MATUGA"" is also area ""Matugga"" → KAWEMPE (Kawempe), another division"
+WAKISO,GOMBE DIVISION,MATUGA,KAWEMPE,"YSM 2026-12-27: this parish → KAWEMPE — Matugga stays in KAWEMPE: crosses a division on purpose (UBOS has it in Nansana MC, KAWEMPE is in Kawempe); no area of this name; the only zone for Nansana MC is NANSANA; ""MATUGA"" is also area ""Matugga"" → KAWEMPE (Kawempe), another division; crosses a division: KAWEMPE is in Kawempe, UBOS has this parish in NANSANA MUNICIPALITY / GOMBE DIVISION"
 MUKONO,CENTRAL DIVISION,GGULU WARD,?,no area of this name; the only zone for Mukono is MUKONO
-WAKISO,KAJJANSI TOWN COUNCIL,KITENDE,ENTEBBE RD. SOUTH,"area ""Kitende"", ENTEBBE RD. SOUTH in Katabi / Kajjansi TC"
+WAKISO,KAJJANSI TOWN COUNCIL,KITENDE,ENTEBBE RD. SOUTH,"YSM 2026-12-27: every parish of Katabi / Kajjansi TC → ENTEBBE RD. SOUTH (its name agrees); area ""Kitende"", ENTEBBE RD. SOUTH in Katabi / Kajjansi TC"
 KAMPALA,NAKAWA,NAKAWA INSTITUTION,BUGOLOBI,"area ""Nakawa"", BUGOLOBI in Nakawa"
 MUKONO,NTUNDA,NAMAYUBA,?,no area of this name; the only zone for Mukono is MUKONO
-WAKISO,KAJJANSI TOWN COUNCIL,NKUNGULUTALE,?,"no area of this name; the only zone for Katabi / Kajjansi TC is ENTEBBE RD. SOUTH; its sub-county is named after area ""Kajjansi"" → ENTEBBE RD. SOUTH"
+WAKISO,KAJJANSI TOWN COUNCIL,NKUNGULUTALE,ENTEBBE RD. SOUTH,"YSM 2026-12-27: every parish of Katabi / Kajjansi TC → ENTEBBE RD. SOUTH; no area of this name; the only zone for Katabi / Kajjansi TC is ENTEBBE RD. SOUTH; its sub-county is named after area ""Kajjansi"" → ENTEBBE RD. SOUTH"
 MUKONO,NAMA,NAMAWOJJOLO,?,no area of this name; the only zone for Mukono is MUKONO
-WAKISO,KAKIRI,BUWANUKA,?,outside every zone's division
+WAKISO,KAKIRI,BUWANUKA,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO; its sub-county is named after area ""Kakiri"" → WAKISO"
 KAMPALA,MAKINDYE,LUWAFU,KABALAGALA–MUYENGA,"area ""Luwafu"", KABALAGALA–MUYENGA in Makindye"
-WAKISO,KYENGERA TOWN COUNCIL,MAYA,?,"no area of this name; the only zone for Wakiso / Kyengera TC is BULENGA–KYENGERA; its sub-county is named after area ""Kyengera"" → BULENGA–KYENGERA"
+WAKISO,KYENGERA TOWN COUNCIL,MAYA,BULENGA–KYENGERA,"YSM 2026-12-27: every parish of Wakiso / Kyengera TC → BULENGA–KYENGERA; no area of this name; the only zone for Wakiso / Kyengera TC is BULENGA–KYENGERA; its sub-county is named after area ""Kyengera"" → BULENGA–KYENGERA"
 KAMPALA,MAKINDYE,MAKINDYE II,MAKINDYE,"area ""Makindye"", MAKINDYE in Makindye"
-WAKISO,KAKIRI TOWN COUNCIL,KIKUBAMPANGA WARD,?,outside every zone's division
-WAKISO,NABWERU DIVISION,NAKYESANJA,?,"no area of this name; the only zone for Nansana MC is NANSANA; its sub-county is named after area ""Nabweru"" → NANSANA"
-WAKISO,KIRA DIVISION,KIMWANYI,?,"no area of this name; Kira MC holds NAALYA–NAMUGONGO / KIREKA–BWEYOGERERE / KIRA–BULINDO; its sub-county is named after area ""Kira"" → KIRA–BULINDO"
-WAKISO,GOMBE DIVISION,KAVULE,?,"no area of this name; the only zone for Nansana MC is NANSANA; ""KAVULE"" is also area ""Kavule"" → MULAGO–MAKERERE (Kawempe), another division"
+WAKISO,KAKIRI TOWN COUNCIL,KIKUBAMPANGA WARD,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO; its sub-county is named after area ""Kakiri"" → WAKISO"
+WAKISO,NABWERU DIVISION,NAKYESANJA,NANSANA,"YSM 2026-12-27: every parish of Nansana MC → NANSANA; no area of this name; the only zone for Nansana MC is NANSANA; its sub-county is named after area ""Nabweru"" → NANSANA"
+WAKISO,KIRA DIVISION,KIMWANYI,KIRA,"YSM 2026-12-27: this parish → KIRA — new zone KIRA; no area of this name; Kira MC holds NAALYA–NAMUGONGO / KIREKA–BWEYOGERERE / KIRA–BULINDO / KIRA; its sub-county is named after area ""Kira"" → KIRA–BULINDO"
+WAKISO,GOMBE DIVISION,KAVULE,NANSANA,"YSM 2026-12-27: every parish of Nansana MC → NANSANA; no area of this name; the only zone for Nansana MC is NANSANA; ""KAVULE"" is also area ""Kavule"" → MULAGO–MAKERERE (Kawempe), another division"
 MUKONO,KOOME,BUSANGA,?,no area of this name; the only zone for Mukono is MUKONO
-WAKISO,KAKIRI,NAMPUNGE,?,outside every zone's division
+WAKISO,KAKIRI,NAMPUNGE,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO; its sub-county is named after area ""Kakiri"" → WAKISO"
 MUKONO,NTENJERU,NSANJA,?,no area of this name; the only zone for Mukono is MUKONO
 KAMPALA,NAKAWA,KYAMBOGO,BUKOTO–NTINDA,"area ""Kyambogo"", BUKOTO–NTINDA in Nakawa"
-WAKISO,MENDE,MENDE,?,outside every zone's division
+WAKISO,MENDE,MENDE,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
 MUKONO,KYAMPISI,KABEMBE,?,no area of this name; the only zone for Mukono is MUKONO
 KAMPALA,MAKINDYE,KIBUYE II,MAKINDYE,"area ""Kibuye"", MAKINDYE in Makindye"
 MUKONO,KYAMPISI,KYABAKADDE,?,no area of this name; the only zone for Mukono is MUKONO
 KAMPALA,NAKAWA,NTINDA,BUKOTO–NTINDA,"area ""Ntinda"", BUKOTO–NTINDA in Nakawa"
 KAMPALA,MAKINDYE,BUZIGA,KABALAGALA–MUYENGA,"area ""Buziga"", KABALAGALA–MUYENGA in Makindye"
-WAKISO,KAKIRI,KIKANDWA,?,outside every zone's division
+WAKISO,KAKIRI,KIKANDWA,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO; its sub-county is named after area ""Kakiri"" → WAKISO"
 MUKONO,NAGOJJE,NAGOJJE,?,no area of this name; the only zone for Mukono is MUKONO
-WAKISO,NANSANA DIVISION,OCHENG 7/8 WARD,?,"no area of this name; the only zone for Nansana MC is NANSANA; its sub-county is named after area ""Nansana"" → NANSANA"
+WAKISO,NANSANA DIVISION,OCHENG 7/8 WARD,NANSANA,"YSM 2026-12-27: every parish of Nansana MC → NANSANA; no area of this name; the only zone for Nansana MC is NANSANA; its sub-county is named after area ""Nansana"" → NANSANA"
 KAMPALA,CENTRAL,KAGUGUBE,CBD,"area ""Kagugube"", CBD in Kampala Central"
-WAKISO,MASULITA TOWN COUNCIL,KATIKAMU WARD,?,outside every zone's division
-WAKISO,MENDE,BAKA,?,outside every zone's division
-WAKISO,MASULITA,TTUMBAALI,?,outside every zone's division
+WAKISO,MASULITA TOWN COUNCIL,KATIKAMU WARD,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
+WAKISO,MENDE,BAKA,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
+WAKISO,MASULITA,TTUMBAALI,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
 KAMPALA,NAKAWA,LUZIRA PRISONS,MBUYA–LUZIRA,"area ""Luzira"", MBUYA–LUZIRA in Nakawa"
 KAMPALA,CENTRAL,NAKASERO IV,CBD,"area ""Nakasero"", CBD in Kampala Central"
-WAKISO,KASANGATI TOWN COUNCIL,KABUBBU,?,"no area of this name; the only zone for Kasangati TC is KASANGATI; its sub-county is named after area ""Kasangati"" → KASANGATI"
+WAKISO,KASANGATI TOWN COUNCIL,KABUBBU,KASANGATI,"YSM 2026-12-27: every parish of Kasangati TC → KASANGATI; no area of this name; the only zone for Kasangati TC is KASANGATI; its sub-county is named after area ""Kasangati"" → KASANGATI"
 KAMPALA,KAWEMPE,BWAISE II,KAWEMPE,"area ""Bwaise"", KAWEMPE in Kawempe"
 WAKISO,BWEYOGERERE DIVISION,KIRINYA,KIREKA–BWEYOGERERE,"area ""Kirinya"", KIREKA–BWEYOGERERE in Kira MC"
 KAMPALA,KAWEMPE,KOMAMBOGA,KAWEMPE,"area ""Komamboga"", KAWEMPE in Kawempe"
-WAKISO,KASANJE,ZZIBA,?,outside every zone's division
-WAKISO,WAKISO,BULOBA,?,"outside every zone's division; ""BULOBA"" is also area ""Buloba"" → BULENGA–KYENGERA (Wakiso / Kyengera TC), another division"
-WAKISO,MASULITA TOWN COUNCIL,KANZIZE,?,outside every zone's division
-WAKISO,GOMBE DIVISION,SSANGA,?,no area of this name; the only zone for Nansana MC is NANSANA
+WAKISO,KASANJE,ZZIBA,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
+WAKISO,WAKISO,BULOBA,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO; ""BULOBA"" is also area ""Buloba"" → BULENGA–KYENGERA (Wakiso / Kyengera TC), another division"
+WAKISO,MASULITA TOWN COUNCIL,KANZIZE,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
+WAKISO,GOMBE DIVISION,SSANGA,NANSANA,YSM 2026-12-27: every parish of Nansana MC → NANSANA; no area of this name; the only zone for Nansana MC is NANSANA
 MUKONO,CENTRAL DIVISION,NTAWO WARD,?,no area of this name; the only zone for Mukono is MUKONO
 MUKONO,KIMENYEDDE,KAWONGO,?,no area of this name; the only zone for Mukono is MUKONO
 MUKONO,CENTRAL DIVISION,NSUUBE KAUGA,?,no area of this name; the only zone for Mukono is MUKONO
 MUKONO,MPATTA,MPATTA,?,no area of this name; the only zone for Mukono is MUKONO
-WAKISO,KYENGERA TOWN COUNCIL,KISOZI/KITEMU,?,"no area of this name; the only zone for Wakiso / Kyengera TC is BULENGA–KYENGERA; its sub-county is named after area ""Kyengera"" → BULENGA–KYENGERA"
+WAKISO,KYENGERA TOWN COUNCIL,KISOZI/KITEMU,BULENGA–KYENGERA,"YSM 2026-12-27: every parish of Wakiso / Kyengera TC → BULENGA–KYENGERA; no area of this name; the only zone for Wakiso / Kyengera TC is BULENGA–KYENGERA; its sub-county is named after area ""Kyengera"" → BULENGA–KYENGERA"
 MUKONO,NABBAALE,NAKANYONYI,?,no area of this name; the only zone for Mukono is MUKONO
 KAMPALA,RUBAGA,RUBAGA,RUBAGA,"area ""Rubaga"", RUBAGA in Rubaga"
-WAKISO,BUSUKUMA DIVISION,BUSUKUMA,?,no area of this name; the only zone for Nansana MC is NANSANA
+WAKISO,BUSUKUMA DIVISION,BUSUKUMA,NANSANA,YSM 2026-12-27: every parish of Nansana MC → NANSANA; no area of this name; the only zone for Nansana MC is NANSANA
 KAMPALA,CENTRAL,KOLOLO III,KOLOLO,"area ""Kololo"", KOLOLO in Kampala Central"
 MUKONO,KOOME,MUBEMBE,?,no area of this name; the only zone for Mukono is MUKONO
 MUKONO,NAMA,MPOMA,?,no area of this name; the only zone for Mukono is MUKONO
-WAKISO,KATABI TOWN COUNCIL,NKUMBA,ENTEBBE RD. SOUTH,"area ""Nkumba"", ENTEBBE RD. SOUTH in Katabi / Kajjansi TC"
+WAKISO,KATABI TOWN COUNCIL,NKUMBA,ENTEBBE RD. SOUTH,"YSM 2026-12-27: every parish of Katabi / Kajjansi TC → ENTEBBE RD. SOUTH (its name agrees); area ""Nkumba"", ENTEBBE RD. SOUTH in Katabi / Kajjansi TC"
 MUKONO,KASAWO,KABIMBIRI,?,"no area of this name; the only zone for Mukono is MUKONO; its sub-county is named after area ""Kasawo"" → MUKONO"
-WAKISO,KAJJANSI TOWN COUNCIL,NANKONGE,?,"no area of this name; the only zone for Katabi / Kajjansi TC is ENTEBBE RD. SOUTH; its sub-county is named after area ""Kajjansi"" → ENTEBBE RD. SOUTH"
-WAKISO,KYENGERA TOWN COUNCIL,NABBINGO,BULENGA–KYENGERA,"area ""Nabbingo"", BULENGA–KYENGERA in Wakiso / Kyengera TC"
+WAKISO,KAJJANSI TOWN COUNCIL,NANKONGE,ENTEBBE RD. SOUTH,"YSM 2026-12-27: every parish of Katabi / Kajjansi TC → ENTEBBE RD. SOUTH; no area of this name; the only zone for Katabi / Kajjansi TC is ENTEBBE RD. SOUTH; its sub-county is named after area ""Kajjansi"" → ENTEBBE RD. SOUTH"
+WAKISO,KYENGERA TOWN COUNCIL,NABBINGO,BULENGA–KYENGERA,"YSM 2026-12-27: every parish of Wakiso / Kyengera TC → BULENGA–KYENGERA (its name agrees); area ""Nabbingo"", BULENGA–KYENGERA in Wakiso / Kyengera TC"
 KAMPALA,KAWEMPE,WANDEGEYA,MULAGO–MAKERERE,"area ""Wandegeya"", MULAGO–MAKERERE in Kawempe"
 MUKONO,SEETA NAMUGANGA,KAYINI,?,no area of this name; the only zone for Mukono is MUKONO
-WAKISO,MASULITA TOWN COUNCIL,KABALE,?,outside every zone's division
+WAKISO,MASULITA TOWN COUNCIL,KABALE,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
 KAMPALA,KAWEMPE,KIKAAYA,KAWEMPE,"area ""Kikaaya"", KAWEMPE in Kawempe"
-WAKISO,MASAJJA DIVISION,NAMASUBA,ENTEBBE RD. NORTH,"area ""Namasuba"", ENTEBBE RD. NORTH in Makindye-Ssabagabo MC"
+WAKISO,MASAJJA DIVISION,NAMASUBA,ENTEBBE RD. NORTH,"YSM 2026-12-27: every parish of Makindye-Ssabagabo MC → ENTEBBE RD. NORTH (its name agrees); area ""Namasuba"", ENTEBBE RD. NORTH in Makindye-Ssabagabo MC"
 MUKONO,NAKISUNGA,NAMUYENJE,?,"no area of this name; the only zone for Mukono is MUKONO; its sub-county is named after area ""Nakisunga"" → MUKONO"
 KAMPALA,RUBAGA,MUTUNDWE,RUBAGA,"area ""Mutundwe"", RUBAGA in Rubaga"
 KAMPALA,MAKINDYE,KANSANGA-MUYENGA,KABALAGALA–MUYENGA,"area ""Kansanga"" + area ""Muyenga"", KABALAGALA–MUYENGA in Makindye"
-WAKISO,KAJJANSI TOWN COUNCIL,WAMALA,?,"no area of this name; the only zone for Katabi / Kajjansi TC is ENTEBBE RD. SOUTH; its sub-county is named after area ""Kajjansi"" → ENTEBBE RD. SOUTH"
+WAKISO,KAJJANSI TOWN COUNCIL,WAMALA,ENTEBBE RD. SOUTH,"YSM 2026-12-27: every parish of Katabi / Kajjansi TC → ENTEBBE RD. SOUTH; no area of this name; the only zone for Katabi / Kajjansi TC is ENTEBBE RD. SOUTH; its sub-county is named after area ""Kajjansi"" → ENTEBBE RD. SOUTH"
 KAMPALA,MAKINDYE,LUKULI,KABALAGALA–MUYENGA,"area ""Lukuli"", KABALAGALA–MUYENGA in Makindye"
-WAKISO,MASULITA TOWN COUNCIL,LUGUNGUDE,?,outside every zone's division
+WAKISO,MASULITA TOWN COUNCIL,LUGUNGUDE,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
 KAMPALA,MAKINDYE,WABIGALO,MAKINDYE,"area ""Wabigalo"", MAKINDYE in Makindye"
-WAKISO,KASANJE,SSAZI,?,outside every zone's division
-WAKISO,KATABI TOWN COUNCIL,KISUBI,ENTEBBE RD. SOUTH,"area ""Kisubi"", ENTEBBE RD. SOUTH in Katabi / Kajjansi TC"
+WAKISO,KASANJE,SSAZI,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
+WAKISO,KATABI TOWN COUNCIL,KISUBI,ENTEBBE RD. SOUTH,"YSM 2026-12-27: every parish of Katabi / Kajjansi TC → ENTEBBE RD. SOUTH (its name agrees); area ""Kisubi"", ENTEBBE RD. SOUTH in Katabi / Kajjansi TC"
 MUKONO,NAKISUNGA,KATENTE,?,"no area of this name; the only zone for Mukono is MUKONO; its sub-county is named after area ""Nakisunga"" → MUKONO"
 MUKONO,SEETA NAMUGANGA,KITALE,?,no area of this name; the only zone for Mukono is MUKONO
 MUKONO,GOMA DIVISION,MISINDYE WARD,?,no area of this name; the only zone for Mukono is MUKONO
 MUKONO,NAGOJJE,KYAJJA,?,no area of this name; the only zone for Mukono is MUKONO
 KAMPALA,MAKINDYE,KATWE II,MAKINDYE,"area ""Katwe"", MAKINDYE in Makindye"
-WAKISO,KATABI TOWN COUNCIL,KABALE,?,no area of this name; the only zone for Katabi / Kajjansi TC is ENTEBBE RD. SOUTH
+WAKISO,KATABI TOWN COUNCIL,KABALE,ENTEBBE RD. SOUTH,YSM 2026-12-27: every parish of Katabi / Kajjansi TC → ENTEBBE RD. SOUTH; no area of this name; the only zone for Katabi / Kajjansi TC is ENTEBBE RD. SOUTH
 MUKONO,NAMA,BULIKA,?,no area of this name; the only zone for Mukono is MUKONO
 KAMPALA,MAKINDYE,KABALAGALA,KABALAGALA–MUYENGA,"area ""Kabalagala"", KABALAGALA–MUYENGA in Makindye"
 KAMPALA,CENTRAL,KISENYI II,CBD,"area ""Kisenyi"", CBD in Kampala Central"
 KAMPALA,NAKAWA,NAGURU II,BUKOTO–NTINDA,"area ""Naguru"", BUKOTO–NTINDA in Nakawa"
-WAKISO,NAMAYUMBA,NAKEDDE,?,outside every zone's division
+WAKISO,NAMAYUMBA,NAKEDDE,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
 KAMPALA,RUBAGA,NAJJANANKUBI II,RUBAGA,"area ""Najjanankumbi"" (spelt NAJJANANKUBI), RUBAGA in Rubaga"
-WAKISO,KAKIRI TOWN COUNCIL,KAKIRI WARD,?,"outside every zone's division; ""KAKIRI"" is also area ""Kakiri"" → BULENGA–KYENGERA (Wakiso / Kyengera TC), another division"
-WAKISO,NAMAYUMBA TOWN COUNCIL,LUGUZI,?,outside every zone's division
-WAKISO,MENDE,KALIITI,?,outside every zone's division
+WAKISO,KAKIRI TOWN COUNCIL,KAKIRI WARD,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO (its name agrees) — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; area ""Kakiri"", WAKISO in Wakiso rural"
+WAKISO,NAMAYUMBA TOWN COUNCIL,LUGUZI,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
+WAKISO,MENDE,KALIITI,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
 MUKONO,NTENJERU,SSAAYI,?,no area of this name; the only zone for Mukono is MUKONO
-WAKISO,WAKISO TOWN COUNCIL,KISIMBIRI WARD,?,"no area of this name; the only zone for Wakiso / Kyengera TC is BULENGA–KYENGERA; its sub-county is named after area ""Wakiso"" → BULENGA–KYENGERA"
-WAKISO,NABWERU DIVISION,KAWANDA,NANSANA,"area ""Kawanda"", NANSANA in Nansana MC"
-WAKISO,KAKIRI TOWN COUNCIL,LUGEYE WARD,?,outside every zone's division
+WAKISO,WAKISO TOWN COUNCIL,KISIMBIRI WARD,BULENGA–KYENGERA,"YSM 2026-12-27: every parish of Wakiso / Kyengera TC → BULENGA–KYENGERA; no area of this name; the only zone for Wakiso / Kyengera TC is BULENGA–KYENGERA; its sub-county is named after area ""Wakiso"" → BULENGA–KYENGERA"
+WAKISO,NABWERU DIVISION,KAWANDA,NANSANA,"YSM 2026-12-27: every parish of Nansana MC → NANSANA (its name agrees); area ""Kawanda"", NANSANA in Nansana MC"
+WAKISO,KAKIRI TOWN COUNCIL,LUGEYE WARD,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO; its sub-county is named after area ""Kakiri"" → WAKISO"
 MUKONO,KOOME,LWOMOLO,?,no area of this name; the only zone for Mukono is MUKONO
-WAKISO,KASANGATI TOWN COUNCIL,BULAMU,?,"no area of this name; the only zone for Kasangati TC is KASANGATI; its sub-county is named after area ""Kasangati"" → KASANGATI"
+WAKISO,KASANGATI TOWN COUNCIL,BULAMU,KASANGATI,"YSM 2026-12-27: every parish of Kasangati TC → KASANGATI; no area of this name; the only zone for Kasangati TC is KASANGATI; its sub-county is named after area ""Kasangati"" → KASANGATI"
 MUKONO,NAKISUNGA,WANKOBA,?,"no area of this name; the only zone for Mukono is MUKONO; its sub-county is named after area ""Nakisunga"" → MUKONO"
-WAKISO,NAMAYUMBA TOWN COUNCIL,LUTTISI,?,outside every zone's division
+WAKISO,NAMAYUMBA TOWN COUNCIL,LUTTISI,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
 KAMPALA,NAKAWA,MBUYA I,MBUYA–LUZIRA,"area ""Mbuya"", MBUYA–LUZIRA in Nakawa"
 KAMPALA,MAKINDYE,NSAMBYA CENTRAL,MAKINDYE,"area ""Nsambya"", MAKINDYE in Makindye"
 KAMPALA,CENTRAL,KISENYI  III,CBD,"area ""Kisenyi"", CBD in Kampala Central"
-WAKISO,KYENGERA TOWN COUNCIL,NSANGI,?,"no area of this name; the only zone for Wakiso / Kyengera TC is BULENGA–KYENGERA; its sub-county is named after area ""Kyengera"" → BULENGA–KYENGERA"
+WAKISO,KYENGERA TOWN COUNCIL,NSANGI,BULENGA–KYENGERA,"YSM 2026-12-27: every parish of Wakiso / Kyengera TC → BULENGA–KYENGERA; no area of this name; the only zone for Wakiso / Kyengera TC is BULENGA–KYENGERA; its sub-county is named after area ""Kyengera"" → BULENGA–KYENGERA"
 MUKONO,MPATTA,TABA,?,no area of this name; the only zone for Mukono is MUKONO
-WAKISO,KASANJE,KASANJE,?,outside every zone's division
-WAKISO,WAKISO TOWN COUNCIL,NAMUSERA WARD,?,"no area of this name; the only zone for Wakiso / Kyengera TC is BULENGA–KYENGERA; its sub-county is named after area ""Wakiso"" → BULENGA–KYENGERA"
-WAKISO,KYENGERA TOWN COUNCIL,KYENGERA,BULENGA–KYENGERA,"area ""Kyengera"", BULENGA–KYENGERA in Wakiso / Kyengera TC"
+WAKISO,KASANJE,KASANJE,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
+WAKISO,WAKISO TOWN COUNCIL,NAMUSERA WARD,BULENGA–KYENGERA,"YSM 2026-12-27: every parish of Wakiso / Kyengera TC → BULENGA–KYENGERA; no area of this name; the only zone for Wakiso / Kyengera TC is BULENGA–KYENGERA; its sub-county is named after area ""Wakiso"" → BULENGA–KYENGERA"
+WAKISO,KYENGERA TOWN COUNCIL,KYENGERA,BULENGA–KYENGERA,"YSM 2026-12-27: every parish of Wakiso / Kyengera TC → BULENGA–KYENGERA (its name agrees); area ""Kyengera"", BULENGA–KYENGERA in Wakiso / Kyengera TC"
 MUKONO,NTENJERU,BUNAKIJJA,?,no area of this name; the only zone for Mukono is MUKONO
 MUKONO,KOOME,BUGOMBE,?,no area of this name; the only zone for Mukono is MUKONO
-WAKISO,KIRA DIVISION,BUWAATE,?,"no area of this name; Kira MC holds NAALYA–NAMUGONGO / KIREKA–BWEYOGERERE / KIRA–BULINDO; ""BUWAATE"" is also area ""Buwate"" → KYANJA (Nakawa), another division; its sub-county is named after area ""Kira"" → KIRA–BULINDO"
+WAKISO,KIRA DIVISION,BUWAATE,KIRA,"YSM 2026-12-27: this parish → KIRA (its name agrees) — new zone KIRA (area Buwate moved from KYANJA); area ""Buwate"", KIRA in Kira MC"
 MUKONO,NTENJERU,BUGOYE,?,no area of this name; the only zone for Mukono is MUKONO
 KAMPALA,MAKINDYE,KIBUYE I,MAKINDYE,"area ""Kibuye"", MAKINDYE in Makindye"
-WAKISO,KAJJANSI TOWN COUNCIL,NSAGGU,?,"no area of this name; the only zone for Katabi / Kajjansi TC is ENTEBBE RD. SOUTH; its sub-county is named after area ""Kajjansi"" → ENTEBBE RD. SOUTH"
+WAKISO,KAJJANSI TOWN COUNCIL,NSAGGU,ENTEBBE RD. SOUTH,"YSM 2026-12-27: every parish of Katabi / Kajjansi TC → ENTEBBE RD. SOUTH; no area of this name; the only zone for Katabi / Kajjansi TC is ENTEBBE RD. SOUTH; its sub-county is named after area ""Kajjansi"" → ENTEBBE RD. SOUTH"
 MUKONO,NAMA,KATOOGO,?,no area of this name; the only zone for Mukono is MUKONO
 MUKONO,SEETA NAMUGANGA,KITUULA,?,no area of this name; the only zone for Mukono is MUKONO
-KAMPALA,NAKAWA,ITEK,?,"no area of this name; Nakawa holds BUGOLOBI / MBUYA–LUZIRA / BUKOTO–NTINDA / KYANJA; its sub-county is named after area ""Nakawa"" → BUGOLOBI"
+KAMPALA,NAKAWA,ITEK,KYAMBOGO,"YSM 2026-12-27: this parish → KYAMBOGO — new zone KYAMBOGO; no area of this name; Nakawa holds BUGOLOBI / MBUYA–LUZIRA / BUKOTO–NTINDA / KYANJA / KYAMBOGO; its sub-county is named after area ""Nakawa"" → BUGOLOBI"
 KAMPALA,CENTRAL,OLD KAMPALA,CBD,"area ""Old Kampala"", CBD in Kampala Central"
-WAKISO,KYENGERA TOWN COUNCIL,KIKAJJO,?,"no area of this name; the only zone for Wakiso / Kyengera TC is BULENGA–KYENGERA; its sub-county is named after area ""Kyengera"" → BULENGA–KYENGERA"
-WAKISO,NDEJJE DIVISION,NDEJJE,?,"no area of this name; the only zone for Makindye-Ssabagabo MC is ENTEBBE RD. NORTH; ""NDEJJE"" is also area ""Ndejje"" → KASANGATI (Kasangati TC), another division"
+WAKISO,KYENGERA TOWN COUNCIL,KIKAJJO,BULENGA–KYENGERA,"YSM 2026-12-27: every parish of Wakiso / Kyengera TC → BULENGA–KYENGERA; no area of this name; the only zone for Wakiso / Kyengera TC is BULENGA–KYENGERA; its sub-county is named after area ""Kyengera"" → BULENGA–KYENGERA"
+WAKISO,NDEJJE DIVISION,NDEJJE,ENTEBBE RD. NORTH,"YSM 2026-12-27: every parish of Makindye-Ssabagabo MC → ENTEBBE RD. NORTH (its name agrees); area ""Ndejje"", ENTEBBE RD. NORTH in Makindye-Ssabagabo MC"
 KAMPALA,NAKAWA,NAKAWA,BUGOLOBI,"area ""Nakawa"", BUGOLOBI in Nakawa"
 MUKONO,GOMA DIVISION,SEETA WARD,MUKONO,"area ""Seeta"", MUKONO in Mukono"
 MUKONO,MPUNGE,LULAGWE,?,"no area of this name; the only zone for Mukono is MUKONO; its sub-county is named after area ""Mpunge"" → MUKONO"
 KAMPALA,KAWEMPE,MULAGO III,MULAGO–MAKERERE,"area ""Mulago"", MULAGO–MAKERERE in Kawempe"
 KAMPALA,RUBAGA,NATETE,RUBAGA,"area ""Nateete"", RUBAGA in Rubaga"
-WAKISO,BUSUKUMA DIVISION,MAGIGYE,?,no area of this name; the only zone for Nansana MC is NANSANA
-WAKISO,MENDE,BAKKA,?,outside every zone's division
-WAKISO,BUSSI,GULWE,?,outside every zone's division
-WAKISO,MASULITA,NAKIKUNGUBE,?,outside every zone's division
-WAKISO,DIVISION A,CENTRAL WARD,?,no area of this name; the only zone for Entebbe MC is ENTEBBE
-WAKISO,WAKISO,KYEBANDO,?,"outside every zone's division; ""KYEBANDO"" is also area ""Kyebando"" → KAWEMPE (Kawempe), another division"
+WAKISO,BUSUKUMA DIVISION,MAGIGYE,NANSANA,YSM 2026-12-27: every parish of Nansana MC → NANSANA; no area of this name; the only zone for Nansana MC is NANSANA
+WAKISO,MENDE,BAKKA,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
+WAKISO,BUSSI,GULWE,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
+WAKISO,MASULITA,NAKIKUNGUBE,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
+WAKISO,DIVISION A,CENTRAL WARD,ENTEBBE,YSM 2026-12-27: every parish of Entebbe MC → ENTEBBE; no area of this name; the only zone for Entebbe MC is ENTEBBE
+WAKISO,WAKISO,KYEBANDO,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO; ""KYEBANDO"" is also area ""Kyebando"" → KAWEMPE (Kawempe), another division"
 KAMPALA,NAKAWA,BUTABIKA,MBUYA–LUZIRA,"area ""Butabika"", MBUYA–LUZIRA in Nakawa"
-WAKISO,NANSANA DIVISION,NANSANA EAST WARD,NANSANA,"area ""Nansana"", NANSANA in Nansana MC"
-WAKISO,NAMAYUMBA,BBEMBE,?,outside every zone's division
-WAKISO,NAMAYUMBA,BUKONDO,?,outside every zone's division
+WAKISO,NANSANA DIVISION,NANSANA EAST WARD,NANSANA,"YSM 2026-12-27: every parish of Nansana MC → NANSANA (its name agrees); area ""Nansana"", NANSANA in Nansana MC"
+WAKISO,NAMAYUMBA,BBEMBE,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
+WAKISO,NAMAYUMBA,BUKONDO,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
 KAMPALA,NAKAWA,KYANJA,KYANJA,"area ""Kyanja"", KYANJA in Nakawa"
 KAMPALA,KAWEMPE,MAKERERE II,MULAGO–MAKERERE,"area ""Makerere"", MULAGO–MAKERERE in Kawempe"
-WAKISO,WAKISO TOWN COUNCIL,MPUNGA WARD,?,"no area of this name; the only zone for Wakiso / Kyengera TC is BULENGA–KYENGERA; its sub-county is named after area ""Wakiso"" → BULENGA–KYENGERA"
+WAKISO,WAKISO TOWN COUNCIL,MPUNGA WARD,BULENGA–KYENGERA,"YSM 2026-12-27: every parish of Wakiso / Kyengera TC → BULENGA–KYENGERA; no area of this name; the only zone for Wakiso / Kyengera TC is BULENGA–KYENGERA; its sub-county is named after area ""Wakiso"" → BULENGA–KYENGERA"
 MUKONO,NTENJERU,TERERE,?,no area of this name; the only zone for Mukono is MUKONO
 KAMPALA,NAKAWA,MUTUNGO,MBUYA–LUZIRA,"area ""Mutungo"", MBUYA–LUZIRA in Nakawa"
-WAKISO,MASULITA,LWEMWEDDE,?,outside every zone's division
+WAKISO,MASULITA,LWEMWEDDE,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
 KAMPALA,NAKAWA,BANDA,BUKOTO–NTINDA,"area ""Banda"", BUKOTO–NTINDA in Nakawa"
-WAKISO,MASULITA,KYENGEZA,?,outside every zone's division
+WAKISO,MASULITA,KYENGEZA,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
 WAKISO,KIRA DIVISION,KIRA,KIRA–BULINDO,"area ""Kira"", KIRA–BULINDO in Kira MC"
 MUKONO,MPUNGE,MBAZI,?,"no area of this name; the only zone for Mukono is MUKONO; its sub-county is named after area ""Mpunge"" → MUKONO"
-WAKISO,KAKIRI,LUWUNGA,?,outside every zone's division
-WAKISO,BUSUKUMA DIVISION,WAMIRONGO,?,no area of this name; the only zone for Nansana MC is NANSANA
+WAKISO,KAKIRI,LUWUNGA,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO; its sub-county is named after area ""Kakiri"" → WAKISO"
+WAKISO,BUSUKUMA DIVISION,WAMIRONGO,NANSANA,YSM 2026-12-27: every parish of Nansana MC → NANSANA; no area of this name; the only zone for Nansana MC is NANSANA
 MUKONO,MPATTA,MUBANDA,?,no area of this name; the only zone for Mukono is MUKONO
-WAKISO,NABWERU DIVISION,WAKISO,?,"no area of this name; the only zone for Nansana MC is NANSANA; ""WAKISO"" is also area ""Wakiso"" → BULENGA–KYENGERA (Wakiso / Kyengera TC), another division; its sub-county is named after area ""Nabweru"" → NANSANA"
-WAKISO,KASANJE,MAKO,?,outside every zone's division
-WAKISO,KYENGERA TOWN COUNCIL,NANZIGA,?,"no area of this name; the only zone for Wakiso / Kyengera TC is BULENGA–KYENGERA; its sub-county is named after area ""Kyengera"" → BULENGA–KYENGERA"
-WAKISO,KASANGATI TOWN COUNCIL,GAYAZA,?,"no area of this name; the only zone for Kasangati TC is KASANGATI; its sub-county is named after area ""Kasangati"" → KASANGATI"
-KAMPALA,NAKAWA,UPK,?,"no area of this name; Nakawa holds BUGOLOBI / MBUYA–LUZIRA / BUKOTO–NTINDA / KYANJA; its sub-county is named after area ""Nakawa"" → BUGOLOBI"
-WAKISO,KASANJE,SOKOLO,?,outside every zone's division
-WAKISO,KAKIRI,SSENTEMA,?,outside every zone's division
+WAKISO,NABWERU DIVISION,WAKISO,NANSANA,"YSM 2026-12-27: every parish of Nansana MC → NANSANA; no area of this name; the only zone for Nansana MC is NANSANA; ""WAKISO"" is also area ""Wakiso"" → BULENGA–KYENGERA (Wakiso / Kyengera TC), another division; its sub-county is named after area ""Nabweru"" → NANSANA"
+WAKISO,KASANJE,MAKO,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
+WAKISO,KYENGERA TOWN COUNCIL,NANZIGA,BULENGA–KYENGERA,"YSM 2026-12-27: every parish of Wakiso / Kyengera TC → BULENGA–KYENGERA; no area of this name; the only zone for Wakiso / Kyengera TC is BULENGA–KYENGERA; its sub-county is named after area ""Kyengera"" → BULENGA–KYENGERA"
+WAKISO,KASANGATI TOWN COUNCIL,GAYAZA,KASANGATI,"YSM 2026-12-27: every parish of Kasangati TC → KASANGATI; no area of this name; the only zone for Kasangati TC is KASANGATI; its sub-county is named after area ""Kasangati"" → KASANGATI"
+KAMPALA,NAKAWA,UPK,KYAMBOGO,"YSM 2026-12-27: this parish → KYAMBOGO — new zone KYAMBOGO; no area of this name; Nakawa holds BUGOLOBI / MBUYA–LUZIRA / BUKOTO–NTINDA / KYANJA / KYAMBOGO; its sub-county is named after area ""Nakawa"" → BUGOLOBI"
+WAKISO,KASANJE,SOKOLO,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
+WAKISO,KAKIRI,SSENTEMA,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO; its sub-county is named after area ""Kakiri"" → WAKISO"
 KAMPALA,KAWEMPE,KAWEMPE I,KAWEMPE,"area ""Kawempe"", KAWEMPE in Kawempe"
 KAMPALA,KAWEMPE,KYEBANDO,KAWEMPE,"area ""Kyebando"", KAWEMPE in Kawempe"
-WAKISO,BUNAMWAYA DIVISION,MUTUNDWE,?,"no area of this name; the only zone for Makindye-Ssabagabo MC is ENTEBBE RD. NORTH; ""MUTUNDWE"" is also area ""Mutundwe"" → RUBAGA (Rubaga), another division; its sub-county is named after area ""Bunamwaya"" → ENTEBBE RD. NORTH"
-WAKISO,MASULITA,BBALE-MUKWENDA,?,outside every zone's division
-WAKISO,MASULITA TOWN COUNCIL,MASULITA WARD,?,outside every zone's division
+WAKISO,BUNAMWAYA DIVISION,MUTUNDWE,ENTEBBE RD. NORTH,"YSM 2026-12-27: every parish of Makindye-Ssabagabo MC → ENTEBBE RD. NORTH; no area of this name; the only zone for Makindye-Ssabagabo MC is ENTEBBE RD. NORTH; ""MUTUNDWE"" is also area ""Mutundwe"" → RUBAGA (Rubaga), another division; its sub-county is named after area ""Bunamwaya"" → ENTEBBE RD. NORTH"
+WAKISO,MASULITA,BBALE-MUKWENDA,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
+WAKISO,MASULITA TOWN COUNCIL,MASULITA WARD,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
 KAMPALA,CENTRAL,NAKASERO III,CBD,"area ""Nakasero"", CBD in Kampala Central"
 KAMPALA,CENTRAL,KAMWOKYA II,KOLOLO,"area ""Kamwokya"", KOLOLO in Kampala Central"
 MUKONO,KASAWO,KAKUKUULU,?,"no area of this name; the only zone for Mukono is MUKONO; its sub-county is named after area ""Kasawo"" → MUKONO"
 KAMPALA,NAKAWA,BUGOLOBI,BUGOLOBI,"area ""Bugolobi"", BUGOLOBI in Nakawa"
-WAKISO,BUSUKUMA DIVISION,KIWENDA,?,no area of this name; the only zone for Nansana MC is NANSANA
-WAKISO,BUSSI,BUSSI,?,outside every zone's division
-WAKISO,WAKISO TOWN COUNCIL,NALUVULE WARD,?,"no area of this name; the only zone for Wakiso / Kyengera TC is BULENGA–KYENGERA; its sub-county is named after area ""Wakiso"" → BULENGA–KYENGERA"
+WAKISO,BUSUKUMA DIVISION,KIWENDA,NANSANA,YSM 2026-12-27: every parish of Nansana MC → NANSANA; no area of this name; the only zone for Nansana MC is NANSANA
+WAKISO,BUSSI,BUSSI,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
+WAKISO,WAKISO TOWN COUNCIL,NALUVULE WARD,BULENGA–KYENGERA,"YSM 2026-12-27: every parish of Wakiso / Kyengera TC → BULENGA–KYENGERA; no area of this name; the only zone for Wakiso / Kyengera TC is BULENGA–KYENGERA; its sub-county is named after area ""Wakiso"" → BULENGA–KYENGERA"
 MUKONO,KYAMPISI,NTONTO,?,no area of this name; the only zone for Mukono is MUKONO
 MUKONO,NAKISUNGA,KIYOOLA,?,"no area of this name; the only zone for Mukono is MUKONO; its sub-county is named after area ""Nakisunga"" → MUKONO"
 MUKONO,NABBAALE,NAGGALAMA,?,no area of this name; the only zone for Mukono is MUKONO
-WAKISO,BUSUKUMA DIVISION,KIKOKO,?,no area of this name; the only zone for Nansana MC is NANSANA
-WAKISO,GOMBE DIVISION,GOMBE,?,no area of this name; the only zone for Nansana MC is NANSANA
+WAKISO,BUSUKUMA DIVISION,KIKOKO,NANSANA,YSM 2026-12-27: every parish of Nansana MC → NANSANA; no area of this name; the only zone for Nansana MC is NANSANA
+WAKISO,GOMBE DIVISION,GOMBE,NANSANA,YSM 2026-12-27: every parish of Nansana MC → NANSANA; no area of this name; the only zone for Nansana MC is NANSANA
 KAMPALA,NAKAWA,BUKOTO II,BUKOTO–NTINDA,"area ""Bukoto"", BUKOTO–NTINDA in Nakawa"
-WAKISO,MASAJJA DIVISION,MASAJJA,?,no area of this name; the only zone for Makindye-Ssabagabo MC is ENTEBBE RD. NORTH
+WAKISO,MASAJJA DIVISION,MASAJJA,ENTEBBE RD. NORTH,YSM 2026-12-27: every parish of Makindye-Ssabagabo MC → ENTEBBE RD. NORTH; no area of this name; the only zone for Makindye-Ssabagabo MC is ENTEBBE RD. NORTH
 KAMPALA,NAKAWA,MBUYA II,MBUYA–LUZIRA,"area ""Mbuya"", MBUYA–LUZIRA in Nakawa"
 MUKONO,KIMENYEDDE,BUKASA,?,"no area of this name; the only zone for Mukono is MUKONO; ""BUKASA"" is also area ""Bukasa"" → KABALAGALA–MUYENGA (Makindye), another division"
-WAKISO,MASULITA,MANZE,?,outside every zone's division
-WAKISO,GOMBE DIVISION,WAMBALE,?,no area of this name; the only zone for Nansana MC is NANSANA
-WAKISO,WAKISO TOWN COUNCIL,GOMBE WARD,?,"no area of this name; the only zone for Wakiso / Kyengera TC is BULENGA–KYENGERA; its sub-county is named after area ""Wakiso"" → BULENGA–KYENGERA"
-WAKISO,KAJJANSI TOWN COUNCIL,NAKAWUKA,?,"no area of this name; the only zone for Katabi / Kajjansi TC is ENTEBBE RD. SOUTH; its sub-county is named after area ""Kajjansi"" → ENTEBBE RD. SOUTH"
-WAKISO,NANSANA DIVISION,NABWERU SOUTH WARD,NANSANA,"area ""Nabweru"", NANSANA in Nansana MC"
+WAKISO,MASULITA,MANZE,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
+WAKISO,GOMBE DIVISION,WAMBALE,NANSANA,YSM 2026-12-27: every parish of Nansana MC → NANSANA; no area of this name; the only zone for Nansana MC is NANSANA
+WAKISO,WAKISO TOWN COUNCIL,GOMBE WARD,BULENGA–KYENGERA,"YSM 2026-12-27: every parish of Wakiso / Kyengera TC → BULENGA–KYENGERA; no area of this name; the only zone for Wakiso / Kyengera TC is BULENGA–KYENGERA; its sub-county is named after area ""Wakiso"" → BULENGA–KYENGERA"
+WAKISO,KAJJANSI TOWN COUNCIL,NAKAWUKA,ENTEBBE RD. SOUTH,"YSM 2026-12-27: every parish of Katabi / Kajjansi TC → ENTEBBE RD. SOUTH; no area of this name; the only zone for Katabi / Kajjansi TC is ENTEBBE RD. SOUTH; its sub-county is named after area ""Kajjansi"" → ENTEBBE RD. SOUTH"
+WAKISO,NANSANA DIVISION,NABWERU SOUTH WARD,NANSANA,"YSM 2026-12-27: every parish of Nansana MC → NANSANA (its name agrees); area ""Nabweru"", NANSANA in Nansana MC"
 WAKISO,NAMUGONGO DIVISION,KIREKA,KIREKA–BWEYOGERERE,"area ""Kireka"", KIREKA–BWEYOGERERE in Kira MC"
 MUKONO,NABBAALE,NABALANGA,?,no area of this name; the only zone for Mukono is MUKONO
-WAKISO,BUSUKUMA DIVISION,GGULUDDENE,?,no area of this name; the only zone for Nansana MC is NANSANA
+WAKISO,BUSUKUMA DIVISION,GGULUDDENE,NANSANA,YSM 2026-12-27: every parish of Nansana MC → NANSANA; no area of this name; the only zone for Nansana MC is NANSANA
 KAMPALA,CENTRAL,CIVIC CENTER,CBD,"area ""Civic Centre"" (spelt CIVIC CENTER), CBD in Kampala Central"
 KAMPALA,RUBAGA,NAJJANANKUBI I,RUBAGA,"area ""Najjanankumbi"" (spelt NAJJANANKUBI), RUBAGA in Rubaga"
 MUKONO,SEETA NAMUGANGA,NAMANOGA,?,no area of this name; the only zone for Mukono is MUKONO
 MUKONO,KIMENYEDDE,KIWAFU,?,no area of this name; the only zone for Mukono is MUKONO
-WAKISO,WAKISO,BULENGA A,?,"outside every zone's division; ""BULENGA"" is also area ""Bulenga"" → BULENGA–KYENGERA (Wakiso / Kyengera TC), another division"
+WAKISO,WAKISO,BULENGA A,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO; ""BULENGA"" is also area ""Bulenga"" → BULENGA–KYENGERA (Wakiso / Kyengera TC), another division"
 MUKONO,GOMA DIVISION,BUKEREERE WARD,?,no area of this name; the only zone for Mukono is MUKONO
-WAKISO,GOMBE DIVISION,KIRYAMULI,?,no area of this name; the only zone for Nansana MC is NANSANA
-WAKISO,BUSSI,BALABALA,?,outside every zone's division
+WAKISO,GOMBE DIVISION,KIRYAMULI,NANSANA,YSM 2026-12-27: every parish of Nansana MC → NANSANA; no area of this name; the only zone for Nansana MC is NANSANA
+WAKISO,BUSSI,BALABALA,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
 MUKONO,KYAMPISI,BULIJJO,?,no area of this name; the only zone for Mukono is MUKONO
 KAMPALA,MAKINDYE,GGABA,KABALAGALA–MUYENGA,"area ""Ggaba"", KABALAGALA–MUYENGA in Makindye"
 MUKONO,MPUNGE,NGOMBERE,?,"no area of this name; the only zone for Mukono is MUKONO; its sub-county is named after area ""Mpunge"" → MUKONO"
@@ -215,118 +215,118 @@ KAMPALA,MAKINDYE,KIBULI,MAKINDYE,"area ""Kibuli"", MAKINDYE in Makindye"
 KAMPALA,CENTRAL,KAMWOKYA I,KOLOLO,"area ""Kamwokya"", KOLOLO in Kampala Central"
 MUKONO,GOMA DIVISION,NANTABULIRWA WARD,?,no area of this name; the only zone for Mukono is MUKONO
 KAMPALA,KAWEMPE,MULAGO I,MULAGO–MAKERERE,"area ""Mulago"", MULAGO–MAKERERE in Kawempe"
-WAKISO,KAJJANSI TOWN COUNCIL,NGONGOLO,?,"no area of this name; the only zone for Katabi / Kajjansi TC is ENTEBBE RD. SOUTH; its sub-county is named after area ""Kajjansi"" → ENTEBBE RD. SOUTH"
-WAKISO,KAJJANSI TOWN COUNCIL,NAMULANDA,?,"no area of this name; the only zone for Katabi / Kajjansi TC is ENTEBBE RD. SOUTH; its sub-county is named after area ""Kajjansi"" → ENTEBBE RD. SOUTH"
-WAKISO,KAJJANSI TOWN COUNCIL,BWEYA,?,"no area of this name; the only zone for Katabi / Kajjansi TC is ENTEBBE RD. SOUTH; its sub-county is named after area ""Kajjansi"" → ENTEBBE RD. SOUTH"
+WAKISO,KAJJANSI TOWN COUNCIL,NGONGOLO,ENTEBBE RD. SOUTH,"YSM 2026-12-27: every parish of Katabi / Kajjansi TC → ENTEBBE RD. SOUTH; no area of this name; the only zone for Katabi / Kajjansi TC is ENTEBBE RD. SOUTH; its sub-county is named after area ""Kajjansi"" → ENTEBBE RD. SOUTH"
+WAKISO,KAJJANSI TOWN COUNCIL,NAMULANDA,ENTEBBE RD. SOUTH,"YSM 2026-12-27: every parish of Katabi / Kajjansi TC → ENTEBBE RD. SOUTH; no area of this name; the only zone for Katabi / Kajjansi TC is ENTEBBE RD. SOUTH; its sub-county is named after area ""Kajjansi"" → ENTEBBE RD. SOUTH"
+WAKISO,KAJJANSI TOWN COUNCIL,BWEYA,ENTEBBE RD. SOUTH,"YSM 2026-12-27: every parish of Katabi / Kajjansi TC → ENTEBBE RD. SOUTH; no area of this name; the only zone for Katabi / Kajjansi TC is ENTEBBE RD. SOUTH; its sub-county is named after area ""Kajjansi"" → ENTEBBE RD. SOUTH"
 KAMPALA,KAWEMPE,BWAISE I,KAWEMPE,"area ""Bwaise"", KAWEMPE in Kawempe"
 KAMPALA,CENTRAL,KOLOLO IV,KOLOLO,"area ""Kololo"", KOLOLO in Kampala Central"
-WAKISO,DIVISION A,KATABI WARD,?,no area of this name; the only zone for Entebbe MC is ENTEBBE
+WAKISO,DIVISION A,KATABI WARD,ENTEBBE,YSM 2026-12-27: every parish of Entebbe MC → ENTEBBE; no area of this name; the only zone for Entebbe MC is ENTEBBE
 KAMPALA,CENTRAL,KOLOLO II,KOLOLO,"area ""Kololo"", KOLOLO in Kampala Central"
 KAMPALA,NAKAWA,NABISUNSA,BUKOTO–NTINDA,"area ""Nabisunsa"", BUKOTO–NTINDA in Nakawa"
-WAKISO,KAKIRI,LUBBE,?,outside every zone's division
-WAKISO,WAKISO,BUKASA,?,"outside every zone's division; ""BUKASA"" is also area ""Bukasa"" → KABALAGALA–MUYENGA (Makindye), another division"
+WAKISO,KAKIRI,LUBBE,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO; its sub-county is named after area ""Kakiri"" → WAKISO"
+WAKISO,WAKISO,BUKASA,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO; ""BUKASA"" is also area ""Bukasa"" → KABALAGALA–MUYENGA (Makindye), another division"
 MUKONO,NAGOJJE,NAMAGUNGA,?,no area of this name; the only zone for Mukono is MUKONO
 MUKONO,NAKISUNGA,SEETA-NAZIGO,MUKONO,"area ""Seeta"", MUKONO in Mukono; not an area: NAZIGO"
 KAMPALA,RUBAGA,NAMIREMBE,NAMIREMBE–KASUBI,"area ""Namirembe"", NAMIREMBE–KASUBI in Rubaga"
-WAKISO,KYENGERA TOWN COUNCIL,BUDDO,?,"no area of this name; the only zone for Wakiso / Kyengera TC is BULENGA–KYENGERA; its sub-county is named after area ""Kyengera"" → BULENGA–KYENGERA"
+WAKISO,KYENGERA TOWN COUNCIL,BUDDO,BULENGA–KYENGERA,"YSM 2026-12-27: every parish of Wakiso / Kyengera TC → BULENGA–KYENGERA; no area of this name; the only zone for Wakiso / Kyengera TC is BULENGA–KYENGERA; its sub-county is named after area ""Kyengera"" → BULENGA–KYENGERA"
 KAMPALA,KAWEMPE,KAZO,KAWEMPE,"area ""Kazo"", KAWEMPE in Kawempe"
-WAKISO,KASANGATI TOWN COUNCIL,MASOOLI,?,"no area of this name; the only zone for Kasangati TC is KASANGATI; its sub-county is named after area ""Kasangati"" → KASANGATI"
+WAKISO,KASANGATI TOWN COUNCIL,MASOOLI,KASANGATI,"YSM 2026-12-27: every parish of Kasangati TC → KASANGATI; no area of this name; the only zone for Kasangati TC is KASANGATI; its sub-county is named after area ""Kasangati"" → KASANGATI"
 KAMPALA,KAWEMPE,BWAISE III,KAWEMPE,"area ""Bwaise"", KAWEMPE in Kawempe"
 KAMPALA,CENTRAL,KOLOLO I,KOLOLO,"area ""Kololo"", KOLOLO in Kampala Central"
 MUKONO,NTUNDA,KYABAZALA,?,no area of this name; the only zone for Mukono is MUKONO
-WAKISO,MENDE,BANDA,?,"outside every zone's division; ""BANDA"" is also area ""Banda"" → BUKOTO–NTINDA (Nakawa), another division"
+WAKISO,MENDE,BANDA,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO; ""BANDA"" is also area ""Banda"" → BUKOTO–NTINDA (Nakawa), another division"
 MUKONO,NAKISUNGA,KYETUME,?,"no area of this name; the only zone for Mukono is MUKONO; its sub-county is named after area ""Nakisunga"" → MUKONO"
 KAMPALA,RUBAGA,KABOWA,RUBAGA,"area ""Kabowa"", RUBAGA in Rubaga"
-WAKISO,KASANGATI TOWN COUNCIL,WAMPEEWO,?,"no area of this name; the only zone for Kasangati TC is KASANGATI; its sub-county is named after area ""Kasangati"" → KASANGATI"
-WAKISO,NAMAYUMBA,KITAYITA,?,outside every zone's division
+WAKISO,KASANGATI TOWN COUNCIL,WAMPEEWO,KASANGATI,"YSM 2026-12-27: every parish of Kasangati TC → KASANGATI; no area of this name; the only zone for Kasangati TC is KASANGATI; its sub-county is named after area ""Kasangati"" → KASANGATI"
+WAKISO,NAMAYUMBA,KITAYITA,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
 MUKONO,SEETA NAMUGANGA,NAMUGANGA,?,no area of this name; the only zone for Mukono is MUKONO
-WAKISO,NAMAYUMBA,KANZIRO,?,outside every zone's division
-WAKISO,KAKIRI,MAGOGGO,?,outside every zone's division
-WAKISO,KYENGERA TOWN COUNCIL,KASENGE,?,"no area of this name; the only zone for Wakiso / Kyengera TC is BULENGA–KYENGERA; its sub-county is named after area ""Kyengera"" → BULENGA–KYENGERA"
+WAKISO,NAMAYUMBA,KANZIRO,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
+WAKISO,KAKIRI,MAGOGGO,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO; its sub-county is named after area ""Kakiri"" → WAKISO"
+WAKISO,KYENGERA TOWN COUNCIL,KASENGE,BULENGA–KYENGERA,"YSM 2026-12-27: every parish of Wakiso / Kyengera TC → BULENGA–KYENGERA; no area of this name; the only zone for Wakiso / Kyengera TC is BULENGA–KYENGERA; its sub-county is named after area ""Kyengera"" → BULENGA–KYENGERA"
 KAMPALA,MAKINDYE,KATWE I,MAKINDYE,"area ""Katwe"", MAKINDYE in Makindye"
 KAMPALA,NAKAWA,LUZIRA,MBUYA–LUZIRA,"area ""Luzira"", MBUYA–LUZIRA in Nakawa"
 KAMPALA,MAKINDYE,BUKASA,KABALAGALA–MUYENGA,"area ""Bukasa"", KABALAGALA–MUYENGA in Makindye"
 KAMPALA,MAKINDYE,NSAMBYA RAILWAY,MAKINDYE,"area ""Nsambya"", MAKINDYE in Makindye"
 KAMPALA,KAWEMPE,KAWEMPE II,KAWEMPE,"area ""Kawempe"", KAWEMPE in Kawempe"
 MUKONO,NAKISUNGA,KYABALOGO,?,"no area of this name; the only zone for Mukono is MUKONO; its sub-county is named after area ""Nakisunga"" → MUKONO"
-WAKISO,KATABI TOWN COUNCIL,KITALA,?,no area of this name; the only zone for Katabi / Kajjansi TC is ENTEBBE RD. SOUTH
+WAKISO,KATABI TOWN COUNCIL,KITALA,ENTEBBE RD. SOUTH,YSM 2026-12-27: every parish of Katabi / Kajjansi TC → ENTEBBE RD. SOUTH; no area of this name; the only zone for Katabi / Kajjansi TC is ENTEBBE RD. SOUTH
 KAMPALA,CENTRAL,BUKESA,CBD,"area ""Bukesa"", CBD in Kampala Central"
 WAKISO,BWEYOGERERE DIVISION,BWEYOGERERE,KIREKA–BWEYOGERERE,"area ""Bweyogerere"", KIREKA–BWEYOGERERE in Kira MC"
 MUKONO,NAMA,KASENGE,?,no area of this name; the only zone for Mukono is MUKONO
-WAKISO,KAKIRI TOWN COUNCIL,NAKYELONGOOSA,?,outside every zone's division
+WAKISO,KAKIRI TOWN COUNCIL,NAKYELONGOOSA,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO; its sub-county is named after area ""Kakiri"" → WAKISO"
 KAMPALA,CENTRAL,INDUSTRIAL AREA,CBD,"area ""Industrial Area"", CBD in Kampala Central"
 MUKONO,KASAWO,NAMALIRI,?,"no area of this name; the only zone for Mukono is MUKONO; its sub-county is named after area ""Kasawo"" → MUKONO"
 KAMPALA,CENTRAL,MENGO,CBD,"area ""Mengo"", CBD in Kampala Central"
 KAMPALA,RUBAGA,LUBYA,NAMIREMBE–KASUBI,"area ""Lubya"", NAMIREMBE–KASUBI in Rubaga"
 MUKONO,MPATTA,MUGOMBA,?,no area of this name; the only zone for Mukono is MUKONO
 MUKONO,KIMENYEDDE,NAMALIGA,?,no area of this name; the only zone for Mukono is MUKONO
-WAKISO,BUSUKUMA DIVISION,KABUMBA,?,no area of this name; the only zone for Nansana MC is NANSANA
+WAKISO,BUSUKUMA DIVISION,KABUMBA,NANSANA,YSM 2026-12-27: every parish of Nansana MC → NANSANA; no area of this name; the only zone for Nansana MC is NANSANA
 KAMPALA,NAKAWA,BUKOTO I,BUKOTO–NTINDA,"area ""Bukoto"", BUKOTO–NTINDA in Nakawa"
-WAKISO,GOMBE DIVISION,BUWAMBO,?,no area of this name; the only zone for Nansana MC is NANSANA
+WAKISO,GOMBE DIVISION,BUWAMBO,NANSANA,YSM 2026-12-27: every parish of Nansana MC → NANSANA; no area of this name; the only zone for Nansana MC is NANSANA
 KAMPALA,NAKAWA,KIWATULE,BUKOTO–NTINDA,"area ""Kiwatule"", BUKOTO–NTINDA in Nakawa"
-WAKISO,MASULITA TOWN COUNCIL,BBIKKA,?,outside every zone's division
-WAKISO,NABWERU DIVISION,MAGANJO,?,"no area of this name; the only zone for Nansana MC is NANSANA; ""MAGANJO"" is also area ""Maganjo"" → KAWEMPE (Kawempe), another division; its sub-county is named after area ""Nabweru"" → NANSANA"
-WAKISO,KASANGATI TOWN COUNCIL,WATTUBA,?,"no area of this name; the only zone for Kasangati TC is KASANGATI; its sub-county is named after area ""Kasangati"" → KASANGATI"
+WAKISO,MASULITA TOWN COUNCIL,BBIKKA,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
+WAKISO,NABWERU DIVISION,MAGANJO,KAWEMPE,"YSM 2026-12-27: this parish → KAWEMPE — Maganjo stays in KAWEMPE: crosses a division on purpose (UBOS has it in Nansana MC, KAWEMPE is in Kawempe); no area of this name; the only zone for Nansana MC is NANSANA; ""MAGANJO"" is also area ""Maganjo"" → KAWEMPE (Kawempe), another division; its sub-county is named after area ""Nabweru"" → NANSANA; crosses a division: KAWEMPE is in Kawempe, UBOS has this parish in NANSANA MUNICIPALITY / NABWERU DIVISION"
+WAKISO,KASANGATI TOWN COUNCIL,WATTUBA,KASANGATI,"YSM 2026-12-27: every parish of Kasangati TC → KASANGATI; no area of this name; the only zone for Kasangati TC is KASANGATI; its sub-county is named after area ""Kasangati"" → KASANGATI"
 KAMPALA,RUBAGA,KASUBI,NAMIREMBE–KASUBI,"area ""Kasubi"", NAMIREMBE–KASUBI in Rubaga"
 KAMPALA,CENTRAL,KISENYI I,CBD,"area ""Kisenyi"", CBD in Kampala Central"
-WAKISO,BUSSI,TEBANKIZA,?,outside every zone's division
-WAKISO,KASANJE,JJUNGO,?,outside every zone's division
+WAKISO,BUSSI,TEBANKIZA,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
+WAKISO,KASANJE,JJUNGO,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
 MUKONO,MPATTA,KIYANJA,?,no area of this name; the only zone for Mukono is MUKONO
-WAKISO,KYENGERA TOWN COUNCIL,KATEREKE,?,"no area of this name; the only zone for Wakiso / Kyengera TC is BULENGA–KYENGERA; its sub-county is named after area ""Kyengera"" → BULENGA–KYENGERA"
-WAKISO,NABWERU DIVISION,WAMALA,?,"no area of this name; the only zone for Nansana MC is NANSANA; its sub-county is named after area ""Nabweru"" → NANSANA"
+WAKISO,KYENGERA TOWN COUNCIL,KATEREKE,BULENGA–KYENGERA,"YSM 2026-12-27: every parish of Wakiso / Kyengera TC → BULENGA–KYENGERA; no area of this name; the only zone for Wakiso / Kyengera TC is BULENGA–KYENGERA; its sub-county is named after area ""Kyengera"" → BULENGA–KYENGERA"
+WAKISO,NABWERU DIVISION,WAMALA,NANSANA,"YSM 2026-12-27: every parish of Nansana MC → NANSANA; no area of this name; the only zone for Nansana MC is NANSANA; its sub-county is named after area ""Nabweru"" → NANSANA"
 WAKISO,NAMUGONGO DIVISION,KYALIWAJALA,NAALYA–NAMUGONGO,"area ""Kyaliwajjala"", NAALYA–NAMUGONGO in Kira MC"
 MUKONO,GOMA DIVISION,NYENJE WARD,?,no area of this name; the only zone for Mukono is MUKONO
 MUKONO,NTUNDA,NTUNDA,?,no area of this name; the only zone for Mukono is MUKONO
 MUKONO,NAGOJJE,WAGALA,?,no area of this name; the only zone for Mukono is MUKONO
-WAKISO,KASANGATI TOWN COUNCIL,KATADDE,?,"no area of this name; the only zone for Kasangati TC is KASANGATI; its sub-county is named after area ""Kasangati"" → KASANGATI"
+WAKISO,KASANGATI TOWN COUNCIL,KATADDE,KASANGATI,"YSM 2026-12-27: every parish of Kasangati TC → KASANGATI; no area of this name; the only zone for Kasangati TC is KASANGATI; its sub-county is named after area ""Kasangati"" → KASANGATI"
 MUKONO,NAGOJJE,NAKIBANO,?,no area of this name; the only zone for Mukono is MUKONO
 KAMPALA,KAWEMPE,KANYANYA,KAWEMPE,"area ""Kanyanya"", KAWEMPE in Kawempe"
-WAKISO,KAKIRI,KAMULI,?,"outside every zone's division; ""KAMULI"" is also area ""Kamuli"" → KIREKA–BWEYOGERERE (Kira MC), another division"
+WAKISO,KAKIRI,KAMULI,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO; ""KAMULI"" is also area ""Kamuli"" → KIREKA–BWEYOGERERE (Kira MC), another division; its sub-county is named after area ""Kakiri"" → WAKISO"
 MUKONO,NAKISUNGA,NAMAIBA,?,"no area of this name; the only zone for Mukono is MUKONO; its sub-county is named after area ""Nakisunga"" → MUKONO"
-WAKISO,NANSANA DIVISION,NANSANA WEST WARD,NANSANA,"area ""Nansana"", NANSANA in Nansana MC"
-WAKISO,NANSANA DIVISION,KAZO WARD,?,"no area of this name; the only zone for Nansana MC is NANSANA; ""KAZO"" is also area ""Kazo"" → KAWEMPE (Kawempe), another division; its sub-county is named after area ""Nansana"" → NANSANA"
+WAKISO,NANSANA DIVISION,NANSANA WEST WARD,NANSANA,"YSM 2026-12-27: every parish of Nansana MC → NANSANA (its name agrees); area ""Nansana"", NANSANA in Nansana MC"
+WAKISO,NANSANA DIVISION,KAZO WARD,NANSANA,"YSM 2026-12-27: every parish of Nansana MC → NANSANA; no area of this name; the only zone for Nansana MC is NANSANA; ""KAZO"" is also area ""Kazo"" → KAWEMPE (Kawempe), another division; its sub-county is named after area ""Nansana"" → NANSANA"
 MUKONO,CENTRAL DIVISION,NAMUMIRA-ANTHONY,?,no area of this name; the only zone for Mukono is MUKONO
-WAKISO,KATABI TOWN COUNCIL,NALUGALA,?,no area of this name; the only zone for Katabi / Kajjansi TC is ENTEBBE RD. SOUTH
-WAKISO,NAMAYUMBA TOWN COUNCIL,KYANUUNA,?,outside every zone's division
+WAKISO,KATABI TOWN COUNCIL,NALUGALA,ENTEBBE RD. SOUTH,YSM 2026-12-27: every parish of Katabi / Kajjansi TC → ENTEBBE RD. SOUTH; no area of this name; the only zone for Katabi / Kajjansi TC is ENTEBBE RD. SOUTH
+WAKISO,NAMAYUMBA TOWN COUNCIL,KYANUUNA,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
 MUKONO,NABBAALE,BAMUSUUTA,?,no area of this name; the only zone for Mukono is MUKONO
 MUKONO,KASAWO,KIGOGOLA,?,"no area of this name; the only zone for Mukono is MUKONO; its sub-county is named after area ""Kasawo"" → MUKONO"
 MUKONO,KYAMPISI,DDUNDU,?,no area of this name; the only zone for Mukono is MUKONO
-KAMPALA,RUBAGA,NANKULABYE,?,"no area of this name; Rubaga holds RUBAGA / NAMIREMBE–KASUBI; its sub-county is named after area ""Rubaga"" → RUBAGA"
-WAKISO,WAKISO,LUKWANGA,?,outside every zone's division
-WAKISO,NDEJJE DIVISION,SEGUKU,ENTEBBE RD. NORTH,"area ""Seguku"", ENTEBBE RD. NORTH in Makindye-Ssabagabo MC"
+KAMPALA,RUBAGA,NANKULABYE,RUBAGA,"YSM 2026-12-27: this parish → RUBAGA; no area of this name; Rubaga holds RUBAGA / NAMIREMBE–KASUBI; its sub-county is named after area ""Rubaga"" → RUBAGA"
+WAKISO,WAKISO,LUKWANGA,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
+WAKISO,NDEJJE DIVISION,SEGUKU,ENTEBBE RD. NORTH,"YSM 2026-12-27: every parish of Makindye-Ssabagabo MC → ENTEBBE RD. NORTH (its name agrees); area ""Seguku"", ENTEBBE RD. NORTH in Makindye-Ssabagabo MC"
 KAMPALA,CENTRAL,NAKASERO II,CBD,"area ""Nakasero"", CBD in Kampala Central"
 KAMPALA,NAKAWA,NTINDA POLICE BARRACKS,BUKOTO–NTINDA,"area ""Ntinda"", BUKOTO–NTINDA in Nakawa"
-KAMPALA,NAKAWA,UPPER ESTATE,?,"no area of this name; Nakawa holds BUGOLOBI / MBUYA–LUZIRA / BUKOTO–NTINDA / KYANJA; its sub-county is named after area ""Nakawa"" → BUGOLOBI"
-WAKISO,BUNAMWAYA DIVISION,BUNAMWAYA,ENTEBBE RD. NORTH,"area ""Bunamwaya"", ENTEBBE RD. NORTH in Makindye-Ssabagabo MC"
+KAMPALA,NAKAWA,UPPER ESTATE,KYAMBOGO,"YSM 2026-12-27: this parish → KYAMBOGO — new zone KYAMBOGO; no area of this name; Nakawa holds BUGOLOBI / MBUYA–LUZIRA / BUKOTO–NTINDA / KYANJA / KYAMBOGO; its sub-county is named after area ""Nakawa"" → BUGOLOBI"
+WAKISO,BUNAMWAYA DIVISION,BUNAMWAYA,ENTEBBE RD. NORTH,"YSM 2026-12-27: every parish of Makindye-Ssabagabo MC → ENTEBBE RD. NORTH (its name agrees); area ""Bunamwaya"", ENTEBBE RD. NORTH in Makindye-Ssabagabo MC"
 KAMPALA,MAKINDYE,SALAAMA,MAKINDYE,"area ""Salaama"", MAKINDYE in Makindye"
-WAKISO,MASAJJA DIVISION,BUSABALA,?,no area of this name; the only zone for Makindye-Ssabagabo MC is ENTEBBE RD. NORTH
+WAKISO,MASAJJA DIVISION,BUSABALA,ENTEBBE RD. NORTH,YSM 2026-12-27: every parish of Makindye-Ssabagabo MC → ENTEBBE RD. NORTH; no area of this name; the only zone for Makindye-Ssabagabo MC is ENTEBBE RD. NORTH
 KAMPALA,CENTRAL,NAKIVUBO-SHAURIYAKO,CBD,"area ""Nakivubo"", CBD in Kampala Central; not an area: SHAURIYAKO"
-WAKISO,KASANJE,BULUMBU,?,outside every zone's division
-WAKISO,GOMBE DIVISION,MIGADDE,?,no area of this name; the only zone for Nansana MC is NANSANA
-WAKISO,KAJJANSI TOWN COUNCIL,BULWANYI,?,"no area of this name; the only zone for Katabi / Kajjansi TC is ENTEBBE RD. SOUTH; its sub-county is named after area ""Kajjansi"" → ENTEBBE RD. SOUTH"
-WAKISO,DIVISION B,KIGUNGU WARD,?,no area of this name; the only zone for Entebbe MC is ENTEBBE
-WAKISO,KASANGATI TOWN COUNCIL,WATUBBA,?,"no area of this name; the only zone for Kasangati TC is KASANGATI; its sub-county is named after area ""Kasangati"" → KASANGATI"
-WAKISO,MENDE,NAMUSERA,?,outside every zone's division
+WAKISO,KASANJE,BULUMBU,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
+WAKISO,GOMBE DIVISION,MIGADDE,NANSANA,YSM 2026-12-27: every parish of Nansana MC → NANSANA; no area of this name; the only zone for Nansana MC is NANSANA
+WAKISO,KAJJANSI TOWN COUNCIL,BULWANYI,ENTEBBE RD. SOUTH,"YSM 2026-12-27: every parish of Katabi / Kajjansi TC → ENTEBBE RD. SOUTH; no area of this name; the only zone for Katabi / Kajjansi TC is ENTEBBE RD. SOUTH; its sub-county is named after area ""Kajjansi"" → ENTEBBE RD. SOUTH"
+WAKISO,DIVISION B,KIGUNGU WARD,ENTEBBE,YSM 2026-12-27: every parish of Entebbe MC → ENTEBBE; no area of this name; the only zone for Entebbe MC is ENTEBBE
+WAKISO,KASANGATI TOWN COUNCIL,WATUBBA,KASANGATI,"YSM 2026-12-27: every parish of Kasangati TC → KASANGATI; no area of this name; the only zone for Kasangati TC is KASANGATI; its sub-county is named after area ""Kasangati"" → KASANGATI"
+WAKISO,MENDE,NAMUSERA,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
 MUKONO,KASAWO,KITOVU,?,"no area of this name; the only zone for Mukono is MUKONO; its sub-county is named after area ""Kasawo"" → MUKONO"
 KAMPALA,MAKINDYE,KISUGU,KABALAGALA–MUYENGA,"area ""Kisugu"", KABALAGALA–MUYENGA in Makindye"
-WAKISO,WAKISO TOWN COUNCIL,KASENGEJJE,?,"no area of this name; the only zone for Wakiso / Kyengera TC is BULENGA–KYENGERA; its sub-county is named after area ""Wakiso"" → BULENGA–KYENGERA"
+WAKISO,WAKISO TOWN COUNCIL,KASENGEJJE,BULENGA–KYENGERA,"YSM 2026-12-27: every parish of Wakiso / Kyengera TC → BULENGA–KYENGERA; no area of this name; the only zone for Wakiso / Kyengera TC is BULENGA–KYENGERA; its sub-county is named after area ""Wakiso"" → BULENGA–KYENGERA"
 MUKONO,MPUNGE,MPUNGE,MUKONO,"area ""Mpunge"", MUKONO in Mukono"
 MUKONO,MPATTA,NAKALANDA,?,no area of this name; the only zone for Mukono is MUKONO
-WAKISO,BUSUKUMA DIVISION,LUGO,?,no area of this name; the only zone for Nansana MC is NANSANA
+WAKISO,BUSUKUMA DIVISION,LUGO,NANSANA,YSM 2026-12-27: every parish of Nansana MC → NANSANA; no area of this name; the only zone for Nansana MC is NANSANA
 KAMPALA,MAKINDYE,NSAMBYA ESTATE,MAKINDYE,"area ""Nsambya"", MAKINDYE in Makindye"
 MUKONO,NABBAALE,MAKUKUBA,?,no area of this name; the only zone for Mukono is MUKONO
 MUKONO,NTENJERU,NTANZI,?,no area of this name; the only zone for Mukono is MUKONO
-WAKISO,KAKIRI TOWN COUNCIL,BUSUJJA WARD,?,outside every zone's division
+WAKISO,KAKIRI TOWN COUNCIL,BUSUJJA WARD,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO; its sub-county is named after area ""Kakiri"" → WAKISO"
 KAMPALA,CENTRAL,NAKASERO I,CBD,"area ""Nakasero"", CBD in Kampala Central"
 MUKONO,NTUNDA,KATETE,?,no area of this name; the only zone for Mukono is MUKONO
 MUKONO,NAGOJJE,NAMATABA,?,no area of this name; the only zone for Mukono is MUKONO
-WAKISO,MASULITA TOWN COUNCIL,LUGUNGUDDE,?,outside every zone's division
+WAKISO,MASULITA TOWN COUNCIL,LUGUNGUDDE,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
 KAMPALA,KAWEMPE,MAKERERE UNIVERSITY,MULAGO–MAKERERE,"area ""Makerere"", MULAGO–MAKERERE in Kawempe"
 KAMPALA,RUBAGA,BUSEGA,RUBAGA,"area ""Busega"", RUBAGA in Rubaga"
 KAMPALA,KAWEMPE,MAKERERE I,MULAGO–MAKERERE,"area ""Makerere"", MULAGO–MAKERERE in Kawempe"
-WAKISO,WAKISO,NAKABUGO,?,outside every zone's division
+WAKISO,WAKISO,NAKABUGO,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
 MUKONO,MPATTA,KABANGA,?,no area of this name; the only zone for Mukono is MUKONO
-WAKISO,KASANGATI TOWN COUNCIL,NANGABO,?,"no area of this name; the only zone for Kasangati TC is KASANGATI; its sub-county is named after area ""Kasangati"" → KASANGATI"
+WAKISO,KASANGATI TOWN COUNCIL,NANGABO,KASANGATI,"YSM 2026-12-27: every parish of Kasangati TC → KASANGATI; no area of this name; the only zone for Kasangati TC is KASANGATI; its sub-county is named after area ""Kasangati"" → KASANGATI"
 KAMPALA,KAWEMPE,MAKERERE III,MULAGO–MAKERERE,"area ""Makerere"", MULAGO–MAKERERE in Kawempe"
-WAKISO,WAKISO,SSUMBWE,?,outside every zone's division
-WAKISO,BUSSI,ZZINGA,?,outside every zone's division
+WAKISO,WAKISO,SSUMBWE,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"
+WAKISO,BUSSI,ZZINGA,WAKISO,"YSM 2026-12-27: every parish of Wakiso rural → WAKISO — new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included; no area of this name; the only zone for Wakiso rural is WAKISO"

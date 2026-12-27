@@ -10,6 +10,13 @@ type Parish = { district: string; subcounty: string; parish: string; zone: strin
 const file = (f: string) => readFileSync(`data/geo/${f}`, 'utf8');
 
 const POINTS = [{ label: 'DSTRKT24 Kampala', lat: 0.335979, lng: 32.5788914 }];
+// Parishes with a question open for YSM: outlined in purple, nothing applied.
+const QUESTIONS: Record<string, string> = {
+	'KAMPALA|MAKINDYE|SALAAMA': 'MUNYONYO? UBOS’s own Munyonyo village point is in this parish (now MAKINDYE)',
+	'KAMPALA|MAKINDYE|BUZIGA': 'MUNYONYO? a second Munyonyo point (gazetteer) is in this parish (now KABALAGALA–MUYENGA)',
+	'KAMPALA|NAKAWA|KYAMBOGO': 'KYAMBOGO? the parish named Kyambogo, now BUKOTO–NTINDA',
+	'WAKISO|KIRA DIVISION|KIRA': 'KIRA? Kira town’s parish, the whole of KIRA–BULINDO'
+};
 
 export const load: PageServerLoad = () => {
 	if (!dev) error(404);
@@ -38,8 +45,13 @@ export const load: PageServerLoad = () => {
 		zone: within(zs, p.lat, p.lng)[0]?.properties.zone ?? null,
 		lines: near(zs, p.lat, p.lng, 200).map((n) => ({ zone: n.shape.properties.zone, metres: Math.round(n.metres) }))
 	}));
+	const key = (p: Parish) => `${p.district}|${p.subcounty}|${p.parish}`;
+	const questions = parishes.features
+		.filter((f) => key(f.properties) in QUESTIONS)
+		.map((f) => ({ ...f, properties: { ...f.properties, question: QUESTIONS[key(f.properties)] } }));
 	return {
 		zones,
+		questions: { type: 'FeatureCollection' as const, features: questions },
 		unsettled: { type: 'FeatureCollection' as const, features: parishes.features.filter((f) => f.properties.zone === '?') },
 		parishes,
 		list,

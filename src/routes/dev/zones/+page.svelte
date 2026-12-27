@@ -31,12 +31,16 @@
 			style: { color: '#c00', weight: 1, dashArray: '4 3', fillColor: '#f33', fillOpacity: 0.12 },
 			onEachFeature: (f: any, layer: any) => layer.bindTooltip(`? ${f.properties.parish} · ${f.properties.subcounty}`)
 		}).addTo(map);
+		const questions = L.geoJSON(data.questions, {
+			style: { color: '#7b2cbf', weight: 3, dashArray: '6 4', fill: false },
+			onEachFeature: (f: any, layer: any) => layer.bindTooltip(f.properties.question)
+		}).addTo(map);
 		lines.addTo(map);
 		for (const p of data.points)
 			L.circleMarker([p.lat, p.lng], { radius: 6, color: '#000', fillColor: '#ff0', fillOpacity: 1, weight: 2 })
 				.bindTooltip(`${p.label}: ${p.zone ?? 'no zone'} · ${p.lines.map((l: any) => `${l.zone} ${l.metres} m`).join(', ')}`, { permanent: true, direction: 'right' })
 				.addTo(map);
-		L.control.layers({ 'OpenStreetMap (backdrop)': base, 'No base map': L.layerGroup() }, { Zones: zones, 'Unsettled parishes (?)': unsettled, 'Parish lines': lines }).addTo(map);
+		L.control.layers({ 'OpenStreetMap (backdrop)': base, 'No base map': L.layerGroup() }, { Zones: zones, 'Unsettled parishes (?)': unsettled, 'Open questions': questions, 'Parish lines': lines }).addTo(map);
 		map.fitBounds(zones.getBounds());
 	});
 
@@ -57,6 +61,12 @@
 		{#each data.points as p (p.label)}
 			<p class="mt-2"><b>{p.label}</b> ({p.lat}, {p.lng}): {p.parish?.parish ?? 'no parish'} → <b>{p.zone ?? 'no zone'}</b>{#if p.lines.length} · lines within 200 m: {p.lines.map((l) => `${l.zone} ${l.metres} m`).join(', ')}{/if}</p>
 		{/each}
+		<h2 class="mt-3 font-semibold">Open questions <span class="font-normal text-gray-600">(purple, nothing applied)</span></h2>
+		<ul>
+			{#each data.questions.features as f (f.properties.parish)}
+				<li class="ml-2"><span class="font-mono">{f.properties.parish}</span> — {f.properties.question}</li>
+			{/each}
+		</ul>
 		<h2 class="mt-3 font-semibold">Unsettled parishes</h2>
 		{#each bySubcounty as [sc, rows] (sc)}
 			<h3 class="mt-2 font-medium">{sc} ({rows.length})</h3>

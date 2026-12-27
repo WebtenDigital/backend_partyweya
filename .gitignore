@@ -32,8 +32,10 @@ vite.config.ts.timestamp-*
 # …except the reference files with nothing personal in them: the area → zone
 # map (187 areas, 24 zones, from the KCCA parish registers) and the import's
 # place matcher. Both were lost once when they lived only outside the repo.
+# The zone list too (names, divisions, order): the zone outlines are built from it.
 !/data/partyweya_area_zone_map.csv
 !/data/place_matcher.py
+!/data/0_zone.csv
 # …and the zone outlines (scripts/geo/build.sh): public UBOS boundaries and the
 # parish → zone decisions, nothing personal.
 !/data/geo/

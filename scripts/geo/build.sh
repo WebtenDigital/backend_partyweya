@@ -3,15 +3,17 @@
 #
 #   sh scripts/geo/build.sh <folder with the unzipped HDX shapefiles>
 #
-# Writes data/geo/:
+# Reads data/0_zone.csv (the zones), data/partyweya_area_zone_map.csv (areas)
+# and data/geo/zone-decisions.csv (YSM's rulings). Writes data/geo/:
 #   parish-zones.csv       every parish of Kampala, Wakiso and Mukono → zone or "?" (scripts/geo/parish-zones.mjs)
 #   parishes.geo.json      those parishes, simplified, with district, subcounty, parish, zone
 #   zones.geo.json         the settled parishes merged per zone
 #   districts.geo.json     every district in Uganda, simplified: a pin outside every zone still gets one
 #
 # The shapefiles are Arc 1960 / UTM 36N (EPSG:21096). Their .prj leaves out the
-# datum shift; without it every line moves ~250 m, so the source CRS is given
-# here with the TOWGS84 from the .qpj beside it.
+# datum shift; without it every line moves ~300 m (316 m in Kampala), so the
+# source CRS is given here with the TOWGS84 from the .qpj beside it. How that was
+# checked: data/geo/SOURCE.md, "Projection".
 set -eu
 cd "$(dirname "$0")/../.."
 SRC=$1

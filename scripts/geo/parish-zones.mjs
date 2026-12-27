@@ -1,8 +1,10 @@
 // Parish → zone, from the decisions already made: the area → zone map
-// (data/partyweya_area_zone_map.csv) and the division each zone sits in
-// (data/0_zone.csv, as in the Zone table). Never a guess: a parish is settled
-// only when its own name is an area of the map *and* that area's division is
-// the parish's own division. Everything else is "?" with what is known about it.
+// (data/partyweya_area_zone_map.csv), the division each zone sits in
+// (data/0_zone.csv, as in the Zone table) and YSM's rulings on the rest
+// (data/geo/zone-decisions.csv). Never a guess: a parish is settled when YSM
+// ruled on it, or when its own name is an area of the map *and* that area's
+// division is the parish's own division. Everything else is "?" with what is
+// known about it.
 //
 //   node scripts/geo/parish-zones.mjs <parishes.csv> <join.csv>  > data/geo/parish-zones.csv
 //   (build.sh runs it; join.csv is key,zone for joining the zone onto the outlines)
@@ -35,6 +37,7 @@ const cell = (s) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
 const parishes = csv(readFileSync(process.argv[2], 'utf8'));
 const areas = csv(readFileSync(new URL('../../data/partyweya_area_zone_map.csv', import.meta.url), 'utf8'));
 const zones = csv(readFileSync(new URL('../../data/0_zone.csv', import.meta.url), 'utf8'));
+const decisions = csv(readFileSync(new URL('../../data/geo/zone-decisions.csv', import.meta.url), 'utf8'));
 
 // What each zone's division means in UBOS units. This reading is the one
 // judgement here, so it is written out: Kampala's five divisions are
@@ -55,10 +58,33 @@ const SCOPES = {
 	'Entebbe MC': (p) => p.county === 'ENTEBBE MUNICIPALITY',
 	'Wakiso / Kyengera TC': (p) => p.subcounty === 'WAKISO TOWN COUNCIL' || p.subcounty === 'KYENGERA TOWN COUNCIL',
 	Mukono: (p) => p.district === 'MUKONO',
+	// WAKISO (YSM, 27 Dec 2026): the rural sub-counties outside every town zone, islands (Bussi) included.
+	'Wakiso rural': (p) =>
+		p.district === 'WAKISO' &&
+		['KAKIRI', 'KAKIRI TOWN COUNCIL', 'MASULITA', 'MASULITA TOWN COUNCIL', 'KASANJE', 'WAKISO', 'NAMAYUMBA', 'NAMAYUMBA TOWN COUNCIL', 'MENDE', 'BUSSI'].includes(p.subcounty),
 	'Outside Kampala region': () => false // UPCOUNTRY: none of these three districts
 };
 for (const z of zones) if (!(z.division in SCOPES)) throw new Error(`No UBOS reading for zone ${z.name}'s division "${z.division}"`);
 const divisionOf = new Map(zones.map((z) => [z.name, z.division]));
+
+// YSM's rulings, most specific first: a parish (district|sub-county|parish), a
+// sub-county (district|sub-county), a whole division as SCOPES reads it. A
+// ruling that names no parish or no zone stops the build: a typo must not
+// quietly leave parishes unsettled.
+const keyOf = (p) => `${p.district}|${p.subcounty}|${p.parish}`;
+const RANK = { parish: 0, subcounty: 1, division: 2 };
+for (const d of decisions) {
+	if (!(d.scope in RANK)) throw new Error(`zone-decisions.csv: unknown scope "${d.scope}"`);
+	if (!divisionOf.has(d.zone)) throw new Error(`zone-decisions.csv: "${d.zone}" isn't a zone in data/0_zone.csv`);
+	if (d.scope === 'division' && !(d.match in SCOPES)) throw new Error(`zone-decisions.csv: no UBOS reading for division "${d.match}"`);
+}
+const ruling = (p) =>
+	decisions
+		.filter((d) =>
+			d.scope === 'parish' ? d.match === keyOf(p) : d.scope === 'subcounty' ? d.match === `${p.district}|${p.subcounty}` : SCOPES[d.match](p)
+		)
+		.sort((a, b) => RANK[a.scope] - RANK[b.scope])[0];
+const ruled = new Set();
 
 // Names: case and punctuation dropped; doubled letters folded (Luganda spellings
 // vary: Nateete/NATETE, Kyaliwajjala/KYALIWAJALA, Buwate/BUWAATE).
@@ -113,11 +139,22 @@ for (const p of parishes) {
 	for (const h of elsewhere) basis.push(`"${h.part}" is also area "${h.a.area}" → ${h.a.zone} (${h.a.division_or_district}), another division`);
 	const sc = strip(p.subcounty.replace(/\s+(TOWN COUNCIL|DIVISION|MUNICIPALITY)$/, ''));
 	if (zone === '?') for (const a of areaHits(sc).filter(scoped)) basis.push(`its sub-county is named after area "${a.area}" → ${a.zone}`);
+	const r = ruling(p);
+	if (r) {
+		ruled.add(r);
+		const what = r.scope === 'division' ? `every parish of ${r.match}` : r.scope === 'subcounty' ? `sub-county ${r.match}` : 'this parish';
+		const was = zone === '?' ? '' : zone === r.zone ? ' (its name agrees)' : ` (overrides ${zone} from its name)`;
+		basis.unshift(`${r.decided}: ${what} → ${r.zone}${was}${r.note ? ` — ${r.note}` : ''}`);
+		zone = r.zone;
+	}
+	// Zones nest in divisions, except where YSM ruled otherwise: say so on the row.
+	if (zone !== '?' && !SCOPES[divisionOf.get(zone)](p)) basis.push(`crosses a division: ${zone} is in ${divisionOf.get(zone)}, UBOS has this parish in ${p.county} / ${p.subcounty}`);
 	out.push([p.district, p.subcounty, p.parish, zone, basis.join('; ')]);
 }
 process.stdout.write(out.map((r) => r.map(cell).join(',')).join('\n') + '\n');
 if (process.argv[3]) writeFileSync(process.argv[3], ['key,zone', ...out.slice(1).map((r) => [r.slice(0, 3).join('|'), r[3]].map(cell).join(','))].join('\n') + '\n');
 
+for (const d of decisions) if (!ruled.has(d)) throw new Error(`zone-decisions.csv: ${d.scope} "${d.match}" matches no parish`);
 const settled = out.slice(1).filter((r) => r[3] !== '?').length;
 console.error(`${out.length - 1} parishes: ${settled} settled, ${out.length - 1 - settled} "?"`);
 const zonesWith = new Set(out.slice(1).map((r) => r[3]));

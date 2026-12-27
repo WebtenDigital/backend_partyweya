@@ -1,0 +1,16 @@
+scope,match,zone,decided,note
+division,Nansana MC,NANSANA,YSM 2026-12-27,
+division,Wakiso / Kyengera TC,BULENGA–KYENGERA,YSM 2026-12-27,
+division,Katabi / Kajjansi TC,ENTEBBE RD. SOUTH,YSM 2026-12-27,
+division,Kasangati TC,KASANGATI,YSM 2026-12-27,
+division,Makindye-Ssabagabo MC,ENTEBBE RD. NORTH,YSM 2026-12-27,
+division,Entebbe MC,ENTEBBE,YSM 2026-12-27,
+division,Wakiso rural,WAKISO,YSM 2026-12-27,"new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included"
+parish,KAMPALA|NAKAWA|UPK,KYAMBOGO,YSM 2026-12-27,new zone KYAMBOGO
+parish,KAMPALA|NAKAWA|UPPER ESTATE,KYAMBOGO,YSM 2026-12-27,new zone KYAMBOGO
+parish,KAMPALA|NAKAWA|ITEK,KYAMBOGO,YSM 2026-12-27,new zone KYAMBOGO
+parish,WAKISO|KIRA DIVISION|KIMWANYI,KIRA,YSM 2026-12-27,new zone KIRA
+parish,WAKISO|KIRA DIVISION|BUWAATE,KIRA,YSM 2026-12-27,new zone KIRA (area Buwate moved from KYANJA)
+parish,KAMPALA|RUBAGA|NANKULABYE,RUBAGA,YSM 2026-12-27,
+parish,WAKISO|NABWERU DIVISION|MAGANJO,KAWEMPE,YSM 2026-12-27,"Maganjo stays in KAWEMPE: crosses a division on purpose (UBOS has it in Nansana MC, KAWEMPE is in Kawempe)"
+parish,WAKISO|GOMBE DIVISION|MATUGA,KAWEMPE,YSM 2026-12-27,"Matugga stays in KAWEMPE: crosses a division on purpose (UBOS has it in Nansana MC, KAWEMPE is in Kawempe)"
