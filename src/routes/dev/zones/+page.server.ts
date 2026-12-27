@@ -10,13 +10,9 @@ type Parish = { district: string; subcounty: string; parish: string; zone: strin
 const file = (f: string) => readFileSync(`data/geo/${f}`, 'utf8');
 
 const POINTS = [{ label: 'DSTRKT24 Kampala', lat: 0.335979, lng: 32.5788914 }];
-// Parishes with a question open for YSM: outlined in purple, nothing applied.
-const QUESTIONS: Record<string, string> = {
-	'KAMPALA|MAKINDYE|SALAAMA': 'MUNYONYO? UBOS’s own Munyonyo village point is in this parish (now MAKINDYE)',
-	'KAMPALA|MAKINDYE|BUZIGA': 'MUNYONYO? a second Munyonyo point (gazetteer) is in this parish (now KABALAGALA–MUYENGA)',
-	'KAMPALA|NAKAWA|KYAMBOGO': 'KYAMBOGO? the parish named Kyambogo, now BUKOTO–NTINDA',
-	'WAKISO|KIRA DIVISION|KIRA': 'KIRA? Kira town’s parish, the whole of KIRA–BULINDO'
-};
+// Parishes with a question open for YSM ("district|sub-county|parish": the question),
+// outlined in purple, nothing applied. None open after the 27 Dec rulings.
+const QUESTIONS: Record<string, string> = {};
 
 export const load: PageServerLoad = () => {
 	if (!dev) error(404);

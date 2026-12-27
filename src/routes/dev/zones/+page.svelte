@@ -65,9 +65,12 @@
 		<ul>
 			{#each data.questions.features as f (f.properties.parish)}
 				<li class="ml-2"><span class="font-mono">{f.properties.parish}</span> — {f.properties.question}</li>
+			{:else}
+				<li class="ml-2 text-gray-600">none</li>
 			{/each}
 		</ul>
 		<h2 class="mt-3 font-semibold">Unsettled parishes</h2>
+		{#if !bySubcounty.length}<p class="ml-2 text-gray-600">none: every parish has a zone</p>{/if}
 		{#each bySubcounty as [sc, rows] (sc)}
 			<h3 class="mt-2 font-medium">{sc} ({rows.length})</h3>
 			<ul>

@@ -10,7 +10,7 @@ Jinja Rd.,BUKOTO–NTINDA,Nakawa
 Kinawataka,BUKOTO–NTINDA,Nakawa
 Kisaasi,BUKOTO–NTINDA,Nakawa
 Kiwatule,BUKOTO–NTINDA,Nakawa
-Kyambogo,BUKOTO–NTINDA,Nakawa
+Kyambogo,KYAMBOGO,Nakawa
 Lugogo,BUKOTO–NTINDA,Nakawa
 Nabisunsa,BUKOTO–NTINDA,Nakawa
 Naguru,BUKOTO–NTINDA,Nakawa
@@ -19,10 +19,10 @@ Bulaga,BULENGA–KYENGERA,Wakiso / Kyengera TC
 Bulenga,BULENGA–KYENGERA,Wakiso / Kyengera TC
 Buloba,BULENGA–KYENGERA,Wakiso / Kyengera TC
 Hoima Rd.,BULENGA–KYENGERA,Wakiso / Kyengera TC
-Kakiri,WAKISO,Wakiso rural
+Kakiri,WAKISO,Wakiso
 Kyengera,BULENGA–KYENGERA,Wakiso / Kyengera TC
 Nabbingo,BULENGA–KYENGERA,Wakiso / Kyengera TC
-Wakiso,BULENGA–KYENGERA,Wakiso / Kyengera TC
+Wakiso,WAKISO,Wakiso
 Bukesa,CBD,Kampala Central
 Civic Centre,CBD,Kampala Central
 Industrial Area,CBD,Kampala Central
@@ -51,7 +51,7 @@ Lweza,ENTEBBE RD. SOUTH,Katabi / Kajjansi TC
 Nkumba,ENTEBBE RD. SOUTH,Katabi / Kajjansi TC
 Bbunga,KABALAGALA–MUYENGA,Makindye
 Bukasa,KABALAGALA–MUYENGA,Makindye
-Buziga,KABALAGALA–MUYENGA,Makindye
+Buziga,MUNYONYO,Makindye
 Ggaba,KABALAGALA–MUYENGA,Makindye
 Ggaba Rd.,KABALAGALA–MUYENGA,Makindye
 Kabalagala,KABALAGALA–MUYENGA,Makindye
@@ -83,10 +83,10 @@ Matugga,KAWEMPE,Kawempe
 Mpererwe,KAWEMPE,Kawempe
 Nammere,KAWEMPE,Kawempe
 Tula,KAWEMPE,Kawempe
-Bulindo,KIRA–BULINDO,Kira MC
-Kira,KIRA–BULINDO,Kira MC
-Mulawa,KIRA–BULINDO,Kira MC
-Najjera,KIRA–BULINDO,Kira MC
+Bulindo,KIRA,Kira MC
+Kira,KIRA,Kira MC
+Mulawa,KIRA,Kira MC
+Najjera,KIRA,Kira MC
 Bweyogerere,KIREKA–BWEYOGERERE,Kira MC
 Kamuli,KIREKA–BWEYOGERERE,Kira MC
 Kasokoso,KIREKA–BWEYOGERERE,Kira MC
@@ -100,16 +100,16 @@ Kamwokya,KOLOLO,Kampala Central
 Kira Rd,KOLOLO,Kampala Central
 Kololo,KOLOLO,Kampala Central
 Buwate,KIRA,Kira MC
-Kungu,KYANJA,Nakawa
+Kungu,KIRA,Kira MC
 Kyanja,KYANJA,Nakawa
 Katwe,MAKINDYE,Makindye
 Kibuli,MAKINDYE,Makindye
 Kibuye,MAKINDYE,Makindye
-Kiruddu,MAKINDYE,Makindye
+Kiruddu,MUNYONYO,Makindye
 Makindye,MAKINDYE,Makindye
 Namuwongo,MAKINDYE,Makindye
 Nsambya,MAKINDYE,Makindye
-Salaama,MAKINDYE,Makindye
+Salaama,MUNYONYO,Makindye
 Wabigalo,MAKINDYE,Makindye
 Butabika,MBUYA–LUZIRA,Nakawa
 Giza Giza,MBUYA–LUZIRA,Nakawa
@@ -122,7 +122,7 @@ Port Bell Rd.,MBUYA–LUZIRA,Nakawa
 Ew'Antoni,MUKONO,Mukono
 Kalagi,MUKONO,Mukono
 Kasawo,MUKONO,Mukono
-Kayunga,MUKONO,Mukono
+Kayunga,UPCOUNTRY,Outside Kampala region
 Kisoga,MUKONO,Mukono
 Mbalala,MUKONO,Mukono
 Mpunge,MUKONO,Mukono
@@ -130,7 +130,7 @@ Mukono,MUKONO,Mukono
 Nakifuma,MUKONO,Mukono
 Nakisunga,MUKONO,Mukono
 Namanve,MUKONO,Mukono
-Nkokonjeru,MUKONO,Mukono
+Nkokonjeru,UPCOUNTRY,Outside Kampala region
 Seeta,MUKONO,Mukono
 Kavule,MULAGO–MAKERERE,Kawempe
 Makerere,MULAGO–MAKERERE,Kawempe

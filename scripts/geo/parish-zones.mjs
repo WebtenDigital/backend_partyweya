@@ -58,10 +58,11 @@ const SCOPES = {
 	'Entebbe MC': (p) => p.county === 'ENTEBBE MUNICIPALITY',
 	'Wakiso / Kyengera TC': (p) => p.subcounty === 'WAKISO TOWN COUNCIL' || p.subcounty === 'KYENGERA TOWN COUNCIL',
 	Mukono: (p) => p.district === 'MUKONO',
-	// WAKISO (YSM, 27 Dec 2026): the rural sub-counties outside every town zone, islands (Bussi) included.
-	'Wakiso rural': (p) =>
+	// WAKISO (YSM, 27 Dec 2026): Wakiso town council and the rural sub-counties
+	// outside every other town zone, islands (Bussi) included.
+	Wakiso: (p) =>
 		p.district === 'WAKISO' &&
-		['KAKIRI', 'KAKIRI TOWN COUNCIL', 'MASULITA', 'MASULITA TOWN COUNCIL', 'KASANJE', 'WAKISO', 'NAMAYUMBA', 'NAMAYUMBA TOWN COUNCIL', 'MENDE', 'BUSSI'].includes(p.subcounty),
+		['WAKISO TOWN COUNCIL', 'KAKIRI', 'KAKIRI TOWN COUNCIL', 'MASULITA', 'MASULITA TOWN COUNCIL', 'KASANJE', 'WAKISO', 'NAMAYUMBA', 'NAMAYUMBA TOWN COUNCIL', 'MENDE', 'BUSSI'].includes(p.subcounty),
 	'Outside Kampala region': () => false // UPCOUNTRY: none of these three districts
 };
 for (const z of zones) if (!(z.division in SCOPES)) throw new Error(`No UBOS reading for zone ${z.name}'s division "${z.division}"`);
@@ -78,12 +79,17 @@ for (const d of decisions) {
 	if (!divisionOf.has(d.zone)) throw new Error(`zone-decisions.csv: "${d.zone}" isn't a zone in data/0_zone.csv`);
 	if (d.scope === 'division' && !(d.match in SCOPES)) throw new Error(`zone-decisions.csv: no UBOS reading for division "${d.match}"`);
 }
-const ruling = (p) =>
-	decisions
+const ruling = (p) => {
+	const all = decisions
 		.filter((d) =>
 			d.scope === 'parish' ? d.match === keyOf(p) : d.scope === 'subcounty' ? d.match === `${p.district}|${p.subcounty}` : SCOPES[d.match](p)
 		)
-		.sort((a, b) => RANK[a.scope] - RANK[b.scope])[0];
+		.sort((a, b) => RANK[a.scope] - RANK[b.scope]);
+	// Two equally specific rulings that disagree (overlapping divisions): stop, don't pick one.
+	const tied = all.filter((d) => d.scope === all[0]?.scope && d.zone !== all[0].zone);
+	if (tied.length) throw new Error(`zone-decisions.csv: ${keyOf(p)} has rulings that disagree: ${[all[0], ...tied].map((d) => `${d.match} → ${d.zone}`).join(', ')}`);
+	return all[0];
+};
 const ruled = new Set();
 
 // Names: case and punctuation dropped; doubled letters folded (Luganda spellings
@@ -148,7 +154,8 @@ for (const p of parishes) {
 		zone = r.zone;
 	}
 	// Zones nest in divisions, except where YSM ruled otherwise: say so on the row.
-	if (zone !== '?' && !SCOPES[divisionOf.get(zone)](p)) basis.push(`crosses a division: ${zone} is in ${divisionOf.get(zone)}, UBOS has this parish in ${p.county} / ${p.subcounty}`);
+	// (UPCOUNTRY is everything outside the zones; it has no division to cross.)
+	if (zone !== '?' && zone !== 'UPCOUNTRY' && !SCOPES[divisionOf.get(zone)](p)) basis.push(`crosses a division: ${zone} is in ${divisionOf.get(zone)}, UBOS has this parish in ${p.county} / ${p.subcounty}`);
 	out.push([p.district, p.subcounty, p.parish, zone, basis.join('; ')]);
 }
 process.stdout.write(out.map((r) => r.map(cell).join(',')).join('\n') + '\n');

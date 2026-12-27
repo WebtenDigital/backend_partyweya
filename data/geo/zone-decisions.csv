@@ -5,12 +5,22 @@ division,Katabi / Kajjansi TC,ENTEBBE RD. SOUTH,YSM 2026-12-27,
 division,Kasangati TC,KASANGATI,YSM 2026-12-27,
 division,Makindye-Ssabagabo MC,ENTEBBE RD. NORTH,YSM 2026-12-27,
 division,Entebbe MC,ENTEBBE,YSM 2026-12-27,
-division,Wakiso rural,WAKISO,YSM 2026-12-27,"new zone: rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included"
+division,Wakiso,WAKISO,YSM 2026-12-27,"new zone: Wakiso town council and rural Wakiso (Kakiri, Masulita, Kasanje, Wakiso, Namayumba, Mende, Bussi), islands included"
+subcounty,WAKISO|WAKISO TOWN COUNCIL,WAKISO,YSM 2026-12-27,Wakiso town joins WAKISO (was BULENGA–KYENGERA with Kyengera TC)
+division,Mukono,UPCOUNTRY,YSM 2026-12-27,MUKONO is the municipality only: the rest of Mukono district (Mukono county rural and Nakifuma county) is UPCOUNTRY
+subcounty,MUKONO|CENTRAL DIVISION,MUKONO,YSM 2026-12-27,Mukono Municipality
+subcounty,MUKONO|GOMA DIVISION,MUKONO,YSM 2026-12-27,Mukono Municipality
+parish,MUKONO|NAKISUNGA|SEETA-NAZIGO,MUKONO,YSM 2026-12-27,kept in MUKONO (area Seeta) though outside the municipality
+parish,MUKONO|MPUNGE|MPUNGE,MUKONO,YSM 2026-12-27,kept in MUKONO (area Mpunge) though outside the municipality
 parish,KAMPALA|NAKAWA|UPK,KYAMBOGO,YSM 2026-12-27,new zone KYAMBOGO
 parish,KAMPALA|NAKAWA|UPPER ESTATE,KYAMBOGO,YSM 2026-12-27,new zone KYAMBOGO
 parish,KAMPALA|NAKAWA|ITEK,KYAMBOGO,YSM 2026-12-27,new zone KYAMBOGO
+parish,KAMPALA|NAKAWA|KYAMBOGO,KYAMBOGO,YSM 2026-12-27,the parish named Kyambogo joins KYAMBOGO (area Kyambogo moved from BUKOTO–NTINDA)
 parish,WAKISO|KIRA DIVISION|KIMWANYI,KIRA,YSM 2026-12-27,new zone KIRA
 parish,WAKISO|KIRA DIVISION|BUWAATE,KIRA,YSM 2026-12-27,new zone KIRA (area Buwate moved from KYANJA)
+parish,WAKISO|KIRA DIVISION|KIRA,KIRA,YSM 2026-12-27,Kira town joins KIRA; KIRA–BULINDO retired (its areas moved to KIRA)
 parish,KAMPALA|RUBAGA|NANKULABYE,RUBAGA,YSM 2026-12-27,
 parish,WAKISO|NABWERU DIVISION|MAGANJO,KAWEMPE,YSM 2026-12-27,"Maganjo stays in KAWEMPE: crosses a division on purpose (UBOS has it in Nansana MC, KAWEMPE is in Kawempe)"
 parish,WAKISO|GOMBE DIVISION|MATUGA,KAWEMPE,YSM 2026-12-27,"Matugga stays in KAWEMPE: crosses a division on purpose (UBOS has it in Nansana MC, KAWEMPE is in Kawempe)"
+parish,KAMPALA|MAKINDYE|SALAAMA,MUNYONYO,YSM 2026-12-27,MUNYONYO takes both parishes Munyonyo straddles (area Salaama moved from MAKINDYE)
+parish,KAMPALA|MAKINDYE|BUZIGA,MUNYONYO,YSM 2026-12-27,MUNYONYO takes both parishes Munyonyo straddles (areas Buziga and Kiruddu moved)

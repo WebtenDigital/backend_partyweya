@@ -49,3 +49,22 @@ test('the built outlines: a pin far upcountry is in no zone but still in a distr
 	assert.equal(within(built('parishes.geo.json'), lat, lng).length, 0);
 	assert.deepEqual(within(built<{ district: string }>('districts.geo.json'), lat, lng).map((d) => d.properties.district), ['GULU']);
 });
+
+test('the built outlines: every parish has a zone, and every zone is in the zone list', () => {
+	const zoneList = new Set(readFileSync('data/0_zone.csv', 'utf8').trim().split(/\r?\n/).slice(1).map((l) => l.split(',')[0]));
+	const parishes = built<{ parish: string; zone: string }>('parishes.geo.json');
+	assert.deepEqual(parishes.filter((p) => p.properties.zone === '?').map((p) => p.properties.parish), []);
+	assert.deepEqual([...new Set(parishes.map((p) => p.properties.zone))].filter((z) => !zoneList.has(z)), []);
+});
+
+test('the area → zone map agrees with the zone list: each area’s zone exists, with the same division', () => {
+	const division = new Map(readFileSync('data/0_zone.csv', 'utf8').trim().split(/\r?\n/).slice(1).map((l) => l.split(',')).map(([n, d]) => [n, d]));
+	const wrong = readFileSync('data/partyweya_area_zone_map.csv', 'utf8')
+		.trim()
+		.split(/\r?\n/)
+		.slice(1)
+		.map((l) => l.split(','))
+		.filter(([, zone, div]) => division.get(zone) !== div)
+		.map(([area, zone, div]) => `${area}: ${zone} (${div}) — zone list says ${division.get(zone) ?? 'no such zone'}`);
+	assert.deepEqual(wrong, []);
+});
