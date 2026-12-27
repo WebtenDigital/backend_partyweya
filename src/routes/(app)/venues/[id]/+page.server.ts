@@ -7,6 +7,7 @@ import { areaVocabulary, saveVenue } from '#lib/server/venues.js';
 import { dialNumber } from '#lib/phones.js';
 import { readPrediction } from '#lib/build/prediction.js';
 import { engagementActions, engagementsFor } from '#lib/server/paid.js';
+import { locate } from '#lib/server/pins.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
@@ -23,10 +24,11 @@ export const load: PageServerLoad = async ({ params }) => {
 		}
 	});
 	if (!v) error(404, 'No such venue');
-	const [zones, areas, engagements] = await Promise.all([
+	const [zones, areas, engagements, at] = await Promise.all([
 		prisma.zone.findMany({ where: { active: true }, orderBy: { sortOrder: 'asc' }, select: { name: true } }),
 		areaVocabulary(),
-		engagementsFor({ venueId: v.id })
+		engagementsFor({ venueId: v.id }),
+		v.lat != null && v.lng != null ? locate(v.lat, v.lng) : null
 	]);
 	return {
 		today: kampalaToday(),
@@ -40,6 +42,15 @@ export const load: PageServerLoad = async ({ params }) => {
 			areas: v.areas,
 			zone: v.zone?.name ?? null,
 			division: v.zone?.division ?? null,
+			// The pin, and what it says beside what the zone is set to.
+			lat: v.lat,
+			lng: v.lng,
+			pinSource: v.pinSource,
+			parish: v.parish,
+			district: v.district,
+			zoneSource: v.zoneSource,
+			nearLine: v.nearLine,
+			pinZone: at?.zone ?? null,
 			phones: v.phones,
 			phone: dialNumber(v), // the number a call dials, and the one WhatsApp is about
 			whatsapp: v.whatsapp,

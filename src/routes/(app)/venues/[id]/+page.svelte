@@ -8,6 +8,8 @@
 	import { shortDate } from '#lib/build/week.js';
 	import { placeResolver } from '#lib/place.js';
 	import { showPhones } from '#lib/phones.js';
+	import { placeName, showPin } from '#lib/pin.js';
+	import PinField, { type PinPreview } from '#lib/components/PinField.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -36,10 +38,30 @@
 	let placing = $state(false);
 	let placeForm: HTMLFormElement;
 
+	// ── The pin: when there is one, the zone comes from it, not from the address. ──
+	// svelte-ignore state_referenced_locally
+	let pin = $state(showPin(data.venue.lat, data.venue.lng));
+	let pinPreview = $state<PinPreview | null>(null);
+	const pinned = $derived(!!pin.trim());
+	const pinChanged = $derived(pin.trim() !== showPin(v.lat, v.lng));
+	// What saving the new pin would do to the zone, said before it's saved.
+	const pinEffect = $derived.by(() => {
+		if (!pinChanged || !pinPreview) return null;
+		const a = pinPreview.after;
+		if (a.nearLine.length) return a.zoneName ? `Saving keeps ${a.zoneName} and asks you to pick: the pin is near the line.` : 'Saving leaves NO ZONE until you pick: the pin is near the line.';
+		if (a.zoneSource === 'OVERRIDE') return `Saving keeps ${a.zoneName} (set by hand) — the pin says ${pinPreview.at.zone}.`;
+		if (a.zoneName !== (v.zone ?? null)) return a.zoneName ? `Saving sets the zone to ${a.zoneName}.` : 'Saving leaves the venue with NO ZONE.';
+		return null;
+	});
+	// A zone chosen here is YSM's pick, even when it's the one already set (near the line).
+	let picked = $state(false);
+	const pickZone2 = (z: string) => ((zone = z), (picked = true), (zoneFromAddress = false), (offer = null), setTimeout(() => placeForm.requestSubmit()));
+
 	// Empty fills itself; a zone someone chose is only ever offered a change.
 	let zoneFromAddress = false; // filled from the address on this visit, so it may keep following it
 	let offer = $state<{ zone: string; area: string } | null>(null);
 	function readZone() {
+		if (pinned) return (offer = null); // the pin decides; the address only describes
 		const read = place.areasFromLocation(location);
 		const z = place.zoneForAreas(read).zone;
 		offer = null;
@@ -49,7 +71,7 @@
 			zoneFromAddress = true;
 		} else if (z !== zone) offer = { zone: z, area: read[0] };
 	}
-	const pickZone = () => ((zoneFromAddress = false), (offer = null));
+	const pickZone = () => ((zoneFromAddress = false), (offer = null), (picked = true));
 
 	// Surroundings: from the vocabulary only — a free-text area is how the zone map breaks.
 	let areaDraft = $state('');
@@ -115,7 +137,7 @@
 				class="panel space-y-3"
 				bind:this={placeForm}
 				use:enhance={({ cancel }) => {
-					const z = firstZone();
+					const z = pinned ? null : firstZone(); // with a pin, the zone is the pin's
 					if (z && z !== zone && keptFor !== `${areas[0]}|${zone}`) {
 						mismatch = { area: areas[0], zone: z };
 						cancel();
@@ -126,11 +148,13 @@
 						await update({ reset: false });
 						placing = false;
 						zoneFromAddress = false;
+						if (!form?.placeError) ((pin = showPin(data.venue.lat, data.venue.lng)), (picked = false));
 					};
 				}}
 			>
 				<input type="hidden" name="updatedAt" value={v.updatedAt} />
 				<input type="hidden" name="areasSent" value="1" />
+				{#if picked}<input type="hidden" name="zonePicked" value="1" />{/if}
 				{#each areas as a (a)}<input type="hidden" name="areas" value={a} />{/each}
 				<h2 class="panel-title">The venue</h2>
 				<p class="text-xs text-dim">Public, like the venue’s name and zone. Renaming keeps its id: <span class="font-mono">{v.id}</span>.</p>
@@ -146,6 +170,27 @@
 						</select>
 					</label>
 				</div>
+				<PinField name="pin" bind:value={pin} venueId={v.id} bind:preview={pinPreview} />
+				{#if pinEffect}<p class="text-sm text-social">{pinEffect}</p>{/if}
+				{#if !pinChanged && v.nearLine.length}
+					<div class="flex flex-wrap items-center gap-2 rounded-md border border-social/60 bg-social/5 px-3 py-2 text-sm">
+						<span><strong>Near the line:</strong> <span class="font-mono text-xs">{v.nearLine.join(' or ')}</span>{v.zone ? ` · set to ${v.zone}` : ''}. Which is it?</span>
+						{#each v.nearLine as z (z)}<button type="button" class="btn h-9" disabled={placing} onclick={() => pickZone2(z)}>{z}</button>{/each}
+					</div>
+				{:else if !pinChanged && v.zoneSource === 'OVERRIDE' && v.pinZone !== v.zone}
+					<p class="flex flex-wrap items-center gap-2 text-sm">
+						<span>pin says <strong class="font-mono text-xs">{v.pinZone ?? 'nowhere'}</strong> · set to <strong class="font-mono text-xs">{v.zone ?? 'NO ZONE'}</strong></span>
+						{#if v.pinZone}<button type="button" class="btn h-9" disabled={placing} onclick={() => pickZone2(v.pinZone!)}>Use {v.pinZone}</button>{/if}
+					</p>
+				{/if}
+				{#if pinPreview?.surrounding && areas[0] !== pinPreview.surrounding.area}
+					<p class="flex flex-wrap items-center gap-2 text-sm">
+						<span class="text-dim">The pin is in {placeName(pinPreview.at.parish ?? '')} parish.</span>
+						<button type="button" class="btn h-9" onclick={() => (areas = [pinPreview!.surrounding!.area, ...areas.filter((a) => a !== pinPreview!.surrounding!.area)])}>
+							{areas.includes(pinPreview.surrounding.area) ? `Make ${pinPreview.surrounding.area} the first surrounding` : `Add ${pinPreview.surrounding.area} as the first surrounding`}
+						</button>
+					</p>
+				{/if}
 				{#if offer}
 					<p class="flex flex-wrap items-center gap-2 text-sm">
 						<span>This address reads as <strong class="font-mono text-xs">{offer.zone}</strong> <span class="text-dim">(from “{offer.area}”)</span></span>

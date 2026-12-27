@@ -13,6 +13,7 @@ import type { Tx } from './db.js';
 import { Invalid, oneOf, phoneList, slug, text } from './forms.js';
 import { kampalaToday } from '#lib/build/week.js';
 import { withPhones } from '#lib/phones.js';
+import { locate, pinWrite, readPin, zoneByHand, type ZoneState } from './pins.js';
 
 /** The area vocabulary, for the resolver in #lib/place and the areas picker. */
 export const areaVocabulary = () =>
@@ -38,6 +39,18 @@ export interface NewVenue {
 	zoneName?: string | null;
 	phones?: string[];
 	whatsapp?: boolean;
+	pin?: Pin | null; //  where it is: the zone comes from this, unless zoneName is set by hand
+}
+
+export type Pin = { lat: number; lng: number; source: 'MANUAL' | 'WHATSAPP' | 'GOOGLE' };
+
+/** The Pin field as typed: a Maps link, Plus Code or "lat, lng"; empty is no pin. */
+export async function pinFrom(f: FormData, name: string): Promise<Pin | null> {
+	const raw = text(f, name);
+	if (!raw) return null;
+	const p = await readPin(raw);
+	if (!p.ok) throw new Invalid(`Pin: ${p.error}`);
+	return { lat: p.lat, lng: p.lng, source: 'MANUAL' };
 }
 
 /**
@@ -85,16 +98,23 @@ export async function createVenue(db: Tx, v: NewVenue) {
 		id = base;
 		for (let n = 2; await db.venue.findUnique({ where: { id } }); n++) id = `${base}-${n}`;
 	}
-	return db.venue.create({ data: { ...venueRow(id, { ...v, name }), zoneName: await checkZone(db, v.zoneName ?? null) } });
+	// A pin decides the zone; a zone picked as well is YSM's, kept against the pin if they differ.
+	const hand = v.zoneName || null;
+	const placed = v.pin
+		? { ...(await pinWrite({ zoneName: null, zoneSource: null, nearLine: [] }, v.pin)), ...(hand ? zoneByHand(hand, await locate(v.pin.lat, v.pin.lng)) : {}) }
+		: {};
+	const data = { ...venueRow(id, { ...v, name }), ...placed };
+	return db.venue.create({ data: { ...data, zoneName: await checkZone(db, data.zoneName ?? null) } });
 }
 
 /** createVenue from the venue list's blank row. */
-export const createVenueFrom = (f: FormData) =>
+export const createVenueFrom = async (f: FormData) =>
 	createVenue(prisma, {
 		name: text(f, 'name') ?? '',
 		id: text(f, 'id'),
 		location: text(f, 'location'),
 		zoneName: text(f, 'zoneName'),
+		pin: await pinFrom(f, 'pin'),
 		phones: phoneList(f, 'phone'),
 		whatsapp: f.get('whatsapp') === 'on' || f.get('whatsapp') === 'true'
 	});
@@ -134,15 +154,32 @@ export async function saveVenue(f: FormData) {
 		name?: string;
 		location?: string | null;
 		areas?: string[];
-	} = {};
+	} & Partial<Awaited<ReturnType<typeof pinWrite>>> = {};
 	// One field, any number of numbers: "0773814441 / 0703944142" pasted from a bio.
 	if (f.has('phone')) Object.assign(data, await numbersUpdate(id, phoneList(f, 'phone')));
 	if (f.has('whatsapp')) data.whatsapp = f.get('whatsapp') === 'on' || f.get('whatsapp') === 'true';
 	if (f.has('contactName')) data.contactName = text(f, 'contactName');
 	if (f.has('contactRole')) data.contactRole = oneOf(ContactRole, text(f, 'contactRole'), 'role');
-	if (f.has('zoneName')) {
-		const current = await prisma.venue.findUnique({ where: { id }, select: { zoneName: true } });
-		data.zoneName = await checkZone(prisma, text(f, 'zoneName'), current?.zoneName ?? null);
+	if (f.has('zoneName') || f.has('pin')) {
+		const current = await prisma.venue.findUnique({ where: { id }, select: { zoneName: true, zoneSource: true, nearLine: true, lat: true, lng: true } });
+		if (!current) throw new Invalid('That venue is no longer in the register.');
+		const state: ZoneState = { zoneName: current.zoneName, zoneSource: current.zoneSource, nearLine: current.nearLine };
+		// The pin first: a changed pin recomputes parish, district and (unless set by hand) the zone.
+		let pin = current.lat != null && current.lng != null ? { lat: current.lat, lng: current.lng } : null;
+		if (f.has('pin')) {
+			const typed = await pinFrom(f, 'pin');
+			const same = typed && pin && Math.abs(typed.lat - pin.lat) < 1e-7 && Math.abs(typed.lng - pin.lng) < 1e-7;
+			if (!same && (typed || pin)) {
+				Object.assign(data, await pinWrite(state, typed));
+				pin = typed;
+			}
+		}
+		// Then the zone, only if it was chosen by hand: the form always sends the select,
+		// and an untouched select is not a choice. zonePicked says it was, even when the
+		// pick is the zone already set (near the line: "yes, KOLOLO").
+		const hand = f.has('zoneName') ? text(f, 'zoneName') : current.zoneName;
+		if (hand !== current.zoneName || (f.has('zoneName') && f.get('zonePicked') === '1')) Object.assign(data, zoneByHand(hand, pin ? await locate(pin.lat, pin.lng) : null));
+		if ('zoneName' in data) data.zoneName = await checkZone(prisma, data.zoneName ?? null, current.zoneName);
 	}
 	if (f.has('name')) {
 		const name = text(f, 'name');
@@ -165,7 +202,7 @@ export async function saveVenue(f: FormData) {
 
 	const saved = await prisma.venue.findUniqueOrThrow({
 		where: { id },
-		select: { name: true, location: true, areas: true, phones: true, verifiedPhone: true, whatsapp: true, contactName: true, contactRole: true, zoneName: true, phoneVerifiedAt: true, updatedAt: true }
+		select: { name: true, location: true, areas: true, phones: true, verifiedPhone: true, whatsapp: true, contactName: true, contactRole: true, zoneName: true, zoneSource: true, nearLine: true, lat: true, lng: true, phoneVerifiedAt: true, updatedAt: true }
 	});
 	return { id, ...saved, phoneVerifiedAt: saved.phoneVerifiedAt?.toISOString() ?? null, updatedAt: saved.updatedAt.toISOString() };
 }

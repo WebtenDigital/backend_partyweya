@@ -13,7 +13,7 @@
 
 	let { data }: PageProps = $props();
 
-	type Filter = 'no-number' | 'unverified' | 'no-zone' | 'all';
+	type Filter = 'no-number' | 'unverified' | 'no-zone' | 'near-line' | 'no-pin' | 'all';
 	type Row = {
 		id: string;
 		name: string;
@@ -23,6 +23,8 @@
 		dials: string | null; // the number a call dials — what the WhatsApp flag is about
 		whatsapp: boolean;
 		zoneName: string;
+		nearLine: string[]; // the pin is near a zone line: YSM picks from these
+		pinned: boolean;
 		verifiedAt: string | null;
 		updatedAt: string;
 		status: 'idle' | 'saving' | 'saved' | 'error';
@@ -41,6 +43,8 @@
 			dials: dialNumber(v),
 			whatsapp: v.whatsapp,
 			zoneName: v.zoneName ?? '',
+			nearLine: v.nearLine,
+			pinned: v.lat != null,
 			verifiedAt: v.phoneVerifiedAt,
 			updatedAt: v.updatedAt,
 			status: 'idle',
@@ -56,7 +60,17 @@
 	let kept = $state(new Set<string>());
 
 	const inFilter = (r: Row, f: Filter) =>
-		f === 'no-number' ? !r.saved : f === 'unverified' ? !!r.saved && !r.verifiedAt : f === 'no-zone' ? !r.zoneName : true;
+		f === 'no-number'
+			? !r.saved
+			: f === 'unverified'
+				? !!r.saved && !r.verifiedAt
+				: f === 'no-zone'
+					? !r.zoneName
+					: f === 'near-line'
+						? r.nearLine.length > 0
+						: f === 'no-pin'
+							? !r.pinned
+							: true;
 
 	const visible = $derived(
 		rows
@@ -71,6 +85,8 @@
 		'no-number': rows.filter((r) => inFilter(r, 'no-number')).length,
 		unverified: rows.filter((r) => inFilter(r, 'unverified')).length,
 		'no-zone': rows.filter((r) => inFilter(r, 'no-zone')).length,
+		'near-line': rows.filter((r) => inFilter(r, 'near-line')).length,
+		'no-pin': rows.filter((r) => inFilter(r, 'no-pin')).length,
 		all: rows.length
 	});
 	const withNumber = $derived(rows.filter((r) => r.saved).length);
@@ -115,7 +131,7 @@
 		kept = new Set(kept);
 		return async ({ result }: { result: { type: string; data?: Record<string, unknown> } }) => {
 			if (result.type === 'success' && result.data?.saved) {
-				const s = result.data.saved as { phones: string[]; verifiedPhone: string | null; whatsapp: boolean; zoneName: string | null; phoneVerifiedAt: string | null; updatedAt: string };
+				const s = result.data.saved as { phones: string[]; verifiedPhone: string | null; whatsapp: boolean; zoneName: string | null; nearLine: string[]; lat: number | null; phoneVerifiedAt: string | null; updatedAt: string };
 				const typed = r.phone.trim();
 				r.saved = showPhones(s.phones) || null;
 				r.dials = dialNumber(s);
@@ -123,6 +139,8 @@
 				if (typed === sent) r.phone = r.saved ?? '';
 				r.whatsapp = s.whatsapp;
 				r.zoneName = s.zoneName ?? '';
+				r.nearLine = s.nearLine;
+				r.pinned = s.lat != null;
 				r.verifiedAt = s.phoneVerifiedAt;
 				r.updatedAt = s.updatedAt;
 				r.status = 'saved';
@@ -212,7 +230,7 @@
 		return async ({ result }: { result: { type: string; data?: Record<string, unknown> } }) => {
 			creating = false;
 			if (result.type === 'success' && result.data?.created) {
-				const v = result.data.created as { id: string; name: string; location: string | null; zoneName: string | null; phones: string[]; verifiedPhone: string | null; whatsapp: boolean; phoneVerifiedAt: string | null; updatedAt: string };
+				const v = result.data.created as { id: string; name: string; location: string | null; zoneName: string | null; nearLine: string[]; lat: number | null; phones: string[]; verifiedPhone: string | null; whatsapp: boolean; phoneVerifiedAt: string | null; updatedAt: string };
 				rows.push({
 					id: v.id,
 					name: v.name,
@@ -222,6 +240,8 @@
 					dials: dialNumber(v),
 					whatsapp: v.whatsapp,
 					zoneName: v.zoneName ?? '',
+					nearLine: v.nearLine,
+					pinned: v.lat != null,
 					verifiedAt: v.phoneVerifiedAt,
 					updatedAt: v.updatedAt,
 					status: 'idle',
@@ -240,6 +260,8 @@
 		['no-number', 'No number'],
 		['unverified', 'Unverified'],
 		['no-zone', 'No zone'],
+		['near-line', 'Near a line'],
+		['no-pin', 'No pin'],
 		['all', 'All']
 	];
 </script>
@@ -416,7 +438,11 @@
 						<option value="">NO ZONE</option>
 						{#each data.zones as z (z.name)}<option value={z.name}>{z.name}</option>{/each}
 					</select>
-					<span class="col-span-2 truncate text-xs text-dim md:col-span-1" title={r.location}>{r.location ?? '—'}</span>
+					{#if r.nearLine.length}
+						<span class="col-span-2 truncate text-xs text-social md:col-span-1" title="The pin is near a zone line: pick the zone">near the line: {r.nearLine.join(' or ')}</span>
+					{:else}
+						<span class="col-span-2 truncate text-xs text-dim md:col-span-1" title={r.location}>{r.location ?? '—'}</span>
+					{/if}
 					<input
 						name="phone"
 						type="tel"

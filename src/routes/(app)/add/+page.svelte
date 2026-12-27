@@ -14,6 +14,7 @@
 	import type { Source } from '#lib/server/prisma.js';
 	import OrganiserPicker from '#lib/components/OrganiserPicker.svelte';
 	import { OFF_REASON_MAX, OFF_SAID_BY, OFF_SOURCE_OF, type OffSaidBy } from '#lib/build/off.js';
+	import PinField from '#lib/components/PinField.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -29,6 +30,7 @@
 	let query = $state('');
 	let adding = $state(false);
 	let newName = $state('');
+	let newPin = $state(''); // the new venue's pin: its zone comes from this
 	// 2 · what
 	let eventName = $state('');
 	let category = $state('');
@@ -274,14 +276,15 @@
 					<div class="grid gap-3 sm:grid-cols-2">
 						<label class="field sm:col-span-2"><span>Venue name, as it brands itself</span><input name="new_name" class="input" bind:value={newName} /></label>
 						<label class="field"><span>Location — directions a punter would give</span><input name="new_location" class="input" /></label>
-						<label class="field"><span>Zone</span>
+						<label class="field"><span>Zone {#if newPin.trim()}<span class="font-normal normal-case text-dim">— leave it: the pin sets it. A zone picked here is kept against the pin.</span>{/if}</span>
 							<select name="new_zone" class="input">
-								<option value="">not placed yet</option>
+								<option value="">{newPin.trim() ? 'from the pin' : 'not placed yet'}</option>
 								{#each data.zones as z (z.name)}<option value={z.name}>{z.name} · {z.division}</option>{/each}
 							</select>
 						</label>
+						<div class="sm:col-span-2"><PinField name="new_pin" bind:value={newPin} /></div>
 					</div>
-					<button type="button" class="text-xs text-chill" onclick={() => ((adding = false), (newName = ''))}>search the register instead</button>
+					<button type="button" class="text-xs text-chill" onclick={() => ((adding = false), (newName = ''), (newPin = ''))}>search the register instead</button>
 				{:else}
 					<input class="input" placeholder="Search {data.venues.length} venues" bind:value={query} />
 					{#if matches.length}

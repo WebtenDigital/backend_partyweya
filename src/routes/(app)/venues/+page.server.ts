@@ -9,6 +9,8 @@ const rowFields = {
 	name: true,
 	location: true,
 	zoneName: true,
+	nearLine: true,
+	lat: true,
 	phones: true,
 	verifiedPhone: true,
 	whatsapp: true,
@@ -55,8 +57,8 @@ export const actions: Actions = {
 	// The blank row: a venue with no night yet, which is a Tier C lead.
 	create: async ({ request }) => {
 		try {
-			const { id, name, location, zoneName, phones, verifiedPhone, whatsapp, phoneVerifiedAt, updatedAt } = await createVenueFrom(await request.formData());
-			return { created: asRow({ id, name, location, zoneName, phones, verifiedPhone, whatsapp, phoneVerifiedAt, updatedAt }) };
+			const { id, name, location, zoneName, nearLine, lat, phones, verifiedPhone, whatsapp, phoneVerifiedAt, updatedAt } = await createVenueFrom(await request.formData());
+			return { created: asRow({ id, name, location, zoneName, nearLine, lat, phones, verifiedPhone, whatsapp, phoneVerifiedAt, updatedAt }) };
 		} catch (e) {
 			return failed(e);
 		}

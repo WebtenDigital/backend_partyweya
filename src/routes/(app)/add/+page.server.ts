@@ -11,7 +11,7 @@ import { actChoice, nextTurns, offEveryWeek, ruleActs, type ActMode } from '#lib
 import { noteClashes } from '#lib/server/clashes.js';
 import { cancelDate, ruleProvenance, provenance as provenanceOf, saveDated } from '#lib/server/settle.js';
 import { offWord } from '#lib/build/off.js';
-import { createVenue } from '#lib/server/venues.js';
+import { createVenue, pinFrom } from '#lib/server/venues.js';
 import type { Source } from '#lib/server/prisma.js';
 import { asDate, kampalaDate } from '#lib/server/register.js';
 import { PROVENANCE, REPEATS, STANDING_REPEATS, firstRun, isoDay, mondayOf, standingRule, type Repeat } from '#lib/build/add.js';
@@ -92,6 +92,8 @@ export const actions: Actions = {
 			const confirmed = prov?.confirms ?? false;
 
 
+			// A new venue's pin, read before the transaction: a short link has to be followed first.
+			const newPin = text(f, 'venueId') ? null : await pinFrom(f, 'new_pin');
 			landing = await prisma.$transaction(async (tx) => {
 				// 1 · where
 				let venueId = text(f, 'venueId');
@@ -100,7 +102,7 @@ export const actions: Actions = {
 				} else {
 					const name = text(f, 'new_name');
 					if (!name) throw new Invalid('Pick the venue, or add it — nothing can be saved without one.');
-					venueId = (await createVenue(tx, { name, location: text(f, 'new_location'), zoneName: text(f, 'new_zone') })).id;
+					venueId = (await createVenue(tx, { name, location: text(f, 'new_location'), zoneName: text(f, 'new_zone'), pin: newPin })).id;
 				}
 				if (prov?.key === 'attended') {
 					await tx.venue.update({ where: { id: venueId }, data: { lastAttended: now } });
