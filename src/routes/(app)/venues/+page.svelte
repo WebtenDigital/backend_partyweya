@@ -13,7 +13,7 @@
 
 	let { data }: PageProps = $props();
 
-	type Filter = 'no-number' | 'unverified' | 'no-zone' | 'near-line' | 'no-pin' | 'all';
+	type Filter = 'no-number' | 'unverified' | 'no-zone' | 'near-line' | 'pin-disagrees' | 'no-pin' | 'all';
 	type Row = {
 		id: string;
 		name: string;
@@ -25,6 +25,7 @@
 		zoneName: string;
 		nearLine: string[]; // the pin is near a zone line: YSM picks from these
 		pinned: boolean;
+		pinSays: { to: string | null } | null; // a legacy zone the pin disagrees with: what the pin says
 		verifiedAt: string | null;
 		updatedAt: string;
 		status: 'idle' | 'saving' | 'saved' | 'error';
@@ -45,6 +46,7 @@
 			zoneName: v.zoneName ?? '',
 			nearLine: v.nearLine,
 			pinned: v.lat != null,
+			pinSays: v.pinSays,
 			verifiedAt: v.phoneVerifiedAt,
 			updatedAt: v.updatedAt,
 			status: 'idle',
@@ -68,6 +70,8 @@
 					? !r.zoneName
 					: f === 'near-line'
 						? r.nearLine.length > 0
+						: f === 'pin-disagrees'
+							? !!r.pinSays
 						: f === 'no-pin'
 							? !r.pinned
 							: true;
@@ -86,10 +90,33 @@
 		unverified: rows.filter((r) => inFilter(r, 'unverified')).length,
 		'no-zone': rows.filter((r) => inFilter(r, 'no-zone')).length,
 		'near-line': rows.filter((r) => inFilter(r, 'near-line')).length,
+		'pin-disagrees': rows.filter((r) => inFilter(r, 'pin-disagrees')).length,
 		'no-pin': rows.filter((r) => inFilter(r, 'no-pin')).length,
 		all: rows.length
 	});
 	const withNumber = $derived(rows.filter((r) => r.saved).length);
+
+	// "Accept the pin's zone for all": the disagreeing rows on screen that have a zone to take.
+	const acceptable = $derived(visible.filter((r) => r.pinSays?.to));
+	let accepting = $state(false);
+	let acceptNote = $state<string | null>(null);
+	const submitAccept = () => {
+		accepting = true;
+		acceptNote = null;
+		return async ({ result }: { result: { type: string; data?: Record<string, unknown> } }) => {
+			accepting = false;
+			if (result.type === 'success' && result.data?.accepted) {
+				const done = result.data.accepted as { id: string; zoneName: string | null; updatedAt: string }[];
+				for (const d of done) {
+					const r = rows.find((x) => x.id === d.id);
+					if (r) ((r.zoneName = d.zoneName ?? ''), (r.updatedAt = d.updatedAt), (r.pinSays = null), kept.add(r.id));
+				}
+				kept = new Set(kept);
+				const skipped = result.data.skipped as number;
+				acceptNote = `Accepted ${done.length}${skipped ? ` · ${skipped} changed since the page loaded — reload to see them` : ''}`;
+			} else acceptNote = `Failed: ${(result.data?.error as string) ?? 'nothing was written.'}`;
+		};
+	};
 
 	function setFilter(f: Filter) {
 		filter = f;
@@ -141,6 +168,7 @@
 				r.zoneName = s.zoneName ?? '';
 				r.nearLine = s.nearLine;
 				r.pinned = s.lat != null;
+				if (r.pinSays && s.zoneName === r.pinSays.to) r.pinSays = null;
 				r.verifiedAt = s.phoneVerifiedAt;
 				r.updatedAt = s.updatedAt;
 				r.status = 'saved';
@@ -242,6 +270,7 @@
 					zoneName: v.zoneName ?? '',
 					nearLine: v.nearLine,
 					pinned: v.lat != null,
+					pinSays: null,
 					verifiedAt: v.phoneVerifiedAt,
 					updatedAt: v.updatedAt,
 					status: 'idle',
@@ -261,6 +290,7 @@
 		['unverified', 'Unverified'],
 		['no-zone', 'No zone'],
 		['near-line', 'Near a line'],
+		['pin-disagrees', 'Pin disagrees'],
 		['no-pin', 'No pin'],
 		['all', 'All']
 	];
@@ -303,6 +333,13 @@
 					{label} <span class="font-mono text-xs text-dim">{counts[key]}</span>
 				</button>
 			{/each}
+			{#if filter === 'pin-disagrees' && acceptable.length}
+				<form method="POST" action="?/acceptPins" use:enhance={submitAccept}>
+					{#each acceptable as r (r.id)}<input type="hidden" name="seen" value="{r.id}|{r.pinSays!.to}" />{/each}
+					<button class="btn-primary h-11" disabled={accepting}>{accepting ? 'Accepting…' : `Accept the pin’s zone for all (${acceptable.length})`}</button>
+				</form>
+			{/if}
+			{#if acceptNote}<span class="text-sm {acceptNote.startsWith('Failed') ? 'text-energy' : 'text-vetted'}">{acceptNote}</span>{/if}
 			<button type="button" class="btn h-11" onclick={startAdding}>+ Add venue</button>
 			<input class="input h-11 w-56" placeholder="Search names" bind:value={search} oninput={() => (kept = new Set())} />
 			<label class="ml-auto flex items-center gap-2 text-sm text-dim">
@@ -438,7 +475,14 @@
 						<option value="">NO ZONE</option>
 						{#each data.zones as z (z.name)}<option value={z.name}>{z.name}</option>{/each}
 					</select>
-					{#if r.nearLine.length}
+					{#if r.pinSays}
+						<span class="col-span-2 flex items-center gap-2 truncate text-xs text-social md:col-span-1">
+							{#if r.pinSays.to}
+								pin says {r.pinSays.to}
+								<button type="button" class="btn h-8 px-2 text-xs" onclick={async () => ((r.zoneName = r.pinSays!.to!), await tick(), save(r))}>Use {r.pinSays.to}</button>
+							{:else}pin is outside every district — check it{/if}
+						</span>
+					{:else if r.nearLine.length}
 						<span class="col-span-2 truncate text-xs text-social md:col-span-1" title="The pin is near a zone line: pick the zone">near the line: {r.nearLine.join(' or ')}</span>
 					{:else}
 						<span class="col-span-2 truncate text-xs text-dim md:col-span-1" title={r.location}>{r.location ?? '—'}</span>

@@ -51,6 +51,8 @@ export const load: PageServerLoad = async ({ params }) => {
 			zoneSource: v.zoneSource,
 			nearLine: v.nearLine,
 			pinZone: at?.zone ?? null,
+			// A legacy zone (typed before the pin) that the pin, clear of every line, disagrees with.
+			pinDisagrees: !!at && v.zoneSource === null && v.nearLine.length === 0 && at.candidates.length <= 1 && at.zone !== v.zone?.name,
 			phones: v.phones,
 			phone: dialNumber(v), // the number a call dials, and the one WhatsApp is about
 			whatsapp: v.whatsapp,

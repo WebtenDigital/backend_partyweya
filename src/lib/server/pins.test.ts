@@ -53,13 +53,21 @@ const where = (zone: string | null, ...others: string[]): Located => ({
 });
 const state = (zoneName: string | null, zoneSource: ZoneState['zoneSource'] = null, nearLine: string[] = []): ZoneState => ({ zoneName, zoneSource, nearLine });
 
-test('a pin clear of every line sets the zone, unless it was set by hand', () => {
+test('a pin clear of every line sets the zone; a COMPUTED zone follows the pin', () => {
 	assert.deepEqual(zoneForPin(state(null), where('KOLOLO')), state('KOLOLO', 'COMPUTED'));
-	assert.deepEqual(zoneForPin(state('CBD', 'COMPUTED'), where('KOLOLO')), state('KOLOLO', 'COMPUTED'), 'a computed zone follows the pin');
-	// A zone typed before the pin: kept as OVERRIDE when it disagrees, taken as the pin's when it agrees.
-	assert.deepEqual(zoneForPin(state('MULAGO–MAKERERE'), where('KOLOLO')), state('MULAGO–MAKERERE', 'OVERRIDE'));
-	assert.deepEqual(zoneForPin(state('KOLOLO'), where('KOLOLO')), state('KOLOLO', 'COMPUTED'));
-	// An override is never overwritten; it stops being one only when the pin comes round to it.
+	assert.deepEqual(zoneForPin(state('CBD', 'COMPUTED'), where('KOLOLO')), state('KOLOLO', 'COMPUTED'));
+});
+
+test('a LEGACY zone (typed before the pin): COMPUTED when the pin agrees, kept and listed when it doesn’t', () => {
+	// Agrees: the zone stays, now the pin's.
+	assert.deepEqual(zoneForPin(state('KIRA'), where('KIRA')), state('KIRA', 'COMPUTED'));
+	// Disagrees (a Najjera venue still on KYANJA): nothing changes yet, and it is not an override.
+	assert.deepEqual(zoneForPin(state('KYANJA'), where('KIRA')), state('KYANJA', null));
+	// Accepting the pin's zone is the pin's zone, picked: COMPUTED.
+	assert.deepEqual(zoneByHand('KIRA', where('KIRA')), state('KIRA', 'COMPUTED'));
+});
+
+test('an OVERRIDE is YSM’s against the pin: never overwritten, until the pin comes round to it', () => {
 	assert.deepEqual(zoneForPin(state('MULAGO–MAKERERE', 'OVERRIDE'), where('KOLOLO')), state('MULAGO–MAKERERE', 'OVERRIDE'));
 	assert.deepEqual(zoneForPin(state('KOLOLO', 'OVERRIDE'), where('KOLOLO')), state('KOLOLO', 'COMPUTED'));
 });
@@ -68,8 +76,9 @@ test('near the line: no zone is assigned, the venue is flagged with both', () =>
 	const near = where('KOLOLO', 'MULAGO–MAKERERE');
 	assert.deepEqual(zoneForPin(state(null), near), state(null, null, ['KOLOLO', 'MULAGO–MAKERERE']));
 	assert.deepEqual(zoneForPin(state('KOLOLO', 'COMPUTED'), near), state(null, null, ['KOLOLO', 'MULAGO–MAKERERE']), 'a computed zone is cleared, not kept');
-	// A zone typed before the pin is kept, but flagged: nobody chose it with the pin in view.
+	// A legacy zone is kept, but flagged: nobody chose it with the pin in view. His pick then is OVERRIDE.
 	assert.deepEqual(zoneForPin(state('KOLOLO'), near), state('KOLOLO', null, ['KOLOLO', 'MULAGO–MAKERERE']));
+	assert.deepEqual(zoneByHand('KOLOLO', near), state('KOLOLO', 'OVERRIDE'));
 });
 
 test('YSM’s pick near a line is never recomputed away; a new pin re-flags only if it disagrees', () => {

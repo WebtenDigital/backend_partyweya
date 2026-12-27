@@ -5,8 +5,12 @@
 //   · the pin is inside one zone, clear of every line → that zone, COMPUTED;
 //   · within NEAR_LINE_M of a zone line (a line to UPCOUNTRY counts) → no zone
 //     is assigned; the venue is "near the line" and YSM picks (OVERRIDE);
-//   · a zone set by hand that disagrees with the pin is kept, as OVERRIDE, and
-//     never overwritten — the venue page shows both;
+//   · a zone YSM sets against the pin (after it has one) is OVERRIDE, and never
+//     overwritten — the venue page shows both;
+//   · a LEGACY zone — typed before the venue had a pin, under the old scheme
+//     (zoneSource null) — becomes COMPUTED when the pin agrees; when it doesn't,
+//     it stays as it is and the venue goes on the "Pin disagrees" list, where
+//     YSM accepts the pin's zone (one venue, or all of them);
 //   · a pin outside every district places nothing: the venue keeps what it had,
 //     and goes on YSM's list.
 //
@@ -85,29 +89,34 @@ export async function locate(lat: number, lng: number): Promise<Located> {
 export type ZoneSource = 'COMPUTED' | 'OVERRIDE';
 export interface ZoneState {
 	zoneName: string | null;
-	zoneSource: ZoneSource | null; // null = no pin, or a zone typed before the pin came
+	// null = LEGACY: a zone with no pin behind it, typed under the old scheme (or no zone).
+	// OVERRIDE only ever means a zone YSM chose against the pin, after it had one.
+	zoneSource: ZoneSource | null;
 	nearLine: string[];
 }
 
 const isNear = (at: Located) => at.candidates.length > 1;
 
 /**
- * The zone after a new pin. A hand-set zone (OVERRIDE, or one typed before the
- * venue had a pin) is never changed here — at most it is flagged. A COMPUTED
- * zone follows the pin, except near a line, where it is cleared for YSM.
+ * The zone after a new pin. An OVERRIDE is never changed here — at most it is
+ * flagged. A LEGACY zone is never changed either: it becomes COMPUTED when the
+ * pin agrees, and otherwise waits on the "Pin disagrees" list. A COMPUTED zone
+ * follows the pin, except near a line, where it is cleared for YSM.
  */
 export function zoneForPin(cur: ZoneState, at: Located): ZoneState {
-	const byHand = cur.zoneSource === 'OVERRIDE' || (cur.zoneSource === null && cur.zoneName !== null);
+	const override = cur.zoneSource === 'OVERRIDE';
+	const legacy = cur.zoneSource === null && cur.zoneName !== null;
 	if (!at.zone) {
-		// Off the map: nothing to compute from. Keep a hand zone; drop a computed one.
-		return byHand ? { ...cur, nearLine: [] } : { zoneName: null, zoneSource: null, nearLine: [] };
+		// Off the map: nothing to compute from. Keep what YSM or the old scheme set; drop a computed one.
+		return override || legacy ? { ...cur, nearLine: [] } : { zoneName: null, zoneSource: null, nearLine: [] };
 	}
 	if (isNear(at)) {
 		// YSM's own pick stands while the pin's zone agrees with it; anything else is his to decide.
-		if (cur.zoneSource === 'OVERRIDE' && cur.zoneName === at.zone) return { ...cur, nearLine: [] };
-		return byHand ? { ...cur, nearLine: at.candidates } : { zoneName: null, zoneSource: null, nearLine: at.candidates };
+		if (override && cur.zoneName === at.zone) return { ...cur, nearLine: [] };
+		return override || legacy ? { ...cur, nearLine: at.candidates } : { zoneName: null, zoneSource: null, nearLine: at.candidates };
 	}
-	if (byHand && cur.zoneName !== at.zone) return { zoneName: cur.zoneName, zoneSource: 'OVERRIDE', nearLine: [] };
+	if (cur.zoneName === at.zone) return { zoneName: at.zone, zoneSource: 'COMPUTED', nearLine: [] };
+	if (override || legacy) return { ...cur, nearLine: [] }; // an override shown beside the pin; a legacy zone on "Pin disagrees"
 	return { zoneName: at.zone, zoneSource: 'COMPUTED', nearLine: [] };
 }
 
@@ -255,4 +264,45 @@ export async function pinWrite(cur: ZoneState, pin: { lat: number; lng: number; 
 	if (!pin) return { lat: null, lng: null, pinSource: null, parish: null, district: null, ...zoneWithoutPin(cur) };
 	const at = await locate(pin.lat, pin.lng);
 	return { lat: pin.lat, lng: pin.lng, pinSource: pin.source, parish: at.parish, district: at.district, ...zoneForPin(cur, at) };
+}
+
+// ── "Pin disagrees": legacy zones the pin says are wrong ─────────────────────
+
+/**
+ * Venues whose legacy zone (typed before the pin) disagrees with a pin that is
+ * clear of every line: the old zone, and the pin's. A pin off the map (outside
+ * every district) is listed too, with no zone to offer.
+ */
+export async function pinDisagreements(db: Tx) {
+	const rows = await db.venue.findMany({
+		where: { lat: { not: null }, zoneSource: null, nearLine: { isEmpty: true } },
+		orderBy: { name: 'asc' },
+		select: { id: true, name: true, zoneName: true, lat: true, lng: true }
+	});
+	const out: { id: string; name: string; from: string | null; to: string | null }[] = [];
+	for (const v of rows) {
+		const at = await locate(v.lat!, v.lng!);
+		if (at.zone !== v.zoneName && !isNear(at)) out.push({ id: v.id, name: v.name, from: v.zoneName, to: at.zone });
+	}
+	return out;
+}
+
+/**
+ * Accept the pin's zone for the venues YSM saw on the list: each [id, zone] pair
+ * is applied only if that venue still disagrees and its pin still says that zone
+ * — so nothing he didn't see is changed. Sets COMPUTED. Returns the ids moved.
+ */
+export async function acceptPinZones(db: Tx, seen: { id: string; to: string }[]) {
+	const now = new Map((await pinDisagreements(db)).map((d) => [d.id, d]));
+	const moved: string[] = [];
+	for (const { id, to } of seen) {
+		const d = now.get(id);
+		if (!d || d.to !== to) continue;
+		const { count } = await db.venue.updateMany({
+			where: { id, zoneSource: null, zoneName: d.from, nearLine: { isEmpty: true } },
+			data: { zoneName: to, zoneSource: 'COMPUTED' }
+		});
+		if (count) moved.push(id);
+	}
+	return moved;
 }

@@ -2,6 +2,7 @@ import { fail } from '@sveltejs/kit';
 import { prisma } from '#lib/server/prisma.js';
 import { failureMessage } from '#lib/server/forms.js';
 import { areaVocabulary, createVenueFrom, saveVenue } from '#lib/server/venues.js';
+import { acceptPinZones, pinDisagreements } from '#lib/server/pins.js';
 import type { Actions, PageServerLoad } from './$types';
 
 const rowFields = {
@@ -26,13 +27,16 @@ const asRow = <V extends RowFields>(v: V) => ({
 });
 
 export const load: PageServerLoad = async () => {
-	const [venues, zones, areas] = await Promise.all([
+	const [venues, zones, areas, disagree] = await Promise.all([
 		prisma.venue.findMany({ orderBy: { name: 'asc' }, select: rowFields }),
 		prisma.zone.findMany({ where: { active: true }, orderBy: { sortOrder: 'asc' } }),
-		areaVocabulary()
+		areaVocabulary(),
+		pinDisagreements(prisma)
 	]);
+	// "Pin disagrees": a legacy zone, and the zone its pin says (null: the pin is off the map).
+	const pinSays = new Map(disagree.map((d) => [d.id, d.to]));
 	return {
-		venues: venues.map(asRow),
+		venues: venues.map((v) => ({ ...asRow(v), pinSays: pinSays.has(v.id) ? { to: pinSays.get(v.id) ?? null } : null })),
 		zones: zones.map((z) => ({ name: z.name, division: z.division })),
 		areas
 	};
@@ -50,6 +54,21 @@ export const actions: Actions = {
 	contact: async ({ request }) => {
 		try {
 			return { saved: await saveVenue(await request.formData()) };
+		} catch (e) {
+			return failed(e);
+		}
+	},
+	// "Accept the pin's zone for all": only the venues the page showed, each only if
+	// its pin still says the zone shown (pins.ts acceptPinZones).
+	acceptPins: async ({ request }) => {
+		try {
+			const seen = (await request.formData()).getAll('seen').map((s) => {
+				const [id, to] = String(s).split('|');
+				return { id, to };
+			});
+			const moved = await acceptPinZones(prisma, seen);
+			const rows = await prisma.venue.findMany({ where: { id: { in: moved } }, select: { id: true, zoneName: true, updatedAt: true } });
+			return { accepted: rows.map((r) => ({ id: r.id, zoneName: r.zoneName, updatedAt: r.updatedAt.toISOString() })), skipped: seen.length - moved.length };
 		} catch (e) {
 			return failed(e);
 		}

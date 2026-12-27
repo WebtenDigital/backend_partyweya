@@ -5,6 +5,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPrisma, type Tx } from '../src/lib/server/db.ts';
 import { createVenue, saveVenue } from '../src/lib/server/venues.ts';
+import { acceptPinZones, pinDisagreements } from '../src/lib/server/pins.ts';
 import { use, reset, disconnect } from './support/prisma.ts';
 import { guard } from './support/guard.ts';
 
@@ -76,7 +77,7 @@ test('a new venue near a line gets no zone, and is flagged with both', async () 
 	});
 });
 
-test('a zone picked against a clear pin is kept as OVERRIDE; with no pin it is a plain zone', async () => {
+test('a zone picked against a clear pin is kept as OVERRIDE; with no pin it is a legacy zone', async () => {
 	await rolledBack(async (tx) => {
 		const v = await createVenue(tx, { name: 'ZZ Pin Override', pin: KOLOLO, zoneName: 'CBD' });
 		assert.deepEqual([(await pinOf(tx, v.id)).zoneName, (await pinOf(tx, v.id)).zoneSource], ['CBD', 'OVERRIDE']);
@@ -86,21 +87,68 @@ test('a zone picked against a clear pin is kept as OVERRIDE; with no pin it is a
 	});
 });
 
-test('the venue page: a pin on a venue typed before pins keeps its zone as OVERRIDE when they differ', async () => {
+test('a legacy zone the pin agrees with stays, now COMPUTED', async () => {
 	await rolledBack(async (tx) => {
-		const v = await createVenue(tx, { name: 'ZZ Typed', zoneName: 'MULAGO–MAKERERE' });
+		const v = await createVenue(tx, { name: 'ZZ Legacy Agrees', zoneName: 'KOLOLO' });
+		assert.equal((await pinOf(tx, v.id)).zoneSource, null, 'a zone with no pin behind it is legacy');
+		await save(tx, v.id, { pin: '0.329, 32.59', zoneName: 'KOLOLO' });
+		const p = await pinOf(tx, v.id);
+		assert.deepEqual([p.zoneName, p.zoneSource, p.nearLine], ['KOLOLO', 'COMPUTED', []]);
+		assert.deepEqual(await pinDisagreements(tx), []);
+	});
+});
+
+test('a legacy zone the pin disagrees with is not changed, not an override, and goes on "Pin disagrees"', async () => {
+	await rolledBack(async (tx) => {
+		const v = await createVenue(tx, { name: 'ZZ Legacy Disagrees', zoneName: 'MULAGO–MAKERERE' });
 		// The form sends the untouched zone select with the pin: that is not a choice.
 		await save(tx, v.id, { pin: '0.329, 32.59', zoneName: 'MULAGO–MAKERERE' });
 		let p = await pinOf(tx, v.id);
-		assert.deepEqual([p.zoneName, p.zoneSource, p.parish, p.pinSource], ['MULAGO–MAKERERE', 'OVERRIDE', 'KOLOLO II', 'MANUAL']);
-		// "Use KOLOLO": the pin's zone, picked → COMPUTED.
+		assert.deepEqual([p.zoneName, p.zoneSource, p.nearLine, p.parish], ['MULAGO–MAKERERE', null, [], 'KOLOLO II']);
+		assert.deepEqual(await pinDisagreements(tx), [{ id: v.id, name: 'ZZ Legacy Disagrees', from: 'MULAGO–MAKERERE', to: 'KOLOLO' }]);
+		// "Use KOLOLO" on the venue page: the pin's zone, picked → COMPUTED, off the list.
 		await save(tx, v.id, { pin: '0.329, 32.59', zoneName: 'KOLOLO', zonePicked: '1' });
 		p = await pinOf(tx, v.id);
 		assert.deepEqual([p.zoneName, p.zoneSource], ['KOLOLO', 'COMPUTED']);
+		assert.deepEqual(await pinDisagreements(tx), []);
 		// A computed zone follows the pin when it moves.
 		await save(tx, v.id, { pin: CBD, zoneName: 'KOLOLO' });
 		p = await pinOf(tx, v.id);
 		assert.deepEqual([p.zoneName, p.zoneSource], ['CBD', 'COMPUTED']);
+	});
+});
+
+test('keeping the old zone against the pin, by hand, after the pin: that is an OVERRIDE', async () => {
+	await rolledBack(async (tx) => {
+		const v = await createVenue(tx, { name: 'ZZ Legacy Kept', zoneName: 'MULAGO–MAKERERE' });
+		await save(tx, v.id, { pin: '0.329, 32.59', zoneName: 'MULAGO–MAKERERE' });
+		await save(tx, v.id, { pin: '0.329, 32.59', zoneName: 'MULAGO–MAKERERE', zonePicked: '1' });
+		const p = await pinOf(tx, v.id);
+		assert.deepEqual([p.zoneName, p.zoneSource], ['MULAGO–MAKERERE', 'OVERRIDE']);
+		assert.deepEqual(await pinDisagreements(tx), [], 'an override is not on the list');
+	});
+});
+
+test('"Accept the pin’s zone for all" moves only the venues shown, whose pin still says the zone shown', async () => {
+	await rolledBack(async (tx) => {
+		const a = await createVenue(tx, { name: 'ZZ Bulk A', zoneName: 'MULAGO–MAKERERE' });
+		const b = await createVenue(tx, { name: 'ZZ Bulk B', zoneName: 'KAWEMPE' });
+		const c = await createVenue(tx, { name: 'ZZ Bulk C', zoneName: 'KOLOLO' });
+		const d = await createVenue(tx, { name: 'ZZ Bulk D', zoneName: 'KOLOLO' });
+		for (const id of [a.id, b.id]) await save(tx, id, { pin: '0.329, 32.59' }); // KOLOLO
+		await save(tx, c.id, { pin: CBD }); // CBD
+		await save(tx, d.id, { pin: CBD });
+		const listed = await pinDisagreements(tx);
+		assert.deepEqual(listed.map((l) => [l.name, l.from, l.to]), [['ZZ Bulk A', 'MULAGO–MAKERERE', 'KOLOLO'], ['ZZ Bulk B', 'KAWEMPE', 'KOLOLO'], ['ZZ Bulk C', 'KOLOLO', 'CBD'], ['ZZ Bulk D', 'KOLOLO', 'CBD']]);
+		// The page showed A, B and C. Since then C's pin moved; D was never shown.
+		const shown = listed.slice(0, 3).map((l) => ({ id: l.id, to: l.to! }));
+		await save(tx, c.id, { pin: '0.329, 32.59' });
+		const moved = await acceptPinZones(tx, shown);
+		assert.deepEqual(moved.sort(), [a.id, b.id].sort());
+		for (const id of [a.id, b.id]) assert.deepEqual([(await pinOf(tx, id)).zoneName, (await pinOf(tx, id)).zoneSource], ['KOLOLO', 'COMPUTED']);
+		assert.deepEqual([(await pinOf(tx, c.id)).zoneName, (await pinOf(tx, c.id)).zoneSource], ['KOLOLO', 'COMPUTED'], 'C agreed once its pin moved');
+		assert.deepEqual([(await pinOf(tx, d.id)).zoneName, (await pinOf(tx, d.id)).zoneSource], ['KOLOLO', null], 'D untouched');
+		assert.deepEqual((await pinDisagreements(tx)).map((l) => l.name), ['ZZ Bulk D']);
 	});
 });
 

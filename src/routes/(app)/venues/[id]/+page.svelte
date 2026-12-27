@@ -49,6 +49,8 @@
 		if (!pinChanged || !pinPreview) return null;
 		const a = pinPreview.after;
 		if (a.nearLine.length) return a.zoneName ? `Saving keeps ${a.zoneName} and asks you to pick: the pin is near the line.` : 'Saving leaves NO ZONE until you pick: the pin is near the line.';
+		if (a.zoneSource === null && a.zoneName && a.zoneName !== pinPreview.at.zone)
+			return `Saving keeps ${a.zoneName} for now — it was typed before the pin, which says ${pinPreview.at.zone ?? 'nowhere'}. It goes on the Pin disagrees list.`;
 		if (a.zoneSource === 'OVERRIDE') return `Saving keeps ${a.zoneName} (set by hand) — the pin says ${pinPreview.at.zone}.`;
 		if (a.zoneName !== (v.zone ?? null)) return a.zoneName ? `Saving sets the zone to ${a.zoneName}.` : 'Saving leaves the venue with NO ZONE.';
 		return null;
@@ -176,6 +178,11 @@
 					<div class="flex flex-wrap items-center gap-2 rounded-md border border-social/60 bg-social/5 px-3 py-2 text-sm">
 						<span><strong>Near the line:</strong> <span class="font-mono text-xs">{v.nearLine.join(' or ')}</span>{v.zone ? ` · set to ${v.zone}` : ''}. Which is it?</span>
 						{#each v.nearLine as z (z)}<button type="button" class="btn h-9" disabled={placing} onclick={() => pickZone2(z)}>{z}</button>{/each}
+					</div>
+				{:else if !pinChanged && v.pinDisagrees}
+					<div class="flex flex-wrap items-center gap-2 rounded-md border border-social/60 bg-social/5 px-3 py-2 text-sm">
+						<span><strong>Pin disagrees:</strong> <span class="font-mono text-xs">{v.zone ?? 'NO ZONE'}</span> <span class="text-dim">(typed before the pin)</span> → pin says <span class="font-mono text-xs">{v.pinZone ?? 'nowhere: it’s outside every district'}</span></span>
+						{#if v.pinZone}<button type="button" class="btn h-9" disabled={placing} onclick={() => pickZone2(v.pinZone!)}>Use {v.pinZone}</button>{/if}
 					</div>
 				{:else if !pinChanged && v.zoneSource === 'OVERRIDE' && v.pinZone !== v.zone}
 					<p class="flex flex-wrap items-center gap-2 text-sm">
