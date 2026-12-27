@@ -20,7 +20,7 @@
 
 import { shapes, within, near, type Shape } from '#lib/geo/locate.js';
 import type { Tx } from './db.js';
-import { parsePin, fromMapsUrl, type ReadPin } from '#lib/pin.js';
+import { parsePin, fromMapsUrl, PRESS_AND_HOLD, type ReadPin } from '#lib/pin.js';
 
 /** How close to a zone line a pin has to be before YSM decides the zone, not the pin. */
 export const NEAR_LINE_M = 100;
@@ -158,7 +158,7 @@ export async function readPin(raw: string, fetcher: typeof fetch = fetch): Promi
 		const target = inner ? new URL(inner) : u;
 		if (!SHORT.test(target.toString())) {
 			const read = /(^|\.)google\.[a-z.]+$/i.test(target.hostname) ? fromMapsUrl(target) : null;
-			return read ?? { ok: false, error: 'That link opens a place with no coordinates in it. In Google Maps, drop a pin on the place and share that, or copy the coordinates.' };
+			return read ?? { ok: false, error: `That link opens a place with no coordinates in it. In Google Maps, drop a pin on the place and share that, or copy the coordinates. ${PRESS_AND_HOLD}` };
 		}
 		url = target.toString();
 	}

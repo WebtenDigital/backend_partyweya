@@ -2,7 +2,7 @@
 // refused with a reason — never a guess.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePin, decodePlusCode, showPin, mapsLink, placeName } from './pin.ts';
+import { parsePin, decodePlusCode, showPin, mapsLink, embedLink, placeName } from './pin.ts';
 
 const at = (raw: string) => {
 	const p = parsePin(raw);
@@ -61,6 +61,7 @@ test('Google Maps links: the place’s own coordinates first', () => {
 
 test('a link with no coordinates, a non-Google link, and a short link to follow', () => {
 	refused('https://www.google.com/maps/place/Big+Mikes/data=!4m2!3m1!1s0x177dbb', /no coordinates/);
+	refused('https://www.google.com/maps/place/Big+Mikes/data=!4m2!3m1!1s0x177dbb', /Or press and hold on the spot in Google Maps and paste the coordinates\.$/);
 	refused('https://www.openstreetmap.org/#map=17/0.33/32.57', /Only Google Maps links/);
 	assert.deepEqual(parsePin('https://maps.app.goo.gl/AbC123xyz'), { ok: 'follow', url: 'https://maps.app.goo.gl/AbC123xyz' });
 	assert.equal(parsePin('maps.app.goo.gl/AbC123xyz').ok, 'follow');
@@ -72,6 +73,11 @@ test('a stored pin shown back, and Google’s documented link for it', () => {
 	assert.equal(showPin(0.335979, 32.5788914), '0.335979, 32.5788914');
 	assert.equal(showPin(null, null), '');
 	assert.equal(mapsLink(0.335979, 32.5788914), 'https://www.google.com/maps/search/?api=1&query=0.335979,32.5788914');
+});
+
+test('the Google map under the sketch: our pin, only with a key', () => {
+	assert.equal(embedLink(0.335979, 32.5788914, 'k-1'), 'https://www.google.com/maps/embed/v1/place?key=k-1&q=0.335979,32.5788914&zoom=17');
+	assert.equal(embedLink(0.335979, 32.5788914, ''), null, 'no key → the sketch alone');
 });
 
 test('UBOS names, as people write them', () => {

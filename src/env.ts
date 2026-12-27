@@ -27,6 +27,11 @@ export const variables = defineEnvVars({
 		description: 'The Supabase project URL (https://<ref>.supabase.co) — Storage for inbox media is reached through it',
 		schema: (value: string | undefined) => value?.trim().replace(/\/+$/, '') ?? ''
 	},
+	PUBLIC_GOOGLE_MAPS_EMBED_KEY: {
+		description: 'Google Maps Embed API key (browser key, locked by referrer to the app’s own URLs, Maps Embed API only). Shows a Google map with the pin under the zone sketch. Optional: without it the sketch shows alone.',
+		public: true,
+		schema: (value: string | undefined) => value?.trim() ?? ''
+	},
 	SUPABASE_SECRET_KEY: {
 		description: 'Supabase secret (service-role) key, server only: uploads to and signs links from the private "inbox-media" bucket. Optional: without it inbox media isn’t stored (messages still are).',
 		schema: (value: string | undefined) => value?.trim() ?? ''

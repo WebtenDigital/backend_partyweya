@@ -125,6 +125,16 @@ test('a short Maps link is followed to the coordinates in the long one', async (
 	assert.equal((await readPin('https://maps.app.goo.gl/AbC', redirects({ 'https://maps.app.goo.gl/AbC': consent }))).ok, true);
 });
 
+test('a phone-app "share this place" link has no coordinates: refused, with press-and-hold', async () => {
+	// Found live: maps.app.goo.gl/…?g_st=ic opens a place by name and id only.
+	const share = 'https://maps.app.goo.gl/Qx7?g_st=ic';
+	const place = 'https://www.google.com/maps/place/MAD+Club/data=!4m2!3m1!1s0x177dbb:0x1?utm_source=mstt_1&g_st=ic';
+	const r = (await readPin(share, redirects({ [share]: place }))) as { ok: false; error: string };
+	assert.equal(r.ok, false);
+	assert.match(r.error, /no coordinates/);
+	assert.match(r.error, /Or press and hold on the spot in Google Maps and paste the coordinates\.$/);
+});
+
 test('a short link that leads nowhere, or off Google, or fails, is refused', async () => {
 	assert.match(((await readPin('https://maps.app.goo.gl/X', redirects({}))) as { error: string }).error, /didn’t lead/);
 	assert.match(((await readPin('https://maps.app.goo.gl/X', redirects({ 'https://maps.app.goo.gl/X': 'https://evil.example/maps?q=0.3,32.5' }))) as { error: string }).error, /no coordinates/);

@@ -169,7 +169,7 @@ export function parsePin(raw: string): ParsedPin {
 		}
 		if (SHORT_HOSTS.test(u.hostname)) return { ok: 'follow', url: u.toString() };
 		if (!MAPS_HOST.test(u.hostname)) return { ok: false, error: 'Only Google Maps links are read — or paste the coordinates.' };
-		return fromMapsUrl(u) ?? { ok: false, error: 'This link has no coordinates in it. In Google Maps, drop a pin on the place and share that, or copy the coordinates.' };
+		return fromMapsUrl(u) ?? { ok: false, error: `This link has no coordinates in it. In Google Maps, drop a pin on the place and share that, or copy the coordinates. ${PRESS_AND_HOLD}` };
 	}
 	return pair(s) ?? dms(s) ?? plusCode(s) ?? { ok: false, error: 'That doesn’t read as a Maps link, a Plus Code, or “lat, lng”.' };
 }
@@ -181,8 +181,23 @@ export const placeName = (s: string) =>
 		.replace(/(^|[\s(-])[a-z]/g, (c) => c.toUpperCase())
 		.replace(/\b[ivx]+\b/gi, (r) => r.toUpperCase());
 
+/**
+ * Added to every "no coordinates in this link" error. A "share this place" link
+ * from the Google Maps phone app (maps.app.goo.gl/…?g_st=ic) names the place but
+ * carries no coordinates; a pin dropped by press-and-hold does.
+ */
+export const PRESS_AND_HOLD = 'Or press and hold on the spot in Google Maps and paste the coordinates.';
+
 /** How a stored pin is shown back in the field: plain coordinates. */
 export const showPin = (lat: number | null, lng: number | null) => (lat == null || lng == null ? '' : `${lat}, ${lng}`);
 
 /** Google's own documented Maps URL for a point — no key, opens the app on a phone. */
 export const mapsLink = (lat: number, lng: number) => `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+
+/**
+ * Google's map with our own pin on it (Maps Embed API, place mode: a marker on
+ * the coordinates, whatever source they came from). No key → null, and the
+ * page shows the zone sketch alone. The key is a browser key locked by referrer.
+ */
+export const embedLink = (lat: number, lng: number, key: string) =>
+	key ? `https://www.google.com/maps/embed/v1/place?key=${encodeURIComponent(key)}&q=${lat},${lng}&zoom=17` : null;

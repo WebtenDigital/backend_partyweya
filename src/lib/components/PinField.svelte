@@ -18,7 +18,8 @@
 	// Code or "lat, lng", and see the zone it resolves to — and a sketch of the zone
 	// lines around it — before saving. The server reads it again on save.
 	import { onMount } from 'svelte';
-	import { mapsLink, placeName as title } from '#lib/pin.js';
+	import { PUBLIC_GOOGLE_MAPS_EMBED_KEY } from '$app/env/public';
+	import { embedLink, mapsLink, placeName as title } from '#lib/pin.js';
 
 	let {
 		name,
@@ -53,6 +54,7 @@
 	onMount(() => void (value.trim() && resolve()));
 
 	const near = $derived(preview && preview.at.candidates.length > 1 ? preview.at : null);
+	const embed = $derived(preview ? embedLink(preview.lat, preview.lng, PUBLIC_GOOGLE_MAPS_EMBED_KEY) : null);
 </script>
 
 <div class="field">
@@ -97,5 +99,8 @@
 				<a class="text-xs text-chill underline" href={mapsLink(preview.lat, preview.lng)} target="_blank" rel="noopener noreferrer">{preview.lat}, {preview.lng} · open in Google Maps ↗</a>
 			</div>
 		</div>
+		{#if embed}
+			<iframe title="Google map of the pin" src={embed} class="h-64 w-full max-w-xl rounded-md border border-line" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+		{/if}
 	{/if}
 </div>
