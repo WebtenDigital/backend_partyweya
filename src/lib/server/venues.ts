@@ -18,8 +18,16 @@ import { withPhones } from '#lib/phones.js';
 export const areaVocabulary = () =>
 	prisma.areaZone.findMany({ orderBy: { area: 'asc' }, select: { area: true, zoneName: true } });
 
-async function checkZone(db: Tx, zone: string | null) {
-	if (zone && !(await db.zone.findUnique({ where: { name: zone } }))) throw new Invalid(`${zone} isn’t a zone.`);
+/**
+ * A zone a venue can be put in: one that exists and is active. A retired zone
+ * (KIRA–BULINDO) can't be set; a venue that already has it keeps it, so saving
+ * its other fields doesn't fail.
+ */
+export async function checkZone(db: Tx, zone: string | null, current: string | null = null) {
+	if (!zone) return zone;
+	const z = await db.zone.findUnique({ where: { name: zone }, select: { active: true } });
+	if (!z) throw new Invalid(`${zone} isn’t a zone.`);
+	if (!z.active && zone !== current) throw new Invalid(`${zone} is retired — pick another zone.`);
 	return zone;
 }
 
@@ -132,7 +140,10 @@ export async function saveVenue(f: FormData) {
 	if (f.has('whatsapp')) data.whatsapp = f.get('whatsapp') === 'on' || f.get('whatsapp') === 'true';
 	if (f.has('contactName')) data.contactName = text(f, 'contactName');
 	if (f.has('contactRole')) data.contactRole = oneOf(ContactRole, text(f, 'contactRole'), 'role');
-	if (f.has('zoneName')) data.zoneName = await checkZone(prisma, text(f, 'zoneName'));
+	if (f.has('zoneName')) {
+		const current = await prisma.venue.findUnique({ where: { id }, select: { zoneName: true } });
+		data.zoneName = await checkZone(prisma, text(f, 'zoneName'), current?.zoneName ?? null);
+	}
 	if (f.has('name')) {
 		const name = text(f, 'name');
 		if (!name) throw new Invalid('The venue needs a name.');
