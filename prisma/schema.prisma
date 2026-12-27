@@ -786,7 +786,7 @@ model InboxMessage {
   raw              Json //                 the whole event, as Telnyx sent it
   reviewedAt       DateTime?
   reviewNote       String?
-  command          String? //              "review" | "apply": a command from REVIEW_PHONE, not a message to read — never makes anyone due, never a flyer or a lead
+  command          String? //              "review" | "apply" | "go" | "answer": a command from REVIEW_PHONE, not a message to read — never makes anyone due, never a flyer or a lead
   media            InboxMedia? //          the stored image / document, if it was one (stage 1c)
   createdAt        DateTime       @default(now())
 
@@ -865,6 +865,7 @@ enum SettleAction {
   EVIDENCE // a flyer attached to a night already on file: nothing written to the register
   SKIP //     a flyer not listed ("past date"): no night — the one action with none
   OFFER //    an offer a sender named, added to the night — not an Apply of their block
+  CALL //     put on Wednesday's call (its callNote) from the WhatsApp review: the night itself unchanged
 }
 
 model InboxSettlement {
@@ -1019,8 +1020,33 @@ model InboxReadBatch {
   error      String? //              the batch itself failed
   appliedAt  DateTime? //            a WhatsApp review's [Apply plain confirms] was taken: set once, so a second tap applies nothing
   runs       InboxSuggestionRun[]
+  steps      InboxReviewStep[]
 
   @@index([week, startedAt])
+}
+
+// The WhatsApp review, step 2 ([Go through them]): each message the review
+// sent that asks for a tap — a sender, one suggestion, a follow-up question —
+// and the tap that answered it. A button's id names its step, so a second tap
+// finds it answered and writes nothing; the batch says whether it's out of date.
+model InboxReviewStep {
+  id           String            @id @default(cuid())
+  batch        InboxReadBatch    @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  batchId      String //            the read whose summary started the flow
+  parent       InboxReviewStep?  @relation("StepFollowUp", fields: [parentId], references: [id], onDelete: Cascade)
+  parentId     String? //           a follow-up's question (a venue match, a register, an Off after Band's word)
+  followUps    InboxReviewStep[] @relation("StepFollowUp")
+  kind         String //            flow · sender · item · venue · register · clash-off
+  senderPhone  String?
+  suggestionId String? //           the suggestion it stands for
+  data         Json? //             what the message offered: the flow's order, the items, a matched venue
+  messageId    String? //           the WhatsApp message it went out as
+  sentAt       DateTime          @default(now())
+  answer       String? //           the button tapped
+  answeredAt   DateTime? //         set once: a second tap answers nothing
+  result       Json? //             what the answer did: applied, left, Wednesday call, failed
+
+  @@index([batchId])
 }
 
 model InboxSuggestion {
