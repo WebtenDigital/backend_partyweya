@@ -108,9 +108,10 @@ function readBody(payload: J): Pick<ParsedMessage, 'kind' | 'text' | 'caption' |
 			if (original) return { ...none, kind: 'EDIT', text, refersTo: original };
 		}
 		// A tap on a reply button we sent. Meta's shape, which Telnyx passes through (its own docs give no
-		// sample): interactive.button_reply {id, title}; a template's quick reply is button {payload, text}.
+		// sample): interactive.button_reply {id, title}; a list message's row, interactive.list_reply
+		// {id, title, description}; a template's quick reply is button {payload, text}.
 		if (type === 'interactive') {
-			const reply = obj(part?.button_reply);
+			const reply = obj(part?.button_reply) ?? obj(part?.list_reply);
 			const id = str(reply?.id);
 			if (id) return { ...none, kind: 'TEXT', text: str(reply?.title) ?? id, buttonId: id };
 		}

@@ -326,6 +326,8 @@ function checkOne(
 			venueId: venue.venueId,
 			venueName: venue.venueName,
 			venueAsWritten: n.venueName.trim(),
+			place: n.venuePlace?.trim() || null,
+			...(venue.guessed && { guessed: true }),
 			date: n.date,
 			repeat: n.repeat === 'weekly' ? 'weekly' : 'once',
 			day: isoDay(n.date),

@@ -19,6 +19,7 @@ import { checkOutput, type Checked } from './check.js';
 import { unifyNewVenues } from './newvenues.js';
 import { costUsd, type Tokens } from './cost.js';
 import type { RawOutput } from './schema.js';
+import { sameReply, SAME_MODEL, SAME_REASON } from '../../inbox/same.js';
 
 /** The API, as far as the runner uses it: the real client, or a test's fake. */
 export interface MessagesApi {
@@ -281,8 +282,27 @@ export async function readSender(week: string, phone: string, deps: ReadDeps, op
 	let tokens: Tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 	let checked: { kept: Checked[]; notes: string[] } = { kept: [], notes: [] };
 	let error: string | null = null;
+	// An act whose whole answer is "same": every night billing it, EXACT, by rule — no call (lib/inbox/same.ts).
+	const same = reader.kind === 'act' ? sameReply(built.input.messages) : null;
+	if (same)
+		checked = {
+			kept: reader.nights
+				.filter((n) => n.state !== 'off')
+				.map((n) => ({
+					action: 'CONFIRM' as const,
+					key: n.key,
+					residencyId: n.residencyId,
+					occurrenceId: n.residencyId ? null : n.occurrenceId,
+					date: n.date,
+					payload: {},
+					confidence: 'EXACT' as const,
+					reason: SAME_REASON,
+					evidenceMessageIds: same
+				})),
+			notes: []
+		};
 
-	if (built.readable) {
+	if (built.readable && !same) {
 		const params = buildRequest(built.input, deps.model);
 		try {
 			let out: RawOutput | null = null;
@@ -315,7 +335,8 @@ export async function readSender(week: string, phone: string, deps: ReadDeps, op
 	}
 
 	const notes = [...built.notes, ...checked.notes, ...(built.omitted ? [`${built.omitted} more flyer${built.omitted === 1 ? '' : 's'} not read (8 at most, newest first)`] : [])];
-	const cost = costUsd(deps.model, tokens);
+	const model = same ? SAME_MODEL : deps.model;
+	const cost = costUsd(model, tokens);
 	const run = await deps.db.$transaction(async (tx: Tx) => {
 		const r = await tx.inboxSuggestionRun.create({
 			data: {
@@ -323,7 +344,7 @@ export async function readSender(week: string, phone: string, deps: ReadDeps, op
 				week: asDate(week),
 				lastMessageId: reader.lastInId,
 				lastMessageAt: reader.lastInAt ? new Date(reader.lastInAt) : null,
-				model: deps.model,
+				model,
 				inputTokens: tokens.input,
 				outputTokens: tokens.output,
 				cacheReadTokens: tokens.cacheRead,

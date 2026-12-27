@@ -146,8 +146,8 @@ export async function weekNights(week: string, db: Tx = prisma): Promise<NightRo
 
 /** This week's settlements, keyed as the nights are. A flyer handled ("Lead from this flyer") isn't a sender's word: left out. */
 async function weekSettlements(week: string, db: Tx): Promise<Settlement[]> {
-	// A flyer's evidence and an added offer aren't a sender's account of a night: neither settles nor applies a block.
-	const rows = await db.inboxSettlement.findMany({ where: { week: asDate(week), senderKind: { not: 'flyer' }, action: { notIn: ['EVIDENCE', 'OFFER'] } }, orderBy: { appliedAt: 'asc' } });
+	// A flyer's evidence, an added offer and a night put on Wednesday's call aren't a sender's account of a night: none settles nor applies a block.
+	const rows = await db.inboxSettlement.findMany({ where: { week: asDate(week), senderKind: { not: 'flyer' }, action: { notIn: ['EVIDENCE', 'OFFER', 'CALL'] } }, orderBy: { appliedAt: 'asc' } });
 	return rows.map((s) => ({
 		senderPhone: s.senderPhone,
 		senderKind: s.senderKind as Sender['kind'],
@@ -221,9 +221,9 @@ export async function loadReview(week: string, opts: { phone?: string; phones?: 
 		weekNights(week, db),
 		weekSettlements(week, db),
 		numbers(db),
-		db.inboxSettlement.findMany({ where: { week: asDate(week) }, select: { senderPhone: true, residencyId: true, occurrenceId: true, date: true, appliedAt: true, via: true } })
+		db.inboxSettlement.findMany({ where: { week: asDate(week) }, select: { senderPhone: true, residencyId: true, occurrenceId: true, date: true, appliedAt: true, via: true, action: true } })
 	]);
-	const viaWhatsApp = applies.filter((s) => s.via === 'WHATSAPP');
+	const viaWhatsApp = applies.filter((s) => s.via === 'WHATSAPP' && s.action !== 'CALL');
 	const lastApplied = new Map<string, string>();
 	for (const s of applies) {
 		const at = s.appliedAt.toISOString();
@@ -547,6 +547,8 @@ export interface AddInput {
 	turnMove?: 'swap' | 'reanchor' | null; // an act of a turn-taking night, on another act's turn: this week only, or the order has moved
 	asLead?: boolean; //              saved as a lead even from an act's word (a suggested night outside the week)
 	suggestionId?: string | null; //  the suggestion it was filled from (stage 2)
+	newVenueLocation?: string | null; // a new venue: where the sender said it is ("Kololo") — its location, never its zone
+	via?: 'WHATSAPP' | null; //       added from the WhatsApp review, not the page
 }
 
 /**
@@ -615,7 +617,8 @@ export async function addNight(week: string, phone: string, input: AddInput): Pr
 					messageIds: evidence,
 					appliedBy: CALLER_NAME,
 					// A suggested new night that turned out to be one on file: changed before it was saved.
-					suggestionId: await useSuggestion(tx, input.suggestionId, { week, phone: sender.phone, status: 'EDITED', now })
+					suggestionId: await useSuggestion(tx, input.suggestionId, { week, phone: sender.phone, status: 'EDITED', now }),
+					via: input.via ?? null
 				}
 			});
 		});
@@ -631,7 +634,8 @@ export async function addNight(week: string, phone: string, input: AddInput): Pr
 	await prisma.$transaction(async (tx) => {
 		let venueId = venue?.id ?? null;
 		if (!venueId) {
-			const v = await createVenue(tx, { name: input.newVenue!.trim() });
+			// No zone: a new venue is placed by its pin, never from what a message says (it joins the No pin list).
+			const v = await createVenue(tx, { name: input.newVenue!.trim(), location: input.newVenueLocation?.trim() || null });
 			await tx.venue.update({ where: { id: v.id }, data: { notes: venueNote(sourceOf(sender)) } });
 			venueId = v.id;
 			venueName = v.name;
@@ -668,13 +672,53 @@ export async function addNight(week: string, phone: string, input: AddInput): Pr
 				value: { startTime: night.startTime, lineup: night.lineup } as never,
 				messageIds: evidence,
 				appliedBy: CALLER_NAME,
-				suggestionId: await addedSuggestion(tx, input, { week, phone: sender.phone, now, start })
+				suggestionId: await addedSuggestion(tx, input, { week, phone: sender.phone, now, start }),
+				via: input.via ?? null
 			}
 		});
 	});
 	return {
 		message: addedLine({ kind: 'created', eventName, venueName, rule, start, inWeek: inWeek(start), confirmed: confirmsAdded(sender, !venue) && !input.asLead })
 	};
+}
+
+/**
+ * "Wednesday call" from the WhatsApp review: the night's callNote gets a line
+ * (settle.appendCallNote — the path the Apply's disagreements take), which puts
+ * it on Wednesday's call list. The night itself is unchanged. Recorded as a CALL
+ * settlement, via WhatsApp, with the suggestions it answers dismissed.
+ */
+export async function callNight(week: string, phone: string, key: string, note: string, suggestionIds: string[], now = new Date()) {
+	const review = await loadReview(week, { phone });
+	const block = review.blocks.find((b) => b.sender.phone === phone);
+	if (!block) throw new Invalid('That sender has nothing to settle this week.');
+	const row = (await weekNights(week)).find((r) => r.key === key);
+	if (!row) throw new Invalid('That night isn’t on file this week any more.');
+	const who = { reported: sourceOf(block.sender) as 'ACT' | 'OWNER' | 'MANAGER', now, by: CALLER_NAME };
+	await prisma.$transaction(async (tx) => {
+		await settle.appendCallNote(tx, refOf(row), note, who);
+		await tx.inboxSettlement.create({
+			data: {
+				week: asDate(week),
+				senderPhone: phone,
+				senderKind: block.sender.kind,
+				occurrenceId: row.residencyId ? null : row.occurrenceId,
+				residencyId: row.residencyId,
+				date: asDate(row.date),
+				action: 'CALL',
+				value: { note } as never,
+				messageIds: block.messageIds,
+				appliedBy: CALLER_NAME,
+				suggestionId: suggestionIds[0] ?? null,
+				via: 'WHATSAPP'
+			}
+		});
+		await tx.inboxSuggestion.updateMany({
+			where: { id: { in: suggestionIds }, status: { in: ['OPEN', 'STALE'] } },
+			data: { status: 'DISMISSED', dismissReason: 'Wednesday’s call', decidedAt: now }
+		});
+	});
+	return row;
 }
 
 /** A suggested night, saved: as suggested (same venue, date, repeat and start) — or changed first. */

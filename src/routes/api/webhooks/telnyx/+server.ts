@@ -3,9 +3,10 @@
 // /(app), so the login doesn't apply — the Ed25519 signature is what keeps it
 // ours. The work itself is lib/server/telnyx-webhook.ts.
 //
-// One exception to receive-only: a command from REVIEW_PHONE ("review", or a
-// tap on [Apply plain confirms]) starts the WhatsApp review, which replies to
-// that number only (lib/server/wa-review.ts). It runs after the answer, under
+// One exception to receive-only: a command from REVIEW_PHONE ("review", a tap
+// on [Apply plain confirms] or [Go through them], or a tap answering one of
+// the review's questions) starts the WhatsApp review, which replies to that
+// number only (lib/server/wa-review.ts, lib/server/wa-flow.ts). It runs after the answer, under
 // waitUntil — Telnyx waits 10 s and retries — within this route's 300 s.
 
 import { reviewLink } from '#lib/inbox/attention.js';
@@ -18,6 +19,7 @@ import { storeMedia, wantsMedia, warnIfLarge } from '#lib/server/media.js';
 import { liveMedia } from '#lib/server/media-env.js';
 import { telnyxSender } from '#lib/server/whatsapp.js';
 import { runApply, runReview, type ReviewDeps } from '#lib/server/wa-review.js';
+import { runAnswer, runGo } from '#lib/server/wa-flow.js';
 import { liveReader } from '#lib/server/suggest/live.js';
 import { SCHEDULED } from '#lib/server/suggest/readweek.js';
 import { toE164 } from '#lib/phones.js';
@@ -57,7 +59,9 @@ async function command(c: CommandIn, phone: string, origin: string) {
 	};
 	try {
 		if (c.command === 'review') await runReview(deps, c.messageId);
-		else await runApply(deps, c.buttonId);
+		else if (c.command === 'apply') await runApply(deps, c.buttonId);
+		else if (c.command === 'go') await runGo(deps, c.buttonId);
+		else await runAnswer(deps, c.buttonId);
 	} catch (e) {
 		console.error('whatsapp command failed', { command: c.command, messageId: c.messageId, error: e });
 	}

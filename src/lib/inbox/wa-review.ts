@@ -2,13 +2,15 @@
 // the system says back. Pure — no database, no network — so every reply is
 // tested as text. The work is lib/server/wa-review.ts.
 //
-// Only REVIEW_PHONE commands, and only two things: the whole text "review"
-// (trimmed, any case), and a tap on the [Apply plain confirms] button a
-// summary carried. Anything else from that number is an ordinary message.
+// Only REVIEW_PHONE commands: the whole text "review" (trimmed, any case), a
+// tap on the [Apply plain confirms] or [Go through them] button a summary
+// carried, and a tap answering one of step 2's questions (lib/inbox/wa-flow.ts).
+// Anything else from that number is an ordinary message.
 
 import type { ParsedMessage } from './parse.js';
+import { answerOf, batchOfGo } from './wa-flow.js';
 
-export type Command = 'review' | 'apply';
+export type Command = 'review' | 'apply' | 'go' | 'answer';
 
 /** The button's id: the read batch its summary came from. */
 export const APPLY_PREFIX = 'apply:';
@@ -22,6 +24,8 @@ export const isReviewText = (text: string | null | undefined) => (text ?? '').tr
 export function commandOf(m: Pick<ParsedMessage, 'direction' | 'contactPhone' | 'kind' | 'text' | 'buttonId'>, reviewPhone: string | null): Command | null {
 	if (!reviewPhone || m.direction !== 'IN' || m.contactPhone !== reviewPhone) return null;
 	if (batchOfButton(m.buttonId)) return 'apply';
+	if (batchOfGo(m.buttonId)) return 'go';
+	if (answerOf(m.buttonId)) return 'answer';
 	if (m.kind === 'TEXT' && !m.buttonId && isReviewText(m.text)) return 'review';
 	return null;
 }

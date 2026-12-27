@@ -72,12 +72,33 @@ test('the Apply reply: counts, each failed night named, the link for what’s le
 	assert.equal(appliedText({ written: 0, failed: [], needYou: 0 }, LINK), `Applied 0 · 0 failed.\nReview: ${LINK}`);
 });
 
-test('what Telnyx is sent: text, or one reply button (title cut to 20); the profile id only when set', () => {
+test('what Telnyx is sent: text, up to three reply buttons (titles cut to 20), or a list (rows cut to 24, ten at most); the profile id only when set', () => {
 	assert.deepEqual(telnyxBody({ from: US, to: ME }, { text: 'Reading replies…' }), { from: US, to: ME, whatsapp_message: { type: 'text', text: { body: 'Reading replies…', preview_url: false } } });
-	const b = telnyxBody({ from: US, to: ME, profileId: 'prof-1' }, { text: 'Read 4', button: { id: 'apply:b1', title: 'Apply plain confirms, please' } });
+	const b = telnyxBody({ from: US, to: ME, profileId: 'prof-1' }, { text: 'Read 4', buttons: [{ id: 'apply:b1', title: 'Apply plain confirms, please' }, { id: 'go:b1', title: 'Go through them' }] });
 	assert.equal(b.messaging_profile_id, 'prof-1');
-	assert.deepEqual(b.whatsapp_message, { type: 'interactive', interactive: { type: 'button', body: { text: 'Read 4' }, action: { buttons: [{ type: 'reply', reply: { id: 'apply:b1', title: 'Apply plain confirms' } }] } } });
-	assert.equal((telnyxBody({ from: US, to: ME }, { text: 'x'.repeat(2000), button: { id: 'a', title: 'b' } }).whatsapp_message as { interactive: { body: { text: string } } }).interactive.body.text.length, 1024);
+	assert.deepEqual(b.whatsapp_message, {
+		type: 'interactive',
+		interactive: {
+			type: 'button',
+			body: { text: 'Read 4' },
+			action: {
+				buttons: [
+					{ type: 'reply', reply: { id: 'apply:b1', title: 'Apply plain confirms' } },
+					{ type: 'reply', reply: { id: 'go:b1', title: 'Go through them' } }
+				]
+			}
+		}
+	});
+	const four = telnyxBody({ from: US, to: ME }, { text: 'q', buttons: ['a', 'b', 'c', 'd'].map((id) => ({ id, title: id })) }).whatsapp_message as { interactive: { action: { buttons: unknown[] } } };
+	assert.equal(four.interactive.action.buttons.length, 3, 'never more than three buttons');
+	assert.equal((telnyxBody({ from: US, to: ME }, { text: 'x'.repeat(2000), buttons: [{ id: 'a', title: 'b' }] }).whatsapp_message as { interactive: { body: { text: string } } }).interactive.body.text.length, 1024);
+	const list = telnyxBody({ from: US, to: ME }, { text: 'Which?', list: { button: 'Choose', rows: Array.from({ length: 12 }, (_, i) => ({ id: `r${i}`, title: `${i}. A venue with a long name indeed` })) } }).whatsapp_message as {
+		interactive: { type: string; action: { button: string; sections: { rows: { id: string; title: string }[] }[] } };
+	};
+	assert.equal(list.interactive.type, 'list');
+	assert.equal(list.interactive.action.button, 'Choose');
+	assert.equal(list.interactive.action.sections[0].rows.length, 10, 'ten rows at most');
+	assert.ok(list.interactive.action.sections[0].rows.every((r) => r.title.length <= 24));
 });
 
 test('the sender: the key in the header only, the message id back; a refusal says why, without the key', async () => {

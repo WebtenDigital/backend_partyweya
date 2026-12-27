@@ -13,6 +13,8 @@ export interface NewNight {
 	venueId: string | null; //  matched in the register, else null: a new venue, a lead
 	venueName: string; //       the register's name, or as written
 	venueAsWritten: string;
+	place?: string | null; //   the town or area the message named for it ("Kololo"): a new venue's location
+	guessed?: boolean; //       the venue is the near-matcher's one guess, not a name on the list: asked before it's used
 	date: string;
 	repeat: 'once' | 'weekly';
 	day: number; //             ISO weekday of `date`

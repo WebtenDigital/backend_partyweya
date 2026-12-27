@@ -10,10 +10,16 @@
 
 import type { Tx } from './db.js';
 
+export interface Choice {
+	id: string;
+	title: string; //  a button's: 20 characters at most; a list row's: 24
+}
 export interface Outbound {
 	text: string;
-	/** One reply button. Its title: 20 characters at most. */
-	button?: { id: string; title: string };
+	/** Reply buttons: three at most. */
+	buttons?: Choice[];
+	/** A list message, only for more than three choices: up to ten rows behind one button (its label: 20 characters). */
+	list?: { button: string; rows: Choice[] };
 }
 
 export interface WhatsAppSend {
@@ -22,21 +28,44 @@ export interface WhatsAppSend {
 
 const INTERACTIVE_BODY = 1024; // WhatsApp's limits
 const TEXT_BODY = 4096;
+export const BUTTON_TITLE = 20;
+export const ROW_TITLE = 24;
+export const MAX_BUTTONS = 3;
+export const MAX_ROWS = 10;
 
 /** The request body Telnyx takes, for one message. */
 export function telnyxBody(o: { from: string; to: string; profileId?: string | null }, m: Outbound) {
-	const whatsapp_message = m.button
+	const body = { text: m.text.slice(0, INTERACTIVE_BODY) };
+	const whatsapp_message = m.list?.rows.length
 		? {
 				type: 'interactive',
 				interactive: {
-					type: 'button',
-					body: { text: m.text.slice(0, INTERACTIVE_BODY) },
-					action: { buttons: [{ type: 'reply', reply: { id: m.button.id, title: m.button.title.slice(0, 20) } }] }
+					type: 'list',
+					body,
+					action: {
+						button: m.list.button.slice(0, BUTTON_TITLE),
+						sections: [{ title: m.list.button.slice(0, ROW_TITLE), rows: m.list.rows.slice(0, MAX_ROWS).map((r) => ({ id: r.id, title: r.title.slice(0, ROW_TITLE) })) }]
+					}
 				}
 			}
-		: { type: 'text', text: { body: m.text.slice(0, TEXT_BODY), preview_url: false } };
+		: m.buttons?.length
+			? {
+					type: 'interactive',
+					interactive: {
+						type: 'button',
+						body,
+						action: { buttons: m.buttons.slice(0, MAX_BUTTONS).map((b) => ({ type: 'reply', reply: { id: b.id, title: b.title.slice(0, BUTTON_TITLE) } })) }
+					}
+				}
+			: { type: 'text', text: { body: m.text.slice(0, TEXT_BODY), preview_url: false } };
 	return { from: o.from, to: o.to, whatsapp_message, ...(o.profileId && { messaging_profile_id: o.profileId }) };
 }
+
+/** The message as the thread stores it: the text, then its choices in brackets. */
+export const storedText = (m: Outbound) => {
+	const choices = m.list?.rows.length ? m.list.rows : (m.buttons ?? []);
+	return choices.length ? `${m.text}\n${choices.map((c) => `[${c.title}]`).join(' ')}` : m.text;
+};
 
 /** The real sender. The key is read by the caller from the environment and never logged. */
 export function telnyxSender(o: { apiKey: string; from: string; profileId?: string | null; fetch?: typeof fetch; timeoutMs?: number }): WhatsAppSend {
@@ -70,7 +99,7 @@ export async function sendAndStore(db: Tx, sender: WhatsAppSend, to: string, m: 
 			contactPhone: to,
 			eventType: 'api.sent',
 			kind: 'TEXT',
-			text: m.button ? `${m.text}\n[${m.button.title}]` : m.text,
+			text: storedText(m),
 			sentAt: now,
 			receivedAt: now,
 			reviewedAt: now,

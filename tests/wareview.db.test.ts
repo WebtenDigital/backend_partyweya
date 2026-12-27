@@ -221,7 +221,7 @@ const openOf = (tx: Tx, phone: string) => tx.inboxSuggestion.findMany({ where: {
 
 // ─── The tests ───────────────────────────────────────────────────────────
 
-test('1 "review" from my number: "Reading replies…", one read (WHATSAPP), a summary with the counts and [Apply plain confirms]', () =>
+test('1 "review" from my number: "Reading replies…", one read (WHATSAPP), a summary with the counts, [Apply plain confirms] and [Go through them]', () =>
 	rolledBack(async (tx, seeded) => {
 		await readThenWrite(tx, [PHONE.vipi, PHONE.zawee]);
 		const r = rig(seeded);
@@ -235,12 +235,15 @@ test('1 "review" from my number: "Reading replies…", one read (WHATSAPP), a su
 		const runs = await tx.inboxSuggestionRun.findMany({ where: { batchId: b.id }, select: { trigger: true } });
 		assert.deepEqual(runs.map((x) => x.trigger), ['WHATSAPP', 'WHATSAPP']);
 		assert.equal(r.wa.sent.length, 2);
-		assert.deepEqual([r.wa.sent[0].to, r.wa.sent[0].text, r.wa.sent[0].button], [ME, READING, undefined]);
+		assert.deepEqual([r.wa.sent[0].to, r.wa.sent[0].text, r.wa.sent[0].buttons], [ME, READING, undefined]);
 		assert.match(r.wa.sent[1].text, /^Read 2 senders · \$\d+\.\d\d\.\n3 plain confirms ready\.\n2 need you \(Vipi Band, Zawee Band\)\.\n\nReview: https:\/\/backend\.example\/inbox\/week\?week=2026-12-21$/);
-		assert.deepEqual(r.wa.sent[1].button, { id: `apply:${b.id}`, title: 'Apply plain confirms' });
+		assert.deepEqual(r.wa.sent[1].buttons, [
+			{ id: `apply:${b.id}`, title: 'Apply plain confirms' },
+			{ id: `go:${b.id}`, title: 'Go through them' }
+		]);
 		// Both replies stored in my thread as the system's.
 		const out = await tx.inboxMessage.findMany({ where: { contactPhone: ME, direction: 'OUT_SYSTEM' }, orderBy: { createdAt: 'asc' } });
-		assert.deepEqual(out.map((m) => m.text), [READING, `${r.wa.sent[1].text}\n[Apply plain confirms]`]);
+		assert.deepEqual(out.map((m) => m.text), [READING, `${r.wa.sent[1].text}\n[Apply plain confirms] [Go through them]`]);
 		// The footer counts it with the others, and gives it its own line.
 		assert.ok((await weekTally(WEEK, tx)).runs >= 2);
 		const line = (await footerReads(WEEK, tx)).find((v) => v.kind === 'whatsapp');
@@ -303,7 +306,7 @@ test('5 nothing new: no Claude call, no "Reading replies…" — the "nothing ne
 		assert.equal(r.wa.sent.length, 1, 'only the answer');
 		assert.equal(r.wa.sent[0].text, `Nothing new since the last read.\n3 plain confirms still waiting.\n1 needs you (Vipi Band).\n\nReview: ${LINK}`);
 		const [, second] = await batches(tx);
-		assert.deepEqual([second.due, second.read, r.wa.sent[0].button?.id], [0, 0, `apply:${second.id}`]);
+		assert.deepEqual([second.due, second.read, r.wa.sent[0].buttons?.[0].id], [0, 0, `apply:${second.id}`]);
 	}));
 
 test('6 [Apply plain confirms]: exactly the pre-ticked plain confirms, through settle.ts, marked WhatsApp; the reply counts them', () =>
@@ -311,7 +314,7 @@ test('6 [Apply plain confirms]: exactly the pre-ticked plain confirms, through s
 		await readThenWrite(tx, [PHONE.vipi, PHONE.zawee]);
 		const r = rig(seeded);
 		await r.deliver(text('review'));
-		const button = r.wa.sent[1].button!.id;
+		const button = r.wa.sent[1].buttons![0].id;
 		const zaweeBefore = await openOf(tx, PHONE.zawee);
 		await r.deliver(tap(button));
 		assert.equal((await tx.inboxMessage.findFirstOrThrow({ where: { command: 'apply' } })).text, 'Apply plain confirms');
@@ -338,11 +341,11 @@ test('7 a tap on a summary older than the latest read is out of date; a second t
 		await readThenWrite(tx, [PHONE.vipi]);
 		const r = rig(seeded);
 		await r.deliver(text('review'));
-		const older = r.wa.sent.at(-1)!.button!.id;
+		const older = r.wa.sent.at(-1)!.buttons![0].id;
 		// Vipi writes again; another review reads him: the first summary's numbers no longer hold.
 		await write(tx, [PHONE.vipi], new Date('2026-12-23T09:40:00+03:00'));
 		await r.deliver(text('review'));
-		const newer = r.wa.sent.at(-1)!.button!.id;
+		const newer = r.wa.sent.at(-1)!.buttons![0].id;
 		assert.notEqual(older, newer);
 		await r.deliver(tap(older));
 		assert.equal(r.wa.sent.at(-1)!.text, OUT_OF_DATE);
@@ -368,7 +371,7 @@ test('8 a night failing during the apply is named in the reply; the others are a
 		};
 		const r = rig(seeded, { apply });
 		await r.deliver(text('review'));
-		await r.deliver(tap(r.wa.sent.at(-1)!.button!.id));
+		await r.deliver(tap(r.wa.sent.at(-1)!.buttons![0].id));
 		assert.match(r.wa.sent.at(-1)!.text, /^Applied 2 · 1 failed\.\nNot written: .+, Thu 24 Dec — The save failed — nothing was written for this night\.\nOpen review for the 1 that needs you: /);
 		assert.deepEqual((await viaWhatsApp(tx)).map((x) => x.date.toISOString().slice(0, 10)), ['2026-12-25', '2026-12-26']);
 	}));
@@ -379,7 +382,7 @@ test('9 the read fails: the failure reply with the link, and no button', () =>
 		const r = rig(seeded, { failApi: true });
 		await r.deliver(text('review'));
 		assert.equal(r.wa.sent.at(-1)!.text, `The read failed — couldn’t read Vipi Band, Zawee Band. Open the review to retry.\n\nReview: ${LINK}`);
-		assert.equal(r.wa.sent.at(-1)!.button, undefined);
+		assert.equal(r.wa.sent.at(-1)!.buttons, undefined);
 		// No reader at all (no API key here): said the same way.
 		const off = rig(seeded, {
 			reader: () => {

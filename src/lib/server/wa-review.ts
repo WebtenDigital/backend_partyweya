@@ -31,6 +31,7 @@ import {
 	type ReadOutcome,
 	type Waiting
 } from '../inbox/wa-review.js';
+import { GO_TITLE, goButtonId, stoppedText } from '../inbox/wa-flow.js';
 import { readingWeek } from '../build/week.js';
 import { dayLabel } from '../build/search.js';
 
@@ -50,6 +51,37 @@ export interface ReviewDeps {
 }
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
+
+/** WhatsApp lets us write freely only within 24 hours of their last message. */
+export const WINDOW_MS = 24 * 60 * 60 * 1000;
+export class WindowClosed extends Error {}
+
+/**
+ * Every message the review sends goes through here: only inside the 24-hour
+ * window REVIEW_PHONE's own last message opened (else nothing is sent), and,
+ * if a flow stopped on a failed send and hasn't said so yet, saying so first.
+ */
+export async function reply(db: Tx, sender: WhatsAppSend, to: string, m: Outbound, now: Date) {
+	const last = await db.inboxMessage.findFirst({ where: { contactPhone: to, direction: 'IN', sentAt: { gte: new Date(+now - WINDOW_MS) } }, select: { id: true } });
+	if (!last) throw new WindowClosed('outside WhatsApp’s 24-hour window — nothing sent');
+	const stopped = (await db.inboxReviewStep.findMany({ where: { kind: 'flow', answer: 'stopped' }, orderBy: { answeredAt: 'desc' }, take: 5 })).find(
+		(f) => !(f.result as { told?: boolean } | null)?.told
+	);
+	const error = (stopped?.result as { error?: string } | null)?.error ?? 'the send failed';
+	const id = await sendAndStore(db, sender, to, stopped ? { ...m, text: `${stoppedText(error)}\n\n${m.text}` } : m, now);
+	if (stopped) await db.inboxReviewStep.update({ where: { id: stopped.id }, data: { result: { error, told: true } as never } });
+	return id;
+}
+
+/** A summary's batch, if its numbers still hold: a WhatsApp read, finished, with no read of the week since. */
+export async function freshBatch(db: Tx, batchId: string | null, now: Date) {
+	const batch = batchId ? await db.inboxReadBatch.findUnique({ where: { id: batchId } }) : null;
+	if (!batch || batch.trigger !== 'WHATSAPP' || !batch.finishedAt) return { status: 'out-of-date' as const, batch };
+	// A read since this summary (any read: the button, the morning, another review): its numbers no longer hold.
+	const newer = await db.inboxSuggestionRun.findFirst({ where: { week: batch.week, startedAt: { gt: batch.finishedAt ?? now } }, select: { id: true } });
+	if (newer) return { status: 'out-of-date' as const, batch };
+	return { status: 'ok' as const, batch, week: day(batch.week) };
+}
 
 interface Plain {
 	phone: string;
@@ -101,7 +133,7 @@ export async function runReview(d: ReviewDeps, messageId: string) {
 	const db = d.db ?? prisma;
 	const now = d.now ?? (() => new Date());
 	const week = readingWeek(now()); // Sunday from 12:00: the coming week
-	const say = (m: Outbound) => sendAndStore(db, d.send, d.reviewPhone, m, now());
+	const say = (m: Outbound) => reply(db, d.send, d.reviewPhone, m, now());
 	try {
 		// Nobody due: no "Reading replies…", only the answer.
 		const due = await toRead(week, db);
@@ -115,10 +147,14 @@ export async function runReview(d: ReviewDeps, messageId: string) {
 		if (!outcome) return { status: 'duplicate' as const };
 		const w = outcome.kind === 'failed' ? { plain: 0, needYou: [] } : await waiting(week, db);
 		const batchId = 'batchId' in r ? r.batchId : null;
-		await say({
-			text: summaryText(outcome, w, d.link(week)),
-			...(showsApply(outcome, w) && batchId && { button: { id: applyButtonId(batchId), title: APPLY_TITLE } })
-		});
+		// [Apply plain confirms] when there are some; [Go through them] when anyone needs me.
+		const buttons = batchId
+			? [
+					...(showsApply(outcome, w) ? [{ id: applyButtonId(batchId), title: APPLY_TITLE }] : []),
+					...(outcome.kind !== 'failed' && w.needYou.length ? [{ id: goButtonId(batchId), title: GO_TITLE }] : [])
+				]
+			: [];
+		await say({ text: summaryText(outcome, w, d.link(week)), ...(buttons.length && { buttons }) });
 		return { status: outcome.kind, week, batchId };
 	} catch (e) {
 		console.error('whatsapp review failed', e);
@@ -149,15 +185,11 @@ const placeholderReader: ReadDeps = {
 export async function runApply(d: ReviewDeps, buttonId: string | null) {
 	const db = d.db ?? prisma;
 	const now = d.now ?? (() => new Date());
-	const say = (text: string) => sendAndStore(db, d.send, d.reviewPhone, { text }, now());
-	const batchId = batchOfButton(buttonId);
-	const batch = batchId ? await db.inboxReadBatch.findUnique({ where: { id: batchId } }) : null;
-	if (!batch || batch.trigger !== 'WHATSAPP') return say(OUT_OF_DATE).then(() => ({ status: 'out-of-date' as const }));
-	if (batch.appliedAt) return say(ALREADY_APPLIED).then(() => ({ status: 'already' as const }));
-	const week = day(batch.week);
-	// A read since this summary (any read: the button, the morning, another review): its numbers no longer hold.
-	const newer = await db.inboxSuggestionRun.findFirst({ where: { week: batch.week, startedAt: { gt: batch.finishedAt ?? now() } }, select: { id: true } });
-	if (!batch.finishedAt || newer) return say(OUT_OF_DATE).then(() => ({ status: 'out-of-date' as const }));
+	const say = (text: string) => reply(db, d.send, d.reviewPhone, { text }, now());
+	const fresh = await freshBatch(db, batchOfButton(buttonId), now());
+	if (fresh.batch?.appliedAt && fresh.batch.trigger === 'WHATSAPP') return say(ALREADY_APPLIED).then(() => ({ status: 'already' as const }));
+	if (fresh.status !== 'ok') return say(OUT_OF_DATE).then(() => ({ status: 'out-of-date' as const }));
+	const { batch, week } = fresh;
 	// Taken once: a second tap (or a second delivery racing this one) finds it taken.
 	const took = await db.inboxReadBatch.updateMany({ where: { id: batch.id, appliedAt: null }, data: { appliedAt: now() } });
 	if (!took.count) return say(ALREADY_APPLIED).then(() => ({ status: 'already' as const }));
