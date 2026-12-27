@@ -1,4 +1,4 @@
--- Zone rulings, rounds 3 and 4 (YSM, 27 Dec 2026). Data only; runs after
+-- Zone rulings, rounds 3 to 5 (YSM, 27 Dec 2026). Data only; runs after
 -- 20261227120000_zones_kyambogo_kira_wakiso.
 --
 -- 1. KIRA–BULINDO is retired into KIRA: every venue on it moves to KIRA,
@@ -7,7 +7,8 @@
 --    moved in the previous migration.
 -- 2. BULENGA–KYENGERA's division is "Kyengera TC", now that Wakiso town is in WAKISO.
 -- 3. Areas follow their parish: six rural Mukono areas go to UPCOUNTRY,
---    Namanve to KIREKA–BWEYOGERERE, Komamboga and Kisaasi to KYANJA.
+--    Namanve to KIREKA–BWEYOGERERE; Komamboga, Kisaasi, Kisota and Kikaaya
+--    to KYANJA.
 -- 4. Eight places in the SALAAMA and BUZIGA parishes become MUNYONYO areas.
 --
 -- Fails loudly, changes nothing: before anything is written, every zone and
@@ -34,7 +35,9 @@ BEGIN
 		('Mbalala', 'MUKONO', 'UPCOUNTRY'),
 		('Namanve', 'MUKONO', 'KIREKA–BWEYOGERERE'),
 		('Komamboga', 'KAWEMPE', 'KYANJA'),
-		('Kisaasi', 'BUKOTO–NTINDA', 'KYANJA');
+		('Kisaasi', 'BUKOTO–NTINDA', 'KYANJA'),
+		('Kisota', 'KAWEMPE', 'KYANJA'),
+		('Kikaaya', 'KAWEMPE', 'KYANJA');
 
 	CREATE TEMP TABLE _m1227b_new (area text, zone text) ON COMMIT DROP;
 	INSERT INTO _m1227b_new VALUES
