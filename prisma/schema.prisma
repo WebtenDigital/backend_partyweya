@@ -1217,3 +1217,72 @@ model DriveGrant {
   lastError    String? //   e.g. invalid_grant: revoked or expired — /posters links to reconnect
   lastErrorAt  DateTime?
 }
+
+// ── The weekly carousel (carousel fix 5) ─────────────────────────────────
+// Drawn by the backend from the week's pasted card list. The card list is
+// what's printed — never a register edit: nothing here touches a night.
+
+enum CarouselPhotoKind {
+  COVER
+  BACKGROUND
+}
+
+// A photo in the carousel library, uploaded once (the backend can't read
+// YSM's Drive folders). The original lives in the "posters" bucket under
+// carousel/photos/. Focus and zoom decide every crop: the focus point stays
+// as near the frame's centre as the photo allows, zoom ≥ 1 crops tighter —
+// to keep faces in and watermarks out.
+model CarouselPhoto {
+  id          String             @id @default(cuid())
+  kind        CarouselPhotoKind
+  storagePath String
+  sha256      String             @unique
+  mimeType    String
+  bytes       Int
+  width       Int
+  height      Int
+  fileName    String //          as uploaded
+  credit      String //          "Cover: <credit>" — from the file name, trailing number dropped; editable
+  focusX      Float              @default(0.5) // 0 = left edge, 1 = right
+  focusY      Float              @default(0.5) // 0 = top, 1 = bottom
+  zoom        Float              @default(1)
+  usedBefore  DateTime?          @db.Date // a week it was used in before the library (the MEDIA LOG)
+  addedBy     String
+  addedAt     DateTime           @default(now())
+  retiredAt   DateTime?
+  uses        CarouselPhotoUse[]
+}
+
+// One saved card list for a week, with its photos. Every save is a new
+// version; the week's highest n is what renders. Kept for good: the history
+// shows what was rendered.
+model CarouselVersion {
+  id          String             @id @default(cuid())
+  week        DateTime           @db.Date // the Monday
+  n           Int
+  cards       Json //              the card list, exactly as it prints, posters resolved
+  coverCredit String?
+  note        String? //           what changed from the version before
+  savedBy     String
+  savedAt     DateTime           @default(now())
+  renderedAt  DateTime?
+  renders     Json? //             { ig, tt: { files: [{ name, path, bytes }], ms }, zip }
+  uses        CarouselPhotoUse[]
+
+  @@unique([week, n])
+}
+
+// Which photos a version uses, and where: the cover, or a background across
+// slides fromSlide–toSlide (the cover is slide 1).
+model CarouselPhotoUse {
+  version   CarouselVersion   @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  versionId String
+  photo     CarouselPhoto     @relation(fields: [photoId], references: [id], onDelete: Restrict)
+  photoId   String
+  role      CarouselPhotoKind
+  fromSlide Int?
+  toSlide   Int?
+
+  @@id([versionId, photoId])
+  @@index([photoId])
+}
