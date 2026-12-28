@@ -39,7 +39,7 @@ export const unbreakable = (s: string) => s.replace(/(\S)([-–—])(?=\S)/g, '$
 export const T = {
 	heading: 50, //   MONDAY 30TH NOV
 	headingSup: 27, // the ordinal
-	name: 35, //      event name, 2 lines at most
+	name: 35, //      event name, one line; shrunk as far as NAME_MIN × 35 to fit
 	nameLH: 44,
 	venue: 23, //     Venue • Area, 1 line
 	pill: 23,
@@ -59,13 +59,13 @@ export const T = {
 // ── The card: same in both sizes ──
 export const CARD = {
 	w: 828,
-	h: 303, //          with a one-line name; a second line adds T.nameLH
+	h: 303,
 	radius: 30,
 	poster: { x: 22, y: 20, w: 180, radius: 20 },
 	textX: 242,
 	textRight: 785, //  the time's right edge
 	nameTop: 29,
-	venueTop: 86, //    below a one-line name
+	venueTop: 86,
 	pillTop: 146,
 	pillH: 35,
 	priceGap: 60, //    from the pill's end to the price
@@ -75,6 +75,8 @@ export const CARD = {
 	arrow: { x: 732, y: 219, d: 53 }
 };
 export const NAME_W = CARD.w - CARD.textX - 30;
+/** The smallest an event name is shrunk to stay on one line; past this the row is refused. */
+export const NAME_MIN = 0.85;
 export const VENUE_W = CARD.w - CARD.textX - 24;
 
 // ── Each size's vertical rhythm ──
@@ -121,7 +123,7 @@ export function turned(w: number, h: number, deg: number) {
 export interface CardBox extends Rect {
 	card: Card;
 	column: number;
-	nameLines: number;
+	nameSize: number;
 }
 export interface Layout {
 	size: Size;
@@ -137,15 +139,13 @@ export interface Layout {
 	overflow: { column: number; by: number }[]; // a column too tall for the slide: refused before rendering
 }
 
-export const cardHeight = (nameLines: number) => CARD.h + (Math.max(1, nameLines) - 1) * T.nameLH;
-
 /**
- * Where everything goes on the strip. `nameLines(card)` is the measured line
- * count of the card's name (1 or 2). Arrows are placed only where they
+ * Where everything goes on the strip. `nameSize(card)` is the card's measured
+ * name size (names are always one line, so every card is CARD.h tall). Arrows are placed only where they
  * overlap no card; there may be fewer than three solid ones in a week whose
  * columns are all full.
  */
-export function layout(columns: Column[], size: Size, nameLines: (c: Card) => number): Layout {
+export function layout(columns: Column[], size: Size, nameSize: (c: Card) => number): Layout {
 	const s = SPEC[size];
 	const n = columns.length;
 	const width = n * SLIDE_W;
@@ -155,9 +155,8 @@ export function layout(columns: Column[], size: Size, nameLines: (c: Card) => nu
 	for (const col of columns) {
 		let y = s.cardTop;
 		for (const card of col.cards) {
-			const lines = nameLines(card);
-			const h = cardHeight(lines);
-			cards.push({ card, column: col.index, nameLines: lines, x: col.index * SLIDE_W + s.cardX, y, w: CARD.w, h });
+			const h = CARD.h;
+			cards.push({ card, column: col.index, nameSize: nameSize(card), x: col.index * SLIDE_W + s.cardX, y, w: CARD.w, h });
 			y += h + s.gap;
 		}
 		const bottom = y - s.gap;
@@ -324,7 +323,6 @@ const circled = (src: string, d: number, ring: string, weight: number): Node =>
 
 export function cardNode(b: CardBox, src: string | null, a: Assets, chill: ChillPill): Node {
 	const c = b.card;
-	const extra = (b.nameLines - 1) * T.nameLH;
 	const posterH = b.h - 2 * CARD.poster.y;
 	const state = posterState(c);
 	const poster =
@@ -341,22 +339,22 @@ export function cardNode(b: CardBox, src: string | null, a: Assets, chill: Chill
 	const price = priceLabel(c.price);
 	return h('div', { ...abs(b), display: 'flex', backgroundColor: CARD_BG, borderRadius: CARD.radius, color: INK, fontFamily: SANS }, [
 		poster,
-		text(unbreakable(c.event), { ...abs({ x: CARD.textX, y: CARD.nameTop, w: NAME_W, h: T.nameLH * b.nameLines }), fontSize: T.name, lineHeight: `${T.nameLH}px`, fontWeight: 800 }, 2),
-		h('div', { ...abs({ x: CARD.textX, y: CARD.venueTop + extra, w: VENUE_W, h: 34 }), display: 'flex', alignItems: 'center', fontSize: T.venue, fontWeight: 800 }, [
+		text(unbreakable(c.event), { ...abs({ x: CARD.textX, y: CARD.nameTop, w: NAME_W, h: T.nameLH }), fontSize: b.nameSize, lineHeight: `${T.nameLH}px`, fontWeight: 800, whiteSpace: 'nowrap' }),
+		h('div', { ...abs({ x: CARD.textX, y: CARD.venueTop, w: VENUE_W, h: 34 }), display: 'flex', alignItems: 'center', fontSize: T.venue, fontWeight: 800 }, [
 			h('div', { display: 'flex' }, c.venue),
 			h('div', { width: 11, height: 11, borderRadius: 6, backgroundColor: ORANGE, margin: '0 22px 0 20px', flexShrink: 0 }),
 			h('div', { display: 'flex' }, c.area)
 		]),
-		h('div', { ...abs({ x: CARD.textX, y: CARD.pillTop + extra, w: 420, h: CARD.pillH }), display: 'flex', alignItems: 'center' }, [
+		h('div', { ...abs({ x: CARD.textX, y: CARD.pillTop, w: 420, h: CARD.pillH }), display: 'flex', alignItems: 'center' }, [
 			pill(c.mood, chill),
 			...(price ? [h('div', { display: 'flex', marginLeft: CARD.priceGap, fontSize: T.price, fontWeight: 500 }, price)] : [])
 		]),
-		h('div', { ...abs({ x: CARD.textRight - 160, y: CARD.startsTop + extra, w: 160, h: 56 }), display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }, [
+		h('div', { ...abs({ x: CARD.textRight - 160, y: CARD.startsTop, w: 160, h: 56 }), display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }, [
 			h('div', { display: 'flex', fontSize: T.startsAt, fontWeight: 400, lineHeight: '20px' }, 'Starts at'),
 			h('div', { display: 'flex', fontSize: T.time, fontWeight: 800, lineHeight: '30px' }, time12(c.start))
 		]),
-		text(unbreakable(c.line), { ...abs({ x: CARD.textX, y: CARD.lineTop + extra, w: CARD.lineW, h: T.lineLH * 2 }), fontSize: T.line, lineHeight: `${T.lineLH}px`, fontWeight: 400 }, 2),
-		h('div', { ...abs({ x: CARD.arrow.x, y: CARD.arrow.y + extra, w: CARD.arrow.d, h: CARD.arrow.d }), display: 'flex' }, [circled(a.circled, CARD.arrow.d, INK, 1.6)])
+		text(unbreakable(c.line), { ...abs({ x: CARD.textX, y: CARD.lineTop, w: CARD.lineW, h: T.lineLH * 2 }), fontSize: T.line, lineHeight: `${T.lineLH}px`, fontWeight: 400 }, 2),
+		h('div', { ...abs({ x: CARD.arrow.x, y: CARD.arrow.y, w: CARD.arrow.d, h: CARD.arrow.d }), display: 'flex' }, [circled(a.circled, CARD.arrow.d, INK, 1.6)])
 	]);
 }
 

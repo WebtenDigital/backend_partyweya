@@ -149,7 +149,7 @@
 							{#if editing === c.index}
 								<form method="POST" action="?/card" class="mt-2 grid gap-2 sm:grid-cols-4" use:enhance={working(`card${c.index}`)} data-edit={c.index}>
 									<input type="hidden" name="index" value={c.index} />
-									<label class="field sm:col-span-2"><span>Event</span><input class="input" name="event" value={c.event} /></label>
+									<label class="field sm:col-span-2"><span>Event (one line; shrinks to 85% at most)</span><input class="input" name="event" value={c.event} /></label>
 									<label class="field"><span>Venue</span><input class="input" name="venue" value={c.venue} /></label>
 									<label class="field"><span>Area</span><input class="input" name="area" value={c.area} /></label>
 									<label class="field"><span>Start (24-hour)</span><input class="input" name="start" value={c.start} /></label>

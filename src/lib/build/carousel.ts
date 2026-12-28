@@ -172,7 +172,7 @@ const norm = (s: string) => s.trim().toLowerCase();
 /**
  * Parse and check a pasted card list for the week starting `week` (a Monday).
  * Every refusal names its row and why. Fit on the card (a Line in 2 lines,
- * a name in 2, venue • area in 1) is measured with the real fonts on the
+ * a name in 1 — shrunk to 85% at most — venue • area in 1) is measured with the real fonts on the
  * server, after this: see fitErrors in src/lib/server/carousel-render.ts.
  */
 export function parseCards(text: string, week: string): { cards: Card[]; errors: RowError[] } {

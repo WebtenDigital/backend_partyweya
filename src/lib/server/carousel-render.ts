@@ -16,6 +16,7 @@ import {
 	CARD,
 	CHILL_PILL,
 	HEIGHT,
+	NAME_MIN,
 	NAME_W,
 	SANS,
 	SLIDE_W,
@@ -89,19 +90,39 @@ const block = (s: string, style: Record<string, string | number>): Node => ({ ty
 const flexText = (s: string, style: Record<string, string | number> = {}): Node => ({ type: 'div', props: { style: { display: 'flex', ...style }, children: s } });
 
 export interface Fit {
-	nameLines: number;
+	nameSize: number; // the event name's font size: T.name, or shrunk as far as NAME_MIN × T.name to stay on one line
 	problems: string[];
 }
 
-/** Each card's fit on the card: name ≤ 2 lines, Venue • Area on 1, the pill row on 1, the Line ≤ 2. */
+/**
+ * The largest name size, from T.name down to NAME_MIN × T.name, at which the
+ * name sits on one line; null if it doesn't fit even at the smallest.
+ * break-all makes "one line" mean the whole string's width fits, even for a
+ * single long word.
+ */
+async function nameSizeOf(k: Kit, event: string) {
+	const oneLine = async (size: number) =>
+		(await heightOf(k, NAME_W, {}, [block(unbreakable(event), { fontSize: size, lineHeight: `${T.nameLH}px`, fontWeight: 800, wordBreak: 'break-all' })])) <= T.nameLH + 1;
+	if (await oneLine(T.name)) return T.name;
+	let lo = T.name * NAME_MIN;
+	if (!(await oneLine(lo))) return null;
+	let hi: number = T.name; // lo fits, hi doesn't: 6 halvings → within 0.1 px
+	for (let i = 0; i < 6; i++) {
+		const mid = (lo + hi) / 2;
+		if (await oneLine(mid)) lo = mid;
+		else hi = mid;
+	}
+	return lo;
+}
+
+/** Each card's fit on the card: name on 1 line (shrunk to 85% at most), Venue • Area on 1, the pill row on 1, the Line ≤ 2. */
 export async function fitCards(cards: Card[], load: Load): Promise<Fit[]> {
 	const k = await kit(load);
 	return Promise.all(
 		cards.map(async (c) => {
 			const problems: string[] = [];
-			const nameH = await heightOf(k, NAME_W, {}, [block(unbreakable(c.event), { fontSize: T.name, lineHeight: `${T.nameLH}px`, fontWeight: 800 })]);
-			const nameLines = Math.max(1, Math.round(nameH / T.nameLH));
-			if (nameLines > 2) problems.push(`the event name needs ${nameLines} lines on the card — 2 at most`);
+			const nameSize = await nameSizeOf(k, c.event);
+			if (nameSize === null) problems.push(`the event name doesn’t fit on one line of the card, even shrunk to ${Math.round(NAME_MIN * 100)}%`);
 			// One line or not: the whole row's height against its first item's alone.
 			const venueStyle = { alignItems: 'center', fontSize: T.venue, fontWeight: 800, lineHeight: '34px' };
 			const venue1 = await heightOf(k, VENUE_W, venueStyle, [flexText(c.venue)]);
@@ -122,7 +143,7 @@ export async function fitCards(cards: Card[], load: Load): Promise<Fit[]> {
 			const lineH = await heightOf(k, CARD.lineW, {}, [block(unbreakable(c.line), { fontSize: T.line, lineHeight: `${T.lineLH}px`, fontWeight: 400 })]);
 			const lines = Math.round(lineH / T.lineLH);
 			if (lines > 2) problems.push(`the Line needs ${lines} lines on the card — 2 at most (${c.line.length} characters)`);
-			return { nameLines: Math.min(2, nameLines), problems };
+			return { nameSize: nameSize ?? T.name * NAME_MIN, problems };
 		})
 	);
 }
@@ -135,10 +156,10 @@ export async function fitErrors(cards: Card[], load: Load) {
 	fits.forEach((f, i) => f.problems.forEach((p) => errors.push({ card: i, message: `${cards[i].event}: ${p}.` })));
 	const columns = columnsOf(cards);
 	for (const size of ['ig', 'tt'] as const) {
-		const l = layout(columns, size, (c) => byCard.get(c)!.nameLines);
+		const l = layout(columns, size, (c) => byCard.get(c)!.nameSize);
 		for (const o of l.overflow) {
 			const first = cards.indexOf(columns[o.column].cards[0]);
-			errors.push({ card: first, message: `Column ${columns[o.column].cards[0].column} is ${Math.ceil(o.by)} px too tall for the ${size === 'ig' ? 'Instagram' : 'TikTok'} slide — too many two-line names.` });
+			errors.push({ card: first, message: `Column ${columns[o.column].cards[0].column} is ${Math.ceil(o.by)} px too tall for the ${size === 'ig' ? 'Instagram' : 'TikTok'} slide — too many cards.` });
 		}
 		for (const what of crossings(l)) errors.push({ card: 0, message: `Layout: ${what} crosses a slide edge.` });
 	}
@@ -180,7 +201,7 @@ export interface SizeOut {
 async function renderSize(input: CarouselIn, columns: Column[], fits: Map<Card, Fit>, size: Size, k: Kit): Promise<SizeOut> {
 	const t0 = Date.now();
 	const H = HEIGHT[size];
-	const l = layout(columns, size, (c) => fits.get(c)!.nameLines);
+	const l = layout(columns, size, (c) => fits.get(c)!.nameSize);
 	const bad = crossings(l);
 	if (l.overflow.length || bad.length) throw new Error(`The ${size} layout doesn’t fit: ${[...bad, ...l.overflow.map((o) => `column ${o.column + 1}`)].join(', ')}`);
 

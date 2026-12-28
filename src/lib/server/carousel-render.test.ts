@@ -45,6 +45,24 @@ test('test 3: a Line too long for 2 lines is refused before rendering', async ()
 	await assert.rejects(renderCarousel(base(cards), load, ['ig']), /Line needs 3 lines/);
 });
 
+test('test 3: a long event name shrinks (to 85% at most) to stay on one line; past that the row is refused', async () => {
+	const cards = cardsOf();
+	cards[0].event = 'Christmas Day Friday Night Live'; //                           a little too wide at full size
+	cards[1].event = 'Christmas Day Friday Night Live at Guvnor Kampala With Friends'; // far too wide even at 85%
+	const { fits, errors } = await fitErrors(cards, load);
+	assert.ok(fits[0].nameSize < T.name && fits[0].nameSize >= T.name * 0.85, `shrunk to ${fits[0].nameSize}`);
+	assert.equal(fits[0].problems.length, 0);
+	assert.equal(fits[2].nameSize, T.name, 'a name that fits keeps its size');
+	assert.deepEqual(
+		errors.map((e) => e.card),
+		[1]
+	);
+	assert.match(errors[0].message, /the event name doesn’t fit on one line of the card, even shrunk to 85%/);
+	cards[1] = cardsOf()[1];
+	const out = await renderCarousel(base(cards), load, ['ig']);
+	assert.ok(out.ig!.layout.cards.every((b) => b.h === CARD.h), 'every card is one height');
+});
+
 test('test 4 (render): a blank poster draws the grey frame; a poster draws that poster, cropped to the frame', async () => {
 	const cards = cardsOf();
 	cards[1] = { ...cards[1], poster: 'https://drive.google.com/file/d/abcdefghijklmnop/view', image: { kind: 'poster', posterId: 'p1', path: 'sha256/red.png' } };
