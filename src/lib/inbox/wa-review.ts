@@ -9,6 +9,7 @@
 
 import type { ParsedMessage } from './parse.js';
 import { answerOf, batchOfGo } from './wa-flow.js';
+import { locationLines } from './locations.js';
 
 export type Command = 'review' | 'apply' | 'go' | 'answer';
 
@@ -38,12 +39,15 @@ export const READING = 'Reading replies…';
 export interface Waiting {
 	plain: number; //       pre-tickable plain confirms, open, this week
 	needYou: string[]; //   senders with anything else open: their names
+	pins?: string[]; //     locations to ask as a pin on WhatsApp: the venue each is for
+	unplaced?: number; //   locations from a number on no venue, or several: the page's, with a picker
 }
 
 function waitingLines(w: Waiting, fresh: boolean) {
 	const lines: string[] = [];
 	if (w.plain) lines.push(`${plural(w.plain, 'plain confirm')} ${fresh ? 'ready' : 'still waiting'}.`);
 	if (w.needYou.length) lines.push(`${w.needYou.length} need${w.needYou.length === 1 ? 's' : ''} you (${w.needYou.join(', ')}).`);
+	lines.push(...locationLines(w.pins ?? [], w.unplaced ?? 0));
 	if (!lines.length) lines.push('Nothing waiting for you this week.');
 	return lines;
 }

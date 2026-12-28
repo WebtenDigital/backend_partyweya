@@ -83,6 +83,24 @@ test('media, voice notes and the general messaging shape are read; nothing is do
 	assert.deepEqual([mms.kind, mms.caption], ['IMAGE', 'see pic']);
 });
 
+test('a shared location: its coordinates (numbers or decimal strings, in range), and the place when one was shared', () => {
+	// A place shared from the map: Meta's location object, passed through.
+	const place = msg(received('loc1', { body: { type: 'location', location: { latitude: 0.335979, longitude: 32.5788914, name: 'Arrow’s Bar', address: 'Kira Rd, Kampala', url: 'https://x' } } }));
+	assert.equal(place.kind, 'LOCATION');
+	assert.equal(place.text, 'Arrow’s Bar, Kira Rd, Kampala');
+	assert.deepEqual(place.location, { lat: 0.335979, lng: 32.5788914, name: 'Arrow’s Bar', address: 'Kira Rd, Kampala' });
+	// A dropped pin ("send your current location"): coordinates only.
+	const pin = msg(received('loc2', { body: { type: 'location', location: { latitude: '0.3476', longitude: '32.5825' } } }));
+	assert.deepEqual([pin.kind, pin.text, pin.location], ['LOCATION', null, { lat: 0.3476, lng: 32.5825, name: null, address: null }]);
+	// Unreadable or out of range: still a LOCATION, kept, but no coordinates — never offered as a pin.
+	for (const location of [{ latitude: 'near Kira', longitude: 32.58 }, { latitude: 91, longitude: 32.58 }, { latitude: 0.33, longitude: -181 }, { latitude: 0.33 }, {}])
+		assert.deepEqual([msg(received('loc3', { body: { type: 'location', location } })).kind, msg(received('loc3', { body: { type: 'location', location } })).location], ['LOCATION', null]);
+	// No body.type, just body.location (the general messaging shape).
+	assert.deepEqual(msg(received('loc4', { body: { location: { latitude: 0.33, longitude: 32.58 } } })).location, { lat: 0.33, lng: 32.58, name: null, address: null });
+	// Anything else carries none.
+	assert.equal(msg(received('loc5')).location, null);
+});
+
 test('what can’t be read is kept as UNPARSED — never dropped; other events are ignored, not stored', () => {
 	assert.equal(msg(received('e6', { body: { type: 'interactive', interactive: { foo: 1 } } })).kind, 'UNPARSED');
 	assert.equal(msg(received('e7', { from: 'not a number' })).kind, 'UNPARSED');

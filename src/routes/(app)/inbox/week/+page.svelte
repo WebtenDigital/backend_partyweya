@@ -14,6 +14,10 @@
 	import { page } from '$app/state';
 	import { showOf, type Show } from '#lib/inbox/attention.js';
 	import type { PageProps } from './$types';
+	import { enhance } from '$app/forms';
+	import { PUBLIC_GOOGLE_MAPS_EMBED_KEY } from '$app/env/public';
+	import { embedLink, mapsLink } from '#lib/pin.js';
+	import { pinOutcome, zoneWords } from '#lib/inbox/locations.js';
 
 	let { data, form }: PageProps = $props();
 
@@ -200,6 +204,43 @@
 						{/each}
 					</ul>
 				{/if}
+			</div>
+		{/if}
+		{#if form && 'done' in form && form.done && typeof form.done === 'object' && 'pin' in form.done}<p class="text-sm text-vetted" role="status">✓ {form.done.pin}</p>{/if}
+		{#if data.locations.length}
+			<!-- Locations shared with us: a venue's pin only when you say so (pinSource WHATSAPP, the pin rules as on the venue page). -->
+			<div class="panel space-y-3">
+				<p class="font-semibold">Locations shared <span class="text-xs font-normal text-dim">— a pin only when you say so; the zone rules are the venue page’s</span></p>
+				{#each data.locations as o (o.id)}
+					{@const embed = embedLink(o.lat, o.lng, PUBLIC_GOOGLE_MAPS_EMBED_KEY)}
+					<form method="POST" action="?/pin" use:enhance class="space-y-1.5 rounded border border-line p-2 text-sm">
+						<input type="hidden" name="messageId" value={o.id} />
+						<p><strong>{o.who}</strong> <span class="font-mono text-[10px] text-dim">{time(o.sentAt)}</span>{#if o.place}<span class="text-dim"> · {o.place}</span>{/if}</p>
+						<p class="text-xs">
+							→ <span class="font-mono">{zoneWords(o.at)}</span> ·
+							<a class="text-chill underline" href={mapsLink(o.lat, o.lng)} target="_blank" rel="noopener noreferrer">{o.lat}, {o.lng} · open in Google Maps ↗</a>
+						</p>
+						{#if o.preview}
+							<input type="hidden" name="venueId" value={o.venues[0].id} />
+							<p>Set as pin for <strong>{o.preview.venueName}</strong>?</p>
+							{#each pinOutcome(o.preview) as line, i (i)}<p class="text-xs text-social">{line}</p>{/each}
+						{:else}
+							<p class="text-xs text-dim">{o.venues.length ? `This number is on ${o.venues.length} venues — which one is it?` : 'This number isn’t on any venue — which one is it?'}</p>
+							<select name="venueId" class="input h-9 text-xs" required aria-label="Venue">
+								<option value="">Pick the venue…</option>
+								{#if o.venues.length}
+									<optgroup label="On this number">{#each o.venues as v (v.id)}<option value={v.id}>{v.name}</option>{/each}</optgroup>
+								{/if}
+								<optgroup label="Every venue">{#each data.venues as v (v.id)}<option value={v.id}>{v.name}{v.zoneName ? ` · ${v.zoneName}` : ''}</option>{/each}</optgroup>
+							</select>
+						{/if}
+						{#if embed}<iframe title="Google map of the shared location" src={embed} class="h-40 w-full max-w-md rounded border border-line" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe>{/if}
+						<p class="flex gap-2">
+							<button name="answer" value="SET" class="btn-primary h-9 text-xs">Set as pin</button>
+							<button name="answer" value="NO" class="btn h-9 text-xs" formnovalidate>No</button>
+						</p>
+					</form>
+				{/each}
 			</div>
 		{/if}
 		{#if !data.blocks.length}<p class="panel text-sm text-dim">No act or venue has replied this week yet.</p>{/if}

@@ -272,18 +272,19 @@ export interface Tally {
 	left: number;
 	call: number;
 	kept: number; // Keep register: settled as dismissed, nothing written
+	pins?: number; // locations set as a venue's pin (absent in a flow started before pins were asked)
 }
-export const noTally = (): Tally => ({ applied: 0, left: 0, call: 0, kept: 0 });
+export const noTally = (): Tally => ({ applied: 0, left: 0, call: 0, kept: 0, pins: 0 });
 
 /** The closing message: the tally, then the senders with nothing to tap, then the link. */
 export function doneText(t: Tally, also: FlowSender[], link: string, ack: string[] = []) {
 	const lines = [...ack.map((a) => `✓ ${a}`), ...(ack.length ? [''] : [])];
-	lines.push(`Done · applied ${t.applied} · left ${t.left} · Wednesday call ${t.call}${t.kept ? ` · register kept ${t.kept}` : ''}`);
+	lines.push(`Done · applied ${t.applied} · left ${t.left} · Wednesday call ${t.call}${t.kept ? ` · register kept ${t.kept}` : ''}${t.pins ? ` · pins set ${t.pins}` : ''}`);
 	if (also.length) lines.push('', 'Also:', ...also.map((s) => `• ${s.name}: ${s.notes.join(' ')}`));
 	return `${clip(lines, 3800)}\n\nReview: ${link}`;
 }
 
-export const NOTHING_TO_GO_THROUGH = 'Nothing to go through: no open suggestions this week.';
+export const NOTHING_TO_GO_THROUGH = 'Nothing to go through: no open suggestions or locations this week.';
 export const STEP_ANSWERED = 'Already answered — nothing more was written.';
 export const STEP_OUT_OF_DATE = 'Out of date: send review again.';
 export const FLOW_RUNNING = 'Already going through this summary — answer the last message.';

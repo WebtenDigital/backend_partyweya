@@ -14,6 +14,9 @@ import { readingOn } from '#lib/server/suggest/live.js';
 import { Invalid } from '#lib/server/forms.js';
 import { kampalaToday } from '#lib/build/week.js';
 import { isWeek } from '#lib/server/register.js';
+import { pendingLocations, pinPreview } from '#lib/server/locations.js';
+import { pinFromLocation } from '#lib/server/venues.js';
+import { pinAck } from '#lib/inbox/locations.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ url }) => {
@@ -32,7 +35,11 @@ export const load: PageServerLoad = async ({ url }) => {
 	]);
 	// "Lead from this flyer", under each stored image or document in the messages column.
 	const flyer = await flyerContext([...review.blocks.flatMap((b) => b.messages.map((m) => m.row.id)), ...collectorBlocks.flatMap((c) => c.flyers.map((m) => m.id))]);
-	return { ...review, venues, nights, flyer, ...read, tally, reads, collectorBlocks, reading: readingOn() };
+	// Locations shared with us, any week, until answered: one venue's number gets the question; any other, a picker.
+	const locations = await Promise.all(
+		(await pendingLocations(prisma)).map(async (o) => ({ ...o, preview: o.venues.length === 1 ? await pinPreview(prisma, o, o.venues[0].id) : null }))
+	);
+	return { ...review, venues, nights, flyer, ...read, tally, reads, collectorBlocks, locations, reading: readingOn() };
 };
 
 const run = async (fn: () => Promise<unknown>) => {
@@ -64,6 +71,14 @@ export const actions: Actions = {
 		run(async () => {
 			const f = await request.formData();
 			return skipFlyer(String(f.get('mediaId') ?? ''), String(f.get('reason') ?? '') || null);
+		}),
+	// A shared location answered: set as the venue's pin (pinWrite, pinSource WHATSAPP) or not. Once.
+	pin: async ({ request }) =>
+		run(async () => {
+			const f = await request.formData();
+			const answer = f.get('answer') === 'SET' ? 'SET' : 'NO';
+			const r = await pinFromLocation({ messageId: String(f.get('messageId') ?? ''), venueId: String(f.get('venueId') ?? '') || null, answer, via: null });
+			return { pin: r.venueName ? pinAck(r.venueName, r.answer, r.after ?? undefined) : 'Location turned down.' };
 		}),
 	unskip: async ({ request }) => run(async () => unskipFlyer(String((await request.formData()).get('mediaId') ?? ''))),
 	// A suggestion set aside, with an optional reason. Writes nothing to the register.

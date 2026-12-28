@@ -63,7 +63,8 @@ export async function readers(week: string, db: Tx, phone?: string): Promise<Rea
 		db.inboxContact.findMany({ where: { collector: true, ignored: false, ...(phone && { phone }) }, select: { phone: true, label: true, person: true } }),
 		db.inboxMessage.findMany({
 			// A command ("review", a button tap) is nobody's word: it never makes its number due.
-			where: { direction: 'IN', command: null, sentAt: { gte: from, lt: to }, ...(phone && { contactPhone: phone }) },
+			// Nor is a shared location: it's a pin question (lib/server/locations.ts), not a word on a night.
+			where: { direction: 'IN', command: null, kind: { not: 'LOCATION' }, sentAt: { gte: from, lt: to }, ...(phone && { contactPhone: phone }) },
 			select: { id: true, contactPhone: true, sentAt: true },
 			orderBy: { sentAt: 'desc' }
 		})
@@ -125,8 +126,9 @@ export async function inputFor(week: string, reader: Reader, deps: Pick<ReadDeps
 	const { from, to } = weekWindow(week);
 	const [rows, venues] = await Promise.all([
 		deps.db.inboxMessage.findMany({
-			// Neither a command nor the system's own replies are part of what anyone said.
-			where: { contactPhone: reader.phone, sentAt: { gte: from, lt: to }, command: null, direction: { not: 'OUT_SYSTEM' } },
+			// Neither a command nor the system's own replies are part of what anyone said; a location
+			// is asked about as a pin, never read for nights.
+			where: { contactPhone: reader.phone, sentAt: { gte: from, lt: to }, command: null, direction: { not: 'OUT_SYSTEM' }, kind: { not: 'LOCATION' } },
 			select: {
 				id: true,
 				kind: true,

@@ -44,8 +44,17 @@ export interface ParsedMessage {
 	mediaMeta: unknown; //       whatever id / url / mime Telnyx gives — nothing is downloaded
 	refersTo: string | null; //  an edit's or revoke's (or reaction's) original: a Telnyx UUID or a wamid
 	buttonId: string | null; //  a tap on a reply button we sent: the id we gave it (stored as TEXT, its title the text)
+	location?: SharedLocation | null; // a location (kind LOCATION) whose coordinates read: where, and the place if one was shared
 	sentAt: Date; //             the message's own time — what a thread is ordered by
 	receivedAt: Date;
+}
+
+/** A shared location: a dropped pin (coordinates only) or a place (with its name and address). */
+export interface SharedLocation {
+	lat: number;
+	lng: number;
+	name: string | null;
+	address: string | null;
 }
 
 export interface ParsedAccount {
@@ -82,9 +91,27 @@ function firstPhone(v: unknown): string | null {
 
 const MEDIA: Record<string, Kind> = { image: 'IMAGE', video: 'VIDEO', audio: 'AUDIO', voice: 'VOICE', document: 'DOCUMENT', sticker: 'STICKER' };
 
+/** A coordinate as WhatsApp may send it: a number, or a decimal in a string. In range, or null. */
+function coord(v: unknown, max: number): number | null {
+	const n = typeof v === 'number' ? v : typeof v === 'string' && /^\s*-?\d+(\.\d+)?\s*$/.test(v) ? Number(v) : NaN;
+	return Number.isFinite(n) && Math.abs(n) <= max ? n : null;
+}
+
+/**
+ * A location object (Meta's shape, which Telnyx passes through for every other
+ * kind: { latitude, longitude, name?, address?, url? }) read into coordinates.
+ * Either coordinate unreadable or out of range: null — never offered as a pin.
+ */
+export function sharedLocation(part: J | null): SharedLocation | null {
+	const lat = coord(part?.latitude, 90);
+	const lng = coord(part?.longitude, 180);
+	if (lat === null || lng === null) return null;
+	return { lat, lng, name: str(part?.name)?.trim() ?? null, address: str(part?.address)?.trim() ?? null };
+}
+
 /** What the message is, from the coexistence body or the general messaging fields. */
-function readBody(payload: J): Pick<ParsedMessage, 'kind' | 'text' | 'caption' | 'mediaMeta' | 'refersTo' | 'buttonId'> {
-	const none = { text: null, caption: null, mediaMeta: null, refersTo: null, buttonId: null };
+function readBody(payload: J): Pick<ParsedMessage, 'kind' | 'text' | 'caption' | 'mediaMeta' | 'refersTo' | 'buttonId' | 'location'> {
+	const none = { text: null, caption: null, mediaMeta: null, refersTo: null, buttonId: null, location: null };
 	const body = obj(payload.body);
 	const type = str(body?.type);
 	if (body && type) {
@@ -98,7 +125,7 @@ function readBody(payload: J): Pick<ParsedMessage, 'kind' | 'text' | 'caption' |
 			const kind = type === 'audio' && part?.voice === true ? 'VOICE' : MEDIA[type];
 			return { ...none, kind, caption: str(part?.caption), mediaMeta: part ?? null };
 		}
-		if (type === 'location') return { ...none, kind: 'LOCATION', text: [str(part?.name), str(part?.address)].filter(Boolean).join(', ') || null, mediaMeta: part };
+		if (type === 'location') return { ...none, kind: 'LOCATION', text: [str(part?.name), str(part?.address)].filter(Boolean).join(', ') || null, mediaMeta: part, location: sharedLocation(part) };
 		if (type === 'contacts' || type === 'contact') return { ...none, kind: 'CONTACT', mediaMeta: body[type] ?? null };
 		if (type === 'reaction') return { ...none, kind: 'REACTION', text: str(part?.emoji), refersTo: str(part?.message_id) };
 		if (type === 'edit') {
@@ -124,6 +151,9 @@ function readBody(payload: J): Pick<ParsedMessage, 'kind' | 'text' | 'caption' |
 			if (original) return { ...none, kind: 'REVOKE', refersTo: original };
 		}
 	}
+	// A location with no body.type (the general messaging shape's body.location).
+	const loose = obj(body?.location);
+	if (loose && !type) return { ...none, kind: 'LOCATION', text: [str(loose.name), str(loose.address)].filter(Boolean).join(', ') || null, mediaMeta: loose, location: sharedLocation(loose) };
 	// The general messaging shape.
 	const media = Array.isArray(payload.media) ? payload.media : [];
 	if (media.length) {

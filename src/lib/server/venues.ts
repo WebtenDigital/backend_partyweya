@@ -206,3 +206,40 @@ export async function saveVenue(f: FormData) {
 	});
 	return { id, ...saved, phoneVerifiedAt: saved.phoneVerifiedAt?.toISOString() ?? null, updatedAt: saved.updatedAt.toISOString() };
 }
+
+/**
+ * A WhatsApp location answered: SET makes it the venue's pin (pinSource
+ * WHATSAPP) through pinWrite — the venue page's own path, so the near-the-line
+ * and Pin disagrees rules apply as they do there; NO writes nothing to the
+ * venue. Either way the message is answered once: a second answer, from
+ * either screen, is refused and writes nothing. `via`: "WHATSAPP" for the
+ * review's [Yes]/[No], null for the web page.
+ */
+export async function pinFromLocation(input: { messageId: string; venueId: string | null; answer: 'SET' | 'NO'; via: 'WHATSAPP' | null; now?: Date }) {
+	const now = input.now ?? new Date();
+	return prisma.$transaction(async (tx) => {
+		const m = await tx.inboxMessage.findUnique({ where: { id: input.messageId }, select: { kind: true, direction: true, lat: true, lng: true, pinAnswer: true } });
+		if (!m || m.kind !== 'LOCATION' || m.direction !== 'IN' || m.lat == null || m.lng == null) throw new Invalid('That message has no location to set as a pin.');
+		if (m.pinAnswer) throw new Invalid('That location was already answered — nothing more was written.');
+		const venue = input.venueId
+			? await tx.venue.findUnique({ where: { id: input.venueId }, select: { id: true, name: true, zoneName: true, zoneSource: true, nearLine: true, updatedAt: true } })
+			: null;
+		if (input.venueId && !venue) throw new Invalid('That venue is no longer in the register.');
+		if (input.answer === 'SET' && !venue) throw new Invalid('Which venue — pick one first.');
+		const before: ZoneState | null = venue && { zoneName: venue.zoneName, zoneSource: venue.zoneSource, nearLine: venue.nearLine };
+		let after: ZoneState | null = null;
+		if (input.answer === 'SET' && venue && before) {
+			const data = await pinWrite(before, { lat: m.lat, lng: m.lng, source: 'WHATSAPP' });
+			data.zoneName = await checkZone(tx, data.zoneName, venue.zoneName);
+			const { count } = await tx.venue.updateMany({ where: { id: venue.id, updatedAt: venue.updatedAt }, data });
+			if (!count) throw new Invalid(`${venue.name} changed just now — try again.`);
+			after = { zoneName: data.zoneName, zoneSource: data.zoneSource, nearLine: data.nearLine };
+		}
+		const { count } = await tx.inboxMessage.updateMany({
+			where: { id: input.messageId, pinAnswer: null },
+			data: { pinAnswer: input.answer, pinVenueId: venue?.id ?? null, pinAnsweredAt: now, pinVia: input.via }
+		});
+		if (!count) throw new Invalid('That location was already answered — nothing more was written.');
+		return { venueId: venue?.id ?? null, venueName: venue?.name ?? null, answer: input.answer, before, after };
+	});
+}

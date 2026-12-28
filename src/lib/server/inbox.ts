@@ -31,6 +31,8 @@ export const dbStore = (db: Tx = prisma): InboxStore => ({
 				text: m.text,
 				caption: m.caption,
 				mediaMeta: (m.mediaMeta ?? undefined) as never,
+				// A shared location's coordinates, read once here: what the pin offer reads.
+				...(m.location && { lat: m.location.lat, lng: m.location.lng, placeName: m.location.name, placeAddress: m.location.address }),
 				refersTo: m.refersTo,
 				// A command is stored like any message, marked, and needs no reviewing: it isn't anyone's word on a night.
 				command: m.command ?? null,

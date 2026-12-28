@@ -33,6 +33,7 @@ import {
 } from '../inbox/wa-review.js';
 import { GO_TITLE, goButtonId, stoppedText } from '../inbox/wa-flow.js';
 import { readingWeek } from '../build/week.js';
+import { pendingLocations } from './locations.js';
 import { dayLabel } from '../build/search.js';
 
 export interface ReviewDeps {
@@ -108,7 +109,10 @@ export async function waiting(week: string, db: Tx = prisma): Promise<Waiting & 
 	const own = new Set(review.blocks.map((b) => b.sender.phone));
 	for (const c of collectors)
 		if (!own.has(c.phone) && attentionOf({ rows: [], suggestions: read.suggestions[c.phone] ?? [], run: read.runs[c.phone], appliedAt: null }).state === 'needs') needYou.push(c.name);
-	return { plain: rows.length, needYou: needYou.sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' })), rows };
+	// Locations: any week's, until answered. One venue's number: asked in [Go through them]; any other, on the page.
+	const locations = await pendingLocations(db);
+	const pins = locations.filter((o) => o.venues.length === 1).map((o) => o.venues[0].name);
+	return { plain: rows.length, needYou: needYou.sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' })), rows, pins, unplaced: locations.length - pins.length };
 }
 
 function outcomeOf(r: Awaited<ReturnType<typeof readWeek>>): ReadOutcome | null {
@@ -145,13 +149,13 @@ export async function runReview(d: ReviewDeps, messageId: string) {
 		);
 		const outcome = outcomeOf(r);
 		if (!outcome) return { status: 'duplicate' as const };
-		const w = outcome.kind === 'failed' ? { plain: 0, needYou: [] } : await waiting(week, db);
+		const w: Waiting = outcome.kind === 'failed' ? { plain: 0, needYou: [] } : await waiting(week, db);
 		const batchId = 'batchId' in r ? r.batchId : null;
-		// [Apply plain confirms] when there are some; [Go through them] when anyone needs me.
+		// [Apply plain confirms] when there are some; [Go through them] when anyone needs me, or a location waits to be a pin.
 		const buttons = batchId
 			? [
 					...(showsApply(outcome, w) ? [{ id: applyButtonId(batchId), title: APPLY_TITLE }] : []),
-					...(outcome.kind !== 'failed' && w.needYou.length ? [{ id: goButtonId(batchId), title: GO_TITLE }] : [])
+					...(outcome.kind !== 'failed' && (w.needYou.length || w.pins?.length) ? [{ id: goButtonId(batchId), title: GO_TITLE }] : [])
 				]
 			: [];
 		await say({ text: summaryText(outcome, w, d.link(week)), ...(buttons.length && { buttons }) });

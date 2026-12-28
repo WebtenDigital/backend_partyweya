@@ -11,6 +11,11 @@
 // makes every step of an older batch out of date. Only REVIEW_PHONE is ever
 // written to, only inside WhatsApp's 24-hour window; if a send fails, the flow
 // stops and the next message says so.
+//
+// A location shared from a number on exactly one venue is asked here too, after
+// that sender's items (or at the end): "Set as pin for <venue>? <zone>" [Yes]
+// [No]. Yes sets it through venues.ts pinFromLocation (pinWrite); No writes
+// nothing to the venue. Any other location is the web page's, with a picker.
 
 import type { Tx } from './db.js';
 import { prisma } from './prisma.js';
@@ -20,6 +25,10 @@ import { weekCollectors } from './collectors.js';
 import { failureMessage } from './forms.js';
 import { freshBatch, reply, type ReviewDeps } from './wa-review.js';
 import type { Outbound } from './whatsapp.js';
+import { pendingLocations, pinPreview } from './locations.js';
+import { pinFromLocation } from './venues.js';
+import { Invalid } from './forms.js';
+import { pinAck, pinQuestion } from '../inbox/locations.js';
 import { attentionOf, unattached } from '../inbox/attention.js';
 import { choiceFrom } from '../inbox/suggest.js';
 import { bills, clashes, defaultNightName, inRotation, noChoice, refusal, type Status, type VenueNight } from '../inbox/weekreview.js';
@@ -88,7 +97,7 @@ export async function flowPlan(week: string, db: Tx = prisma): Promise<FlowSende
 
 // ─── The flow's state ────────────────────────────────────────────────────
 
-type Entry = { t: 'sender'; phone: string } | { t: 'item'; phone: string; id: string } | { t: 'lead'; phone: string; id: string };
+type Entry = { t: 'sender'; phone: string } | { t: 'item'; phone: string; id: string } | { t: 'lead'; phone: string; id: string } | { t: 'pin'; phone: string; id: string; venueId: string };
 interface FlowData {
 	week: string;
 	senders: FlowSender[];
@@ -110,6 +119,7 @@ interface StepData {
 	item?: FlowItem;
 	lead?: Lead;
 	matches?: string[]; //        venue: the venues offered, in order
+	pin?: { messageId: string; venueId: string; venueName: string }; // a location offered as this venue's pin
 	choices: string[]; //         the buttons sent: an answer must be one of them
 }
 
@@ -173,6 +183,17 @@ const withNotes = (text: string, notes: string[]) => (notes.length ? `${text}\n\
 async function next(c: Ctx): Promise<void> {
 	while (c.data.queue.length) {
 		const e = c.data.queue.shift()!;
+		if (e.t === 'pin') {
+			// Still waiting, and still that one venue's number? Else the page (or a newer tap) has it.
+			const [offer] = await pendingLocations(c.db, { ids: [e.id] });
+			if (!offer || offer.venues.length !== 1 || offer.venues[0].id !== e.venueId) continue;
+			const p = await pinPreview(c.db, offer, e.venueId);
+			if (!p) continue;
+			await save(c);
+			const q = pinQuestion(p);
+			await ask(c, { kind: 'pin', phone: e.phone, text: q.text, buttons: q.buttons, data: { phone: e.phone, pin: { messageId: e.id, venueId: e.venueId, venueName: p.venueName } } });
+			return;
+		}
 		const s = senderOf(c, e.phone);
 		if (e.t === 'sender') {
 			const open = await openIds(c, s.items.map((x) => x.id));
@@ -348,6 +369,18 @@ async function answer(c: Ctx, step: { kind: string; suggestionId: string | null 
 	const s = senderOf(c, d.phone);
 	const item = d.item;
 	switch (step.kind) {
+		case 'pin': {
+			const pin = d.pin!;
+			try {
+				const r = await pinFromLocation({ messageId: pin.messageId, venueId: pin.venueId, answer: choice === 'y' ? 'SET' : 'NO', via: 'WHATSAPP', now: c.now() });
+				c.ack.push(pinAck(pin.venueName, r.answer, r.after ?? undefined));
+				if (r.answer === 'SET') c.data.tally.pins = (c.data.tally.pins ?? 0) + 1;
+			} catch (e) {
+				if (!(e instanceof Invalid)) throw e;
+				c.ack.push(`Pin not set: ${pin.venueName} — ${e.message}`);
+			}
+			return false;
+		}
 		case 'sender': {
 			if (choice === 'skip') {
 				const open = await openIds(c, s.items.map((x) => x.id));
@@ -476,8 +509,12 @@ export async function runGo(d: ReviewDeps, buttonId: string | null) {
 	const existing = await db.inboxReviewStep.findUnique({ where: { id: flowId } });
 	if (existing) return say(existing.answeredAt ? ALREADY_DONE : FLOW_RUNNING).then(() => ({ status: 'already' as const }));
 	const { tap, also } = flowOrder(await flowPlan(week, db));
-	if (!tap.length && !also.length) return say(NOTHING_TO_GO_THROUGH).then(() => ({ status: 'nothing' as const }));
-	const data: FlowData = { week, senders: [...tap, ...also], also, queue: tap.map((s) => ({ t: 'sender', phone: s.phone })), tally: noTally() };
+	// Locations from a number on exactly one venue: after that sender's items, or at the end.
+	const pins = (await pendingLocations(db)).filter((o) => o.venues.length === 1).map((o): Entry => ({ t: 'pin', phone: o.phone, id: o.id, venueId: o.venues[0].id }));
+	if (!tap.length && !also.length && !pins.length) return say(NOTHING_TO_GO_THROUGH).then(() => ({ status: 'nothing' as const }));
+	const queue: Entry[] = tap.flatMap((s): Entry[] => [{ t: 'sender', phone: s.phone }, ...pins.filter((p) => p.phone === s.phone)]);
+	queue.push(...pins.filter((p) => !tap.some((s) => s.phone === p.phone)));
+	const data: FlowData = { week, senders: [...tap, ...also], also, queue, tally: noTally() };
 	try {
 		await db.inboxReviewStep.create({ data: { id: flowId, batchId: batch.id, kind: 'flow', data: data as never } });
 	} catch {
