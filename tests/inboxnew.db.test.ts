@@ -139,3 +139,17 @@ test('a new organiser, the number attached', () =>
 		assert.deepEqual([o?.name, o?.phone], ['ZZ Qwxv Promotions', null]);
 		assert.equal((await contact(tx))?.organiserId, 'zz-qwxv-promotions');
 	}));
+
+test('matches found but none is right: "None of these — add as new" doesn’t offer the listed matches again', () =>
+	rolledBack(async (tx) => {
+		await tx.act.create({ data: { id: 'zz-ice-prince', name: 'Ice Prince Zq', role: 'ARTIST' } });
+		// "Prince Zq" sits inside "Ice Prince Zq", as "Prince" does in "Ice Prince". Without the list it was shown, the match comes back as "Did you mean …?" …
+		const asked = await post('addNew', { type: 'act', name: 'Prince Zq', role: 'ARTIST' });
+		assert.equal(asked.status, 409);
+		assert.deepEqual((asked.data?.close as { id: string }[]).map((c) => c.id), ['zz-ice-prince']);
+		// … but after "None of these" it isn't: the act is made and the number attached.
+		const r = await post('addNew', { type: 'act', name: 'Prince Zq', role: 'ARTIST', shown: 'act:zz-ice-prince' });
+		assert.deepEqual(r, { added: { type: 'act', id: 'prince-zq', name: 'Prince Zq' } });
+		assert.equal((await contact(tx))?.actId, 'prince-zq');
+		assert.equal((await tx.act.findUnique({ where: { id: 'zz-ice-prince' } }))?.name, 'Ice Prince Zq', 'the listed match is untouched');
+	}));

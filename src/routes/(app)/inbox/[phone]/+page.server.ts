@@ -199,7 +199,7 @@ export const actions: Actions = {
 		const link = linkFor(type as RecordType, id, who);
 		await prisma.inboxContact.upsert({ where: { phone }, create: { phone, ...link }, update: link });
 	},
-	// Who is this, when the search finds nothing: make the act, venue or organiser — the same
+	// Who is this, when the search finds nothing or none of its matches is right: make the act, venue or organiser — the same
 	// record /add or the roster would make — and attach this number to it, as "This is them" does.
 	// Close names in the register are offered first ("Did you mean …?"); confirmNew adds anyway.
 	// Writes the new record and InboxContact only: no night, no zone (a new venue's comes from a pin).
@@ -217,7 +217,9 @@ export const actions: Actions = {
 		const who = personFrom(f);
 		if ('error' in who) return fail(400, { error: who.error, pending });
 		if (f.get('confirmNew') !== 'yes') {
-			const close = closeNames(name, await registerNames());
+			// "None of these — add as new": the matches the search just listed aren't offered again.
+			const shown = new Set(String(f.get('shown') ?? '').split(',').filter(Boolean));
+			const close = closeNames(name, (await registerNames()).filter((r) => !shown.has(`${r.type}:${r.id}`)));
 			if (close.length) return fail(409, { pending, close: close.map((c) => ({ type: c.type, id: c.id, name: c.name, via: c.via })) });
 		}
 		try {
