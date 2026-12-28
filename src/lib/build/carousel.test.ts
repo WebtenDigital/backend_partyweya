@@ -138,3 +138,21 @@ test('test 6 (layout): TikTok holds the right-edge and bottom margins, with the 
 	assert.ok(SPEC.tt.cardTop + 3 * CARD.h + 2 * SPEC.tt.gap <= HEIGHT.tt - SPEC.tt.bottom, 'three cards fit above the bottom margin');
 	assert.ok(MARGIN >= 37);
 });
+
+test('a paste from the wrong week: every row refused, by its row number, naming the date', () => {
+	// The 21 Dec list pasted on the week of 28 Dec: 22 cards, rows 2–23, all outside the week.
+	const { cards, errors } = parseCards(DEC, '2026-12-28');
+	assert.equal(cards.length, 0, 'nothing to preview when rows are refused');
+	const rows = [...new Set(errors.map((e) => e.row))];
+	assert.deepEqual(rows, Array.from({ length: 22 }, (_, i) => i + 2));
+	const outside = errors.filter((e) => /^2026-12-2[2-7] isn’t in the week of 2026-12-28/.test(e.message));
+	assert.deepEqual(outside.map((e) => e.row), rows, 'each row says its date is outside the week');
+});
+
+test('every carousel form posts with the page’s week (a bare "?/name" drops ?week= and the preview vanishes)', () => {
+	for (const page of ['../../routes/(app)/build/carousel/+page.svelte', '../../routes/(app)/build/carousel/photos/+page.svelte']) {
+		const src = readFileSync(new URL(page, import.meta.url), 'utf8');
+		assert.doesNotMatch(src, /(form)?action="\?\//, `${page}: an action without the week`);
+		assert.match(src, /const act = \(name: string\) => `\?\/\$\{name\}/, page);
+	}
+});

@@ -4,6 +4,8 @@
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+	// Actions keep the page's ?week= (a bare "?/name" drops it), so "← Carousel" still goes back to that week.
+	const act = (name: string) => `?/${name}${data.back ? `&week=${data.back}` : ''}`;
 
 	// ── Upload: straight to Storage through a one-time link, then ?/add takes it in ──
 	let file = $state<File | null>(null);
@@ -108,7 +110,7 @@
 			<form
 				bind:this={addForm}
 				method="POST"
-				action="?/add"
+				action={act('add')}
 				class="hidden"
 				use:enhance={() =>
 					async ({ update }) => {
@@ -161,7 +163,7 @@
 					{/each}
 				</div>
 			</div>
-			<form method="POST" action="?/photo" use:enhance class="flex flex-wrap items-end gap-3">
+			<form method="POST" action={act('photo')} use:enhance class="flex flex-wrap items-end gap-3">
 				<input type="hidden" name="id" value={p.id} />
 				<input type="hidden" name="focusX" value={x.fx} />
 				<input type="hidden" name="focusY" value={x.fy} />
@@ -180,7 +182,7 @@
 				<button class="btn-primary h-10" data-photo-save>{dirty(p) ? 'Save focus & details' : 'Save'}</button>
 				{#if form?.saved === p.id}<span class="text-xs text-vetted">Saved.</span>{/if}
 			</form>
-			<form method="POST" action="?/retire" use:enhance>
+			<form method="POST" action={act('retire')} use:enhance>
 				<input type="hidden" name="id" value={p.id} />
 				<button class="text-xs text-dim underline">Take out of the library</button>
 			</form>
@@ -192,7 +194,7 @@
 	<section class="panel space-y-2" data-media-log>
 		<h2 class="panel-title">Paste the MEDIA LOG</h2>
 		<p class="text-xs text-dim">From the carousel sheet’s MEDIA LOG tab, tab-separated: Week · Cover file · Cover file ID · Cover credit · Background files · Background file IDs. Photos are matched by file name and marked as used that week.</p>
-		<form method="POST" action="?/mediaLog" use:enhance class="space-y-2">
+		<form method="POST" action={act('mediaLog')} use:enhance class="space-y-2">
 			<textarea class="input h-28 w-full font-mono text-xs" name="log"></textarea>
 			<button class="btn h-9 text-sm">Read the log</button>
 		</form>

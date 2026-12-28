@@ -11,13 +11,18 @@
 		if (form && 'paste' in form && typeof form.paste === 'string') paste = form.paste;
 	});
 	let busy = $state('');
-	const working = (what: string) => () => {
+	const working = (what: string) => ({ submitter }: { submitter: HTMLElement | null }) => {
 		busy = what;
-		return async ({ update }: { update: (o?: { reset?: boolean }) => Promise<void> }) => {
-			await update({ reset: false });
+		// Preview saves nothing: show its answer without reloading the page's data (thumbnails, renders).
+		const reload = !submitter?.hasAttribute('data-preview');
+		return async ({ update }: { update: (o?: { reset?: boolean; refreshAll?: boolean; navigate?: boolean }) => Promise<void> }) => {
+			await update({ reset: false, refreshAll: reload, navigate: false });
 			busy = '';
 		};
 	};
+	// Every action carries the week: a bare "?/name" drops the page's ?week=, the action can't tell which
+	// week it's for, and the reload after it lands on the default week — clearing what the action showed.
+	const act = (name: string) => `?/${name}&week=${data.week}`;
 	let editing = $state<number | null>(null);
 	let size = $state<'ig' | 'tt'>('ig');
 
@@ -90,8 +95,8 @@
 		<form method="POST" class="space-y-2" use:enhance={working('paste')}>
 			<textarea class="input h-40 w-full font-mono text-xs" name="paste" bind:value={paste} data-paste-box></textarea>
 			<div class="flex gap-2">
-				<button class="btn h-10" formaction="?/preview" disabled={!paste.trim() || !!busy} data-preview>{busy === 'paste' ? 'Checking…' : 'Preview'}</button>
-				<button class="btn-primary h-10" formaction="?/save" disabled={!paste.trim() || !!busy} data-save-paste>Save as a version</button>
+				<button class="btn h-10" formaction={act('preview')} disabled={!paste.trim() || !!busy} data-preview>{busy === 'paste' ? 'Checking…' : 'Preview'}</button>
+				<button class="btn-primary h-10" formaction={act('save')} disabled={!paste.trim() || !!busy} data-save-paste>Save as a version</button>
 			</div>
 		</form>
 		{#if form?.pasteError}<p class="text-sm text-energy" data-paste-error>{form.pasteError}</p>{/if}
@@ -138,7 +143,7 @@
 							</div>
 							<p class="text-xs text-dim">{c.line}</p>
 							{#if c.state === 'unresolved'}
-								<form method="POST" action="?/image" enctype="multipart/form-data" class="mt-2 flex flex-wrap items-end gap-2" use:enhance={working(`image${c.index}`)} data-resolve={c.index}>
+								<form method="POST" action={act('image')} enctype="multipart/form-data" class="mt-2 flex flex-wrap items-end gap-2" use:enhance={working(`image${c.index}`)} data-resolve={c.index}>
 									<input type="hidden" name="index" value={c.index} />
 									<p class="w-full text-xs text-dim">The Poster link ({c.poster.slice(0, 60)}) isn’t a library poster. Give this card its flyer — it’s kept for this card only, not as a night’s poster.</p>
 									<input class="input" type="file" name="file" accept="image/jpeg,image/png,image/webp" />
@@ -147,7 +152,7 @@
 								</form>
 							{/if}
 							{#if editing === c.index}
-								<form method="POST" action="?/card" class="mt-2 grid gap-2 sm:grid-cols-4" use:enhance={working(`card${c.index}`)} data-edit={c.index}>
+								<form method="POST" action={act('card')} class="mt-2 grid gap-2 sm:grid-cols-4" use:enhance={working(`card${c.index}`)} data-edit={c.index}>
 									<input type="hidden" name="index" value={c.index} />
 									<label class="field sm:col-span-2"><span>Event (one line; shrinks to 85% at most)</span><input class="input" name="event" value={c.event} /></label>
 									<label class="field"><span>Venue</span><input class="input" name="venue" value={c.venue} /></label>
@@ -172,7 +177,7 @@
 			<p class="text-xs text-dim">
 				One cover (used once, ever) and up to three backgrounds (not again within 4 weeks), each across a run of slides — the cover is slide 1, so the strip is slides 2–{data.columns + 1}. Focus points and zoom are set on <a class="underline" href="/build/carousel/photos?week={data.week}">the photo library</a>.
 			</p>
-			<form method="POST" action="?/photos" class="space-y-3" use:enhance={working('photos')}>
+			<form method="POST" action={act('photos')} class="space-y-3" use:enhance={working('photos')}>
 				<div class="flex flex-wrap items-end gap-3">
 					<label class="field">
 						<span>Cover</span>
@@ -211,7 +216,7 @@
 		<section class="panel space-y-3" data-render>
 			<div class="flex flex-wrap items-center justify-between gap-3">
 				<h2 class="panel-title">Render</h2>
-				<form method="POST" action="?/render" use:enhance={working('render')}>
+				<form method="POST" action={act('render')} use:enhance={working('render')}>
 					<button class="btn-primary h-10" disabled={!!busy || !data.storage} data-render-button>{busy === 'render' ? 'Rendering…' : `Render version ${data.n}`}</button>
 				</form>
 			</div>
