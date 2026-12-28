@@ -296,6 +296,7 @@ model Venue {
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @default(now()) @updatedAt
   inboxContacts InboxContact[] // a WhatsApp number attached by hand on /inbox
+  sharedPins    InboxMessage[] // WhatsApp locations set (or turned down) as its pin
 
   @@index([zoneName])
   @@index([nextContactDue])
@@ -788,6 +789,17 @@ model InboxMessage {
   reviewNote       String?
   command          String? //              "review" | "apply" | "go" | "answer": a command from REVIEW_PHONE, not a message to read — never makes anyone due, never a flyer or a lead
   media            InboxMedia? //          the stored image / document, if it was one (stage 1c)
+  // A location the sender shared (kind LOCATION): where, as WhatsApp gave it.
+  lat              Float?
+  lng              Float?
+  placeName        String? //              a shared place's name; a dropped pin has none
+  placeAddress     String?
+  // …and what YSM decided: set as a venue's pin (pinSource WHATSAPP), or not. Asked once.
+  pinVenue         Venue?         @relation(fields: [pinVenueId], references: [id], onDelete: SetNull)
+  pinVenueId       String?
+  pinAnswer        String? //              "SET" | "NO"; null: not answered yet
+  pinAnsweredAt    DateTime?
+  pinVia           String? //              "WHATSAPP": the review's [Yes]/[No]; null: the web page
   createdAt        DateTime       @default(now())
 
   @@index([contactPhone, sentAt])
