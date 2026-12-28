@@ -101,9 +101,9 @@ interface Spec {
 }
 export const SPEC: Record<Size, Spec> = {
 	// Fix 6: cards and headings start together at x 48 (the cards widened for the larger text).
-	ig: { h: 1440, headingX: 48, headingTop: 78, underline: { dx: 100, y: 163, w: 505 }, cardX: 48, cardTop: 253, gap: 46, bottom: 40, bridge: { before: 170, w: 420 } },
+	ig: { h: 1440, headingX: 106, headingTop: 78, underline: { dx: 100, y: 163, w: 505 }, cardX: 106, cardTop: 253, gap: 46, bottom: 40, bridge: { before: 170, w: 420 } },
 	// TikTok's own header covers the top of a photo post: the headings start TT_TOP_CLEAR down, and the rest follows.
-	tt: { h: 1270, headingX: 48, headingTop: 110, underline: { dx: 100, y: 188, w: 505 }, cardX: 48, cardTop: 256, gap: 19, bottom: 40, bridge: { before: 170, w: 420 } }
+	tt: { h: 1270, headingX: 106, headingTop: 110, underline: { dx: 100, y: 188, w: 505 }, cardX: 106, cardTop: 256, gap: 19, bottom: 40, bridge: { before: 170, w: 420 } }
 };
 export const TT_TOP_CLEAR = 110;
 export const UNDERLINE_ASPECT = 103 / 1600; // static/carousel/underline.png

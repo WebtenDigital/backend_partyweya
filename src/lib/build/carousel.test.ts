@@ -184,6 +184,7 @@ test('Fix 6: the card holds its text top to bottom, and three cards fit a column
 		assert.ok(s.gap >= 16, `${size}: a gap of ${s.gap}`);
 		assert.ok(s.cardX >= MARGIN && s.cardX + CARD.w <= SLIDE_W - MARGIN, `${size}: the card inside the slide's margins`);
 		assert.equal(s.headingX, s.cardX, `${size}: the day heading lines up with the cards`);
+		assert.equal(s.cardX, SLIDE_W - s.cardX - CARD.w, `${size}: the card centred (equal left and right margins)`);
 		// A full column in the layout: no overflow.
 		const three = parseCards(NOV, '2026-11-30').cards.filter((c) => c.column === 2);
 		assert.equal(three.length, 3);
