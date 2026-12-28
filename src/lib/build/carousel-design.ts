@@ -93,8 +93,10 @@ interface Spec {
 }
 export const SPEC: Record<Size, Spec> = {
 	ig: { h: 1440, headingX: 100, headingTop: 78, underline: { dx: 100, y: 163, w: 505 }, cardX: 88, cardTop: 253, gap: 59, bottom: 40, bridge: { before: 170, w: 420 } },
-	tt: { h: 1270, headingX: 100, headingTop: 30, underline: { dx: 100, y: 108, w: 505 }, cardX: 88, cardTop: 176, gap: 24, bottom: 40, bridge: { before: 170, w: 420 } }
+	// TikTok's own header covers the top of a photo post: the headings start TT_TOP_CLEAR down, and the rest follows.
+	tt: { h: 1270, headingX: 100, headingTop: 110, underline: { dx: 100, y: 188, w: 505 }, cardX: 88, cardTop: 256, gap: 24, bottom: 40, bridge: { before: 170, w: 420 } }
 };
+export const TT_TOP_CLEAR = 110;
 export const UNDERLINE_ASPECT = 103 / 1600; // static/carousel/underline.png
 export const MARGIN = 40; //                   cards and text stay this far inside their slide (37 px × 1.08)
 

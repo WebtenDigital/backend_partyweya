@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { columnsOf, creditOf, cropRect, dateRange, defaultRanges, driveFileId, parseCards, priceLabel, slideNames, time12 } from './carousel.js';
-import { CARD, COVER, MARGIN, SLIDE_W, SPEC, coverBottom, crossings, layout, turned, HEIGHT } from './carousel-design.js';
+import { CARD, COVER, MARGIN, SLIDE_W, SPEC, coverBottom, crossings, layout, turned, HEIGHT, TT_TOP_CLEAR } from './carousel-design.js';
 
 const fixture = (f: string) => readFileSync(new URL(`../../../tests/fixtures/carousel/${f}`, import.meta.url), 'utf8');
 const NOV = fixture('30-nov-2026.tsv');
@@ -129,6 +129,10 @@ test('test 6 (layout): TikTok holds the right-edge and bottom margins, with the 
 	// "Party Program" and "Swipe": at least 150 px above the bottom.
 	assert.ok(HEIGHT.tt - coverBottom('tt') >= 150, `${HEIGHT.tt - coverBottom('tt')}`);
 	assert.ok(HEIGHT.tt - (COVER.arrow.cy.tt + COVER.arrow.d / 2) >= 150);
-	assert.ok(SPEC.tt.gap < SPEC.ig.gap && SPEC.tt.cardTop < SPEC.ig.cardTop, 'tighter vertical spacing');
+	assert.ok(SPEC.tt.gap < SPEC.ig.gap, 'tighter spacing between cards');
+	// TikTok's header covers the top: at least 110 px clear above the day headings, and a full column still fits.
+	assert.ok(SPEC.tt.headingTop >= TT_TOP_CLEAR && TT_TOP_CLEAR >= 110);
+	assert.ok(SPEC.tt.underline.y > SPEC.tt.headingTop && SPEC.tt.cardTop > SPEC.tt.underline.y);
+	assert.ok(SPEC.tt.cardTop + 3 * CARD.h + 2 * SPEC.tt.gap <= HEIGHT.tt - SPEC.tt.bottom, 'three cards fit above the bottom margin');
 	assert.ok(MARGIN >= 37);
 });
