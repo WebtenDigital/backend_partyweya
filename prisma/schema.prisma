@@ -421,6 +421,7 @@ model Residency {
   publications Publication[]
   visits       Visit[]
   offs         DateOff[]
+  posters      Poster[] //  its flyer: the standing one, or one date's
 
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
@@ -507,6 +508,7 @@ model Occurrence {
   reminders    Reminder[]
   visits       Visit[]
   offs         DateOff[]
+  posters      Poster[] //  this date's flyer
 
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
@@ -789,6 +791,7 @@ model InboxMessage {
   reviewNote       String?
   command          String? //              "review" | "apply" | "go" | "answer": a command from REVIEW_PHONE, not a message to read — never makes anyone due, never a flyer or a lead
   media            InboxMedia? //          the stored image / document, if it was one (stage 1c)
+  posters          Poster[] //             posters made from it ("Use as poster")
   // A location the sender shared (kind LOCATION): where, as WhatsApp gave it.
   lat              Float?
   lng              Float?
@@ -878,6 +881,7 @@ enum SettleAction {
   SKIP //     a flyer not listed ("past date"): no night — the one action with none
   OFFER //    an offer a sender named, added to the night — not an Apply of their block
   CALL //     put on Wednesday's call (its callNote) from the WhatsApp review: the night itself unchanged
+  POSTER //   a flyer made the night's poster ("Use as poster"): the night itself unchanged
 }
 
 model InboxSettlement {
@@ -1136,4 +1140,80 @@ model DateOff {
 
   @@index([occurrenceId])
   @@index([residencyId, date])
+}
+
+// ─────────────────────────────────────────────────────────────────────
+//  POSTERS — a night's flyer, for the carousel. The original is kept in
+//  the private Supabase Storage bucket "posters" (deduplicated by sha256,
+//  never expires — unlike inbox-media); a JPEG copy goes to YSM's Google
+//  Drive (Posters - Library), which is what Cora opens. A poster belongs
+//  to exactly one of: a standing night (its weekly flyer), a standing
+//  night's one date, or a dated night. Never deleted: a new one retires
+//  the old. A poster is evidence, never a confirm — it changes no fact.
+// ─────────────────────────────────────────────────────────────────────
+
+enum PosterSource {
+  WHATSAPP // "Use as poster" on a flyer in the week review
+  UPLOAD //   a file uploaded on the night's page
+  URL //      an image URL pasted on the night's page
+}
+
+enum DriveStatus {
+  PENDING // not copied yet (or retrying)
+  STORED //  in Drive: driveFileId set
+  FAILED //  the copy failed: retried, and listed on /posters
+}
+
+model Poster {
+  id                 String        @id @default(cuid())
+  // Exactly one of: residencyId alone (standing) · residencyId + date (one date) · occurrenceId alone (a dated night). Checked in SQL.
+  residency          Residency?    @relation(fields: [residencyId], references: [id], onDelete: Restrict)
+  residencyId        String?
+  date               DateTime?     @db.Date
+  occurrence         Occurrence?   @relation(fields: [occurrenceId], references: [id], onDelete: Restrict)
+  occurrenceId       String?
+  // The original file, in the "posters" bucket: "sha256/<hex>.<ext>" — shared by posters of the same image.
+  storagePath        String
+  sha256             String
+  mimeType           String
+  bytes              Int
+  width              Int?
+  height             Int?
+  source             PosterSource
+  message            InboxMessage? @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  messageId          String? //      WHATSAPP: the flyer's message
+  imageUrl           String? //      URL: the image fetched
+  originalUrl        String? //      the post or page it came from, as given
+  showsDate          Boolean //      the flyer names a date — never a standing poster
+  showsGuest         Boolean //      …or a guest — never a standing poster
+  addedBy            String
+  addedAt            DateTime      @default(now())
+  retiredAt          DateTime? //    replaced (or taken off): kept as history
+  // The JPEG copy in Drive (max 1500 px on the long side).
+  driveFileId        String?
+  driveStatus        DriveStatus   @default(PENDING)
+  driveError         String?
+  driveAttempts      Int           @default(0)
+  driveLastAttemptAt DateTime?
+
+  @@index([residencyId])
+  @@index([occurrenceId])
+  @@index([sha256])
+  @@index([driveStatus])
+}
+
+// The Google Drive grant posters are uploaded with: YSM's own account, scope
+// drive.file only (the backend sees only files it made). One row. The refresh
+// token is encrypted (AES-GCM, key POSTER_TOKEN_KEY, Vercel only). Each
+// database has its own row and folder: dev's "Posters - Library (dev)",
+// production's "Posters - Library".
+model DriveGrant {
+  id           String    @id @default("drive")
+  email        String //    the account that granted it — must be DRIVE_OWNER_EMAIL
+  refreshToken String //    encrypted: iv.tag.ciphertext, base64url
+  folderId     String? //   the Library folder, made by the backend through this grant
+  folderName   String?
+  grantedAt    DateTime  @default(now())
+  lastError    String? //   e.g. invalid_grant: revoked or expired — /posters links to reconnect
+  lastErrorAt  DateTime?
 }
