@@ -132,6 +132,8 @@ test('test 6 (layout): TikTok holds the right-edge and bottom margins, with the 
 	assert.ok(SPEC.tt.gap < SPEC.ig.gap, 'tighter spacing between cards');
 	// TikTok's header covers the top: at least 110 px clear above the day headings, and a full column still fits.
 	assert.ok(SPEC.tt.headingTop >= TT_TOP_CLEAR && TT_TOP_CLEAR >= 110);
+	assert.ok(COVER.titleTop.tt >= TT_TOP_CLEAR, 'the TikTok cover title clears the header too');
+	assert.equal(HEIGHT.tt - coverBottom('tt'), 150, 'the cover\'s lower group as low as the 150 px rule allows');
 	assert.ok(SPEC.tt.underline.y > SPEC.tt.headingTop && SPEC.tt.cardTop > SPEC.tt.underline.y);
 	assert.ok(SPEC.tt.cardTop + 3 * CARD.h + 2 * SPEC.tt.gap <= HEIGHT.tt - SPEC.tt.bottom, 'three cards fit above the bottom margin');
 	assert.ok(MARGIN >= 37);

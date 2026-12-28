@@ -397,12 +397,13 @@ export function stripTree(l: Layout, images: StripImages, a: Assets, chill: Chil
 
 export const COVER = {
 	titleX: 82,
-	titleTop: 50,
+	titleTop: { ig: 50, tt: 110 }, // TikTok: TT_TOP_CLEAR, below TikTok's own header
 	dateX: 90,
-	dateTop: { ig: 1090, tt: 902 },
-	programTop: { ig: 1140, tt: 952 },
-	arrow: { cx: 931, cy: { ig: 1180, tt: 1000 }, d: 72 },
-	smallTop: { ig: 1272, tt: 1080 } // "Cover: …" and "Swipe"; TikTok keeps them ≥ 150 px above the bottom
+	// TikTok's lower group sits as low as the 150 px rule allows.
+	dateTop: { ig: 1090, tt: 908 },
+	programTop: { ig: 1140, tt: 958 },
+	arrow: { cx: 931, cy: { ig: 1180, tt: 1006 }, d: 72 },
+	smallTop: { ig: 1272, tt: 1086 } // "Cover: …" and "Swipe"; TikTok keeps them ≥ 150 px above the bottom
 };
 /** The lowest ink on the cover is the small line's box bottom. */
 export const coverBottom = (size: Size) => COVER.smallTop[size] + Math.round(T.coverSmall * 1.3);
@@ -419,9 +420,9 @@ export function coverTree(cards: Card[], credit: string, size: Size, photo: stri
 	return h('div', { position: 'relative', display: 'flex', width: SLIDE_W, height: H, backgroundColor: '#131315', fontFamily: SANS, color: '#FFFFFF', overflow: 'hidden' }, [
 		...(photo ? [img(photo, { position: 'absolute', left: 0, top: 0, width: SLIDE_W, height: H })] : []),
 		h('div', { ...abs({ x: 0, y: 0, w: SLIDE_W, h: H }), backgroundColor: `rgba(0,0,0,${DARKEN})` }),
-		h('div', { ...abs({ x: 0, y: 0, w: SLIDE_W, h: 560 }), backgroundImage: 'linear-gradient(to bottom, rgba(0,0,0,0.55), rgba(0,0,0,0))' }),
+		h('div', { ...abs({ x: 0, y: 0, w: SLIDE_W, h: 510 + COVER.titleTop[size] }), backgroundImage: 'linear-gradient(to bottom, rgba(0,0,0,0.55), rgba(0,0,0,0))' }),
 		h('div', { ...abs({ x: 0, y: H - 640, w: SLIDE_W, h: 640 }), backgroundImage: 'linear-gradient(to top, rgba(0,0,0,0.6), rgba(0,0,0,0))' }),
-		h('div', { position: 'absolute', left: COVER.titleX, top: COVER.titleTop, display: 'flex', flexDirection: 'column', fontWeight: 700, fontSize: T.coverTitle, lineHeight: `${T.coverTitleLH}px`, letterSpacing: -1 }, [
+		h('div', { position: 'absolute', left: COVER.titleX, top: COVER.titleTop[size], display: 'flex', flexDirection: 'column', fontWeight: 700, fontSize: T.coverTitle, lineHeight: `${T.coverTitleLH}px`, letterSpacing: -1 }, [
 			h('div', { display: 'flex' }, 'This Week’s'),
 			h('div', { display: 'flex' }, 'Party')
 		]),
