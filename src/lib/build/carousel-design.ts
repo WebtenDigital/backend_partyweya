@@ -39,15 +39,19 @@ export const unbreakable = (s: string) => s.replace(/(\S)([-–—])(?=\S)/g, '$
 export const T = {
 	heading: 50, //   MONDAY 30TH NOV
 	headingSup: 27, // the ordinal
-	name: 35, //      event name, one line; shrunk as far as NAME_MIN × 35 to fit
-	nameLH: 44,
-	venue: 23, //     Venue • Area, 1 line
-	pill: 23,
-	price: 24,
-	startsAt: 14,
-	time: 23,
-	line: 24, //      the Line, 2 lines at most
-	lineLH: 33,
+	// The card (Fix 6, phone readability): sizes at 1080 wide.
+	name: 42, //      event name, one line; shrunk as far as NAME_MIN × 42 (36) to fit
+	nameLH: 52,
+	venue: 28, //     Venue • Area, 1 line
+	venueLH: 38,
+	pill: 26,
+	price: 30, //     bold
+	startsAt: 20,
+	startsAtLH: 24,
+	time: 30,
+	timeLH: 36,
+	line: 28, //      the Line, 2 lines at most
+	lineLH: 37,
 	coverTitle: 150,
 	coverTitleLH: 160,
 	coverDate: 34,
@@ -58,26 +62,30 @@ export const T = {
 
 // ── The card: same in both sizes ──
 export const CARD = {
-	w: 828,
-	h: 303,
+	w: 868,
+	h: 312,
 	radius: 30,
-	poster: { x: 22, y: 20, w: 180, radius: 20 },
-	textX: 242,
-	textRight: 785, //  the time's right edge
-	nameTop: 29,
-	venueTop: 86,
-	pillTop: 146,
-	pillH: 35,
-	priceGap: 60, //    from the pill's end to the price
-	startsTop: 129,
-	lineTop: 216,
-	lineW: 470, //     the widest Line the reference printed on one line
-	arrow: { x: 732, y: 219, d: 53 }
+	poster: { x: 22, y: 20, w: 160, radius: 20 },
+	textX: 222,
+	textRight: 825, //  the time's right edge
+	nameTop: 28, //     name 28–80
+	venueTop: 90, //    venue • area 90–128
+	pillTop: 150, //    pill row 150–192, its bottom level with the time's
+	pillH: 42,
+	pillPad: 13, //     the pill's side padding
+	priceGap: 40, //    from the pill's end to the price
+	startsTop: 132, //  "Starts at" 132–156, the time 156–192
+	timeW: 150, //      the time column's width, right-aligned at textRight ("12.30PM")
+	lineTop: 210, //    the Line 210–284
+	lineW: 530, //     to 20 px short of the arrow
+	arrow: { x: 772, y: 221, d: 53 }
 };
 export const NAME_W = CARD.w - CARD.textX - 30;
 /** The smallest an event name is shrunk to stay on one line; past this the row is refused. */
-export const NAME_MIN = 0.85;
+export const NAME_MIN = 36 / 42;
 export const VENUE_W = CARD.w - CARD.textX - 24;
+/** The mood pill and the price: up to the time column, 14 px clear of it. */
+export const PILL_ROW_W = CARD.textRight - CARD.timeW - 14 - CARD.textX;
 
 // ── Each size's vertical rhythm ──
 interface Spec {
@@ -92,9 +100,10 @@ interface Spec {
 	bridge: { before: number; w: number }; //           the stroke over a cut: starts `before` px left of it
 }
 export const SPEC: Record<Size, Spec> = {
-	ig: { h: 1440, headingX: 100, headingTop: 78, underline: { dx: 100, y: 163, w: 505 }, cardX: 88, cardTop: 253, gap: 59, bottom: 40, bridge: { before: 170, w: 420 } },
+	// Fix 6: cards and headings start together at x 48 (the cards widened for the larger text).
+	ig: { h: 1440, headingX: 48, headingTop: 78, underline: { dx: 100, y: 163, w: 505 }, cardX: 48, cardTop: 253, gap: 46, bottom: 40, bridge: { before: 170, w: 420 } },
 	// TikTok's own header covers the top of a photo post: the headings start TT_TOP_CLEAR down, and the rest follows.
-	tt: { h: 1270, headingX: 100, headingTop: 110, underline: { dx: 100, y: 188, w: 505 }, cardX: 88, cardTop: 256, gap: 24, bottom: 40, bridge: { before: 170, w: 420 } }
+	tt: { h: 1270, headingX: 48, headingTop: 110, underline: { dx: 100, y: 188, w: 505 }, cardX: 48, cardTop: 256, gap: 19, bottom: 40, bridge: { before: 170, w: 420 } }
 };
 export const TT_TOP_CLEAR = 110;
 export const UNDERLINE_ASPECT = 103 / 1600; // static/carousel/underline.png
@@ -306,7 +315,7 @@ function pill(mood: Mood, chill: ChillPill): Node {
 			display: 'flex',
 			alignItems: 'center',
 			height: CARD.pillH,
-			padding: '0 11px',
+			padding: `0 ${CARD.pillPad}px`,
 			borderRadius: 6,
 			backgroundColor: PILL[mood],
 			color: colour,
@@ -342,18 +351,18 @@ export function cardNode(b: CardBox, src: string | null, a: Assets, chill: Chill
 	return h('div', { ...abs(b), display: 'flex', backgroundColor: CARD_BG, borderRadius: CARD.radius, color: INK, fontFamily: SANS }, [
 		poster,
 		text(unbreakable(c.event), { ...abs({ x: CARD.textX, y: CARD.nameTop, w: NAME_W, h: T.nameLH }), fontSize: b.nameSize, lineHeight: `${T.nameLH}px`, fontWeight: 800, whiteSpace: 'nowrap' }),
-		h('div', { ...abs({ x: CARD.textX, y: CARD.venueTop, w: VENUE_W, h: 34 }), display: 'flex', alignItems: 'center', fontSize: T.venue, fontWeight: 800 }, [
+		h('div', { ...abs({ x: CARD.textX, y: CARD.venueTop, w: VENUE_W, h: T.venueLH }), display: 'flex', alignItems: 'center', fontSize: T.venue, lineHeight: `${T.venueLH}px`, fontWeight: 800 }, [
 			h('div', { display: 'flex' }, c.venue),
 			h('div', { width: 11, height: 11, borderRadius: 6, backgroundColor: ORANGE, margin: '0 22px 0 20px', flexShrink: 0 }),
 			h('div', { display: 'flex' }, c.area)
 		]),
-		h('div', { ...abs({ x: CARD.textX, y: CARD.pillTop, w: 420, h: CARD.pillH }), display: 'flex', alignItems: 'center' }, [
+		h('div', { ...abs({ x: CARD.textX, y: CARD.pillTop, w: PILL_ROW_W, h: CARD.pillH }), display: 'flex', alignItems: 'center' }, [
 			pill(c.mood, chill),
-			...(price ? [h('div', { display: 'flex', marginLeft: CARD.priceGap, fontSize: T.price, fontWeight: 500 }, price)] : [])
+			...(price ? [h('div', { display: 'flex', marginLeft: CARD.priceGap, fontSize: T.price, fontWeight: 700, lineHeight: `${CARD.pillH}px` }, price)] : [])
 		]),
-		h('div', { ...abs({ x: CARD.textRight - 160, y: CARD.startsTop, w: 160, h: 56 }), display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }, [
-			h('div', { display: 'flex', fontSize: T.startsAt, fontWeight: 400, lineHeight: '20px' }, 'Starts at'),
-			h('div', { display: 'flex', fontSize: T.time, fontWeight: 800, lineHeight: '30px' }, time12(c.start))
+		h('div', { ...abs({ x: CARD.textRight - CARD.timeW, y: CARD.startsTop, w: CARD.timeW, h: T.startsAtLH + T.timeLH }), display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }, [
+			h('div', { display: 'flex', fontSize: T.startsAt, fontWeight: 400, lineHeight: `${T.startsAtLH}px` }, 'Starts at'),
+			h('div', { display: 'flex', fontSize: T.time, fontWeight: 800, lineHeight: `${T.timeLH}px` }, time12(c.start))
 		]),
 		text(unbreakable(c.line), { ...abs({ x: CARD.textX, y: CARD.lineTop, w: CARD.lineW, h: T.lineLH * 2 }), fontSize: T.line, lineHeight: `${T.lineLH}px`, fontWeight: 400 }, 2),
 		h('div', { ...abs({ x: CARD.arrow.x, y: CARD.arrow.y, w: CARD.arrow.d, h: CARD.arrow.d }), display: 'flex' }, [circled(a.circled, CARD.arrow.d, INK, 1.6)])

@@ -3,8 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { columnsOf, creditOf, cropRect, dateRange, defaultRanges, driveFileId, parseCards, priceLabel, slideNames, time12 } from './carousel.js';
-import { CARD, COVER, MARGIN, SLIDE_W, SPEC, coverBottom, crossings, layout, turned, HEIGHT, TT_TOP_CLEAR } from './carousel-design.js';
+import { columnsOf, creditOf, cropRect, dateRange, defaultRanges, driveFileId, formatPrice, parseCards, priceLabel, slideNames, time12 } from './carousel.js';
+import { CARD, COVER, MARGIN, NAME_MIN, SLIDE_W, SPEC, T, coverBottom, crossings, layout, turned, HEIGHT, TT_TOP_CLEAR } from './carousel-design.js';
 
 const fixture = (f: string) => readFileSync(new URL(`../../../tests/fixtures/carousel/${f}`, import.meta.url), 'utf8');
 const NOV = fixture('30-nov-2026.tsv');
@@ -58,9 +58,9 @@ test('refusals name the row and why: no start, a wrong mood, a day that isn’t 
 	assert.match(parseCards('Event\tVenue\n', '2026-11-30').errors[0].message, /header row must be/);
 });
 
-test('the words a card prints: 12-hour times, FREE, prices as written, the cover’s date line', () => {
+test('the words a card prints: 12-hour times, prices as printed, the cover’s date line', () => {
 	assert.deepEqual(['20:00', '21:30', '12:30', '09:00', '00:00', '16:00'].map(time12), ['8PM', '9.30PM', '12.30PM', '9AM', '12AM', '4PM']);
-	assert.deepEqual(['Free', 'free', '', '150K', 'From 145K', 'USD 80', '800K–2M'].map(priceLabel), ['FREE', 'FREE', '', '150K', 'From 145K', 'USD 80', '800K–2M']);
+	assert.deepEqual(['Free', 'free', '', '150K', 'From 145K', 'USD 80', '800K–2M'].map(priceLabel), ['FREE', 'FREE', '', '150K', 'FROM 145K', 'USD 80', 'FROM 800K']);
 	const r = dateRange(parseCards(DEC, '2026-12-21').cards);
 	assert.deepEqual([r.from.num + r.from.ord, r.from.month, r.to.num + r.to.ord, r.to.month], ['22nd', 'DEC', '27th', 'DEC']);
 });
@@ -155,4 +155,73 @@ test('every carousel form posts with the page’s week (a bare "?/name" drops ?w
 		assert.doesNotMatch(src, /(form)?action="\?\//, `${page}: an action without the week`);
 		assert.match(src, /const act = \(name: string\) => `\?\/\$\{name\}/, page);
 	}
+});
+
+// ── Fix 6: phone readability ──
+
+test('Fix 6 sizes at 1080 (one table for IG and TT): name 42 (36 at the least), venue 28, pill 26, price 30, time 30, Starts at 20, Line 28; heading and cover unchanged', () => {
+	assert.deepEqual(
+		[T.name, Math.round(T.name * NAME_MIN), T.venue, T.pill, T.price, T.time, T.startsAt, T.line],
+		[42, 36, 28, 26, 30, 30, 20, 28]
+	);
+	assert.deepEqual([T.heading, T.headingSup, T.coverTitle, T.coverDate, T.coverProgram, T.coverSmall], [50, 27, 150, 34, 84, 26]);
+	// Each line box holds its text.
+	assert.ok(T.nameLH >= T.name && T.venueLH >= T.venue && CARD.pillH >= T.pill && T.timeLH >= T.time && T.startsAtLH >= T.startsAt && T.lineLH >= T.line);
+});
+
+test('Fix 6: the card holds its text top to bottom, and three cards fit a column on both sizes', () => {
+	// Name, venue, pill row (with "Starts at" and the time beside it), Line: in order, none overlapping, inside the card.
+	assert.ok(CARD.nameTop + T.nameLH <= CARD.venueTop);
+	assert.ok(CARD.venueTop + T.venueLH <= CARD.startsTop, 'the time column starts below the venue row');
+	assert.equal(CARD.startsTop + T.startsAtLH + T.timeLH, CARD.pillTop + CARD.pillH, 'the time sits level with the pill row');
+	assert.ok(CARD.pillTop + CARD.pillH <= CARD.lineTop);
+	assert.ok(CARD.lineTop + 2 * T.lineLH <= CARD.h - 20, 'two Line lines, 20 px clear of the bottom');
+	assert.ok(CARD.arrow.y + CARD.arrow.d <= CARD.h - 20 && CARD.lineW + CARD.textX + 20 <= CARD.arrow.x, 'the arrow clear of the Line');
+	for (const size of ['ig', 'tt'] as const) {
+		const s = SPEC[size];
+		const bottom = s.cardTop + 3 * CARD.h + 2 * s.gap;
+		assert.ok(bottom <= HEIGHT[size] - s.bottom, `${size}: three cards end at ${bottom}, past ${HEIGHT[size] - s.bottom}`);
+		assert.ok(s.gap >= 16, `${size}: a gap of ${s.gap}`);
+		assert.ok(s.cardX >= MARGIN && s.cardX + CARD.w <= SLIDE_W - MARGIN, `${size}: the card inside the slide's margins`);
+		assert.equal(s.headingX, s.cardX, `${size}: the day heading lines up with the cards`);
+		// A full column in the layout: no overflow.
+		const three = parseCards(NOV, '2026-11-30').cards.filter((c) => c.column === 2);
+		assert.equal(three.length, 3);
+		assert.deepEqual(layout(columnsOf(three), size, () => T.name).overflow, [], `${size}: a column of 3 overflows`);
+	}
+});
+
+test('Fix 6 prices, set at Preview: each rule', () => {
+	const p = (raw: string) => {
+		const f = formatPrice(raw);
+		return 'price' in f ? f.price : `refused: ${f.error}`;
+	};
+	// Free → FREE; blank prints nothing.
+	assert.deepEqual(['Free', 'FREE', 'free', '', '  '].map(p), ['FREE', 'FREE', 'FREE', '', '']);
+	// Amounts → 50K / 2M.
+	assert.deepEqual(['50,000', '50k', '50K', '50000', 'UGX 50,000/=', '2,000,000', '2M', '1,500,000', '12,500', '145K'].map(p), ['50K', '50K', '50K', '50K', '50K', '2M', '2M', '1.5M', '12.5K', '145K']);
+	// Ranges and "From X" → FROM <the lowest>.
+	assert.deepEqual(['800K–2M', '50K - 100K', '50,000 to 100,000', '50-100K', 'From 145K', 'from 145,000', '145K upwards', 'FROM 145K'].map(p), ['FROM 800K', 'FROM 50K', 'FROM 50K', 'FROM 50K', 'FROM 145K', 'FROM 145K', 'FROM 145K', 'FROM 145K']);
+	// USD stays USD.
+	assert.deepEqual(['USD 80', 'usd 80', '$80', '80 USD', 'USD 50-100'].map(p), ['USD 80', 'USD 80', 'USD 80', 'USD 80', 'FROM USD 50']);
+	// A "per kid" suffix → 30K / KID.
+	assert.deepEqual(['30K per kid', '30,000 per kid', '30K / KID', '20K per person', 'From 30K per kid'].map(p), ['30K / KID', '30K / KID', '30K / KID', '20K / PERSON', 'FROM 30K / KID']);
+	// Anything else is refused, with the reason.
+	for (const bad of ['TBA', 'Free entry', 'Ladies free', '50K + drink', '50', 'USD 80–100K']) assert.match(p(bad), /^refused: price “.+” .+: write Free, an amount/, bad);
+	assert.match(p('50'), /under UGX 1,000/);
+	assert.match(p('USD 80–100K'), /mixes dollars and shillings/);
+});
+
+test('Fix 6 prices in a paste: formatted at Preview, and a bad one refused by its row', () => {
+	const cards = parseCards(DEC, '2026-12-21').cards;
+	assert.deepEqual([...new Set(cards.map((c) => c.price))].sort(), ['', '100K', '110K', '150K', '200K', '50K', 'FREE', 'FROM 145K', 'FROM 800K', 'USD 80']);
+	const nov = parseCards(NOV, '2026-11-30').cards;
+	assert.deepEqual([...new Set(nov.map((c) => c.price))].sort(), ['15K', '30K / KID', 'FREE']);
+	const lines = DEC.split('\n');
+	const cells = lines[1].split('\t');
+	cells[8] = 'TBA';
+	lines[1] = cells.join('\t');
+	const { errors } = parseCards(lines.join('\n'), '2026-12-21');
+	assert.deepEqual(errors.map((e) => e.row), [2]);
+	assert.match(errors[0].message, /price “TBA” isn’t a price the card can print/);
 });

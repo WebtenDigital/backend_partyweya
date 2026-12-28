@@ -26,7 +26,7 @@ export interface Card {
 	area: string;
 	start: string; // HH:MM, 24-hour
 	mood: Mood;
-	price: string; // as written; '' = blank (nothing printed)
+	price: string; // as printed (formatPrice, at Preview); '' = blank (nothing printed)
 	line: string;
 	poster: string; // as pasted: a Drive link, or ''
 	image?: CardImage | null;
@@ -49,8 +49,79 @@ const TIME = /^([01]?\d|2[0-3]):([0-5]\d)$/;
 const weekday = (iso: string) => new Date(`${iso}T00:00:00Z`).getUTCDay();
 const validIso = (s: string) => ISO.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 
-/** "Free" in any case → FREE; blank → nothing; anything else exactly as written. */
-export const priceLabel = (price: string) => (price.trim() === '' ? '' : /^free$/i.test(price.trim()) ? 'FREE' : price.trim());
+// ── Prices: one printed form, set at Preview (Fix 6) ──
+// Free → FREE; an amount → 50K / 2M ("50,000", "50k", "2,000,000"); a range or
+// "From X" → FROM <the lowest>; dollars → USD 80; "30K per kid" → 30K / KID;
+// blank → nothing. Anything else is refused with the reason.
+
+const PRICE_HELP = 'write Free, an amount (50K or 50,000), a range (50K–100K) or “From 50K”, USD 80, or an amount per person (30K per kid) — or leave it blank';
+type Amount = { ugx: number } | { usd: number };
+
+/** One amount: "50,000", "50k", "UGX 50,000/=", "2M", "USD 80", "$80", "80 USD". */
+function amountOf(t: string): Amount | null {
+	const s = t.trim();
+	let m = /^(?:USD|US\$|\$)\s*(\d+(?:\.\d+)?)$/i.exec(s) ?? /^(\d+(?:\.\d+)?)\s*USD$/i.exec(s);
+	if (m) return { usd: Number(m[1]) };
+	m = /^(?:(?:UGX|USH|SHS?)\.?\s*)?(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*([KM])?\s*(?:\/=|\/-)?$/i.exec(s);
+	if (!m) return null;
+	const n = Number(m[1].replace(/,/g, '')) * (m[2] ? (m[2].toUpperCase() === 'K' ? 1e3 : 1e6) : 1);
+	return Number.isFinite(n) ? { ugx: n } : null;
+}
+
+const trim = (n: number) => String(Math.round(n * 100) / 100);
+/** 50000 → 50K, 12500 → 12.5K, 2000000 → 2M, 1500000 → 1.5M; USD 80. Null: under UGX 1,000. */
+function amountLabel(a: Amount): string | null {
+	if ('usd' in a) return `USD ${trim(a.usd)}`;
+	if (a.ugx >= 1e6) return `${trim(a.ugx / 1e6)}M`;
+	if (a.ugx >= 1e3) return `${trim(a.ugx / 1e3)}K`;
+	return null;
+}
+const lowest = (a: Amount, b: Amount): Amount | null => ('usd' in a) !== ('usd' in b) ? null : ('usd' in a ? (a.usd <= (b as { usd: number }).usd ? a : b) : a.ugx <= (b as { ugx: number }).ugx ? a : b);
+
+/** A price as the card prints it, or why it can't be printed. Already-printed forms read back the same. */
+export function formatPrice(raw: string): { price: string } | { error: string } {
+	const t = raw.trim().replace(/\s+/g, ' ');
+	if (!t) return { price: '' };
+	if (/^free$/i.test(t)) return { price: 'FREE' };
+	const refuse = (why?: string) => ({ error: `price “${t}” ${why ?? 'isn’t a price the card can print'}: ${PRICE_HELP}.` });
+	// "… per kid" / "… / KID" / "… each": the unit, kept, after the amount.
+	let body = t;
+	let unit = '';
+	const per = /^(.*?)\s*(?:\bper\b|\/(?!=|-)|\ba\b)\s*([A-Za-z][A-Za-z ]*)$/i.exec(t);
+	if (per) [body, unit] = [per[1], per[2].trim().toUpperCase()];
+	// "From 145K", "145K upwards", "50K–100K", "50,000 - 100,000", "800K to 2M": the lowest, as FROM.
+	let from = false;
+	let m = /^from\s+(.+?)$/i.exec(body);
+	if (m) [from, body] = [true, m[1]];
+	m = /^(.+?)\s*(?:upwards|and above|\+)$/i.exec(body);
+	if (m) [from, body] = [true, m[1]];
+	let amount: Amount | null;
+	const range = /^(.+?)\s*(?:–|—|-|\bto\b)\s*(.+)$/i.exec(body);
+	// A bare number in a range borrows the other side's currency or K/M: "USD 50-100", "50-100K".
+	const sideOf = (x: string, other: string) => {
+		if (!/^\d+(?:\.\d+)?$/.test(x.trim())) return amountOf(x);
+		const o = /^(?:USD|US\$|\$)/i.test(other.trim()) ? 'USD ' : '';
+		const k = /([KM])\s*$/i.exec(other.trim())?.[1] ?? '';
+		return amountOf(`${o}${x.trim()}${o ? '' : k}`);
+	};
+	if (range && sideOf(range[1], range[2]) && sideOf(range[2], range[1])) {
+		const a = sideOf(range[1], range[2])!;
+		const b = sideOf(range[2], range[1])!;
+		amount = lowest(a, b);
+		if (!amount) return refuse('mixes dollars and shillings');
+		from = true;
+	} else amount = amountOf(body);
+	if (!amount) return refuse();
+	const label = amountLabel(amount);
+	if (!label) return refuse('is under UGX 1,000 — is it in thousands (50K) or in dollars (USD 50)');
+	return { price: `${from ? 'FROM ' : ''}${label}${unit ? ` / ${unit}` : ''}` };
+}
+
+/** The price as printed: formatted, or — a version saved before the rule — as it was written. */
+export const priceLabel = (price: string) => {
+	const f = formatPrice(price);
+	return 'price' in f ? f.price : price.trim();
+};
 
 /** 20:00 → 8PM, 21:30 → 9.30PM, 12:30 → 12.30PM, 00:00 → 12AM, 09:00 → 9AM. */
 export function time12(hhmm: string) {
@@ -211,10 +282,12 @@ export function parseCards(text: string, week: string): { cards: Card[]; errors:
 		else if (!TIME.test(start)) why.push(`start time “${start}” isn’t HH:MM, 24-hour`);
 		const m = MOODS.find((x) => norm(x) === norm(mood));
 		if (!m) why.push(`mood “${mood}” isn’t Chill, Social or High-Energy`);
+		const pf = formatPrice(price);
+		if ('error' in pf) why.push(pf.error);
 		if (!line) why.push('no Line');
 		if (poster && !/^https?:\/\//i.test(poster)) why.push(`Poster “${poster.slice(0, 40)}” isn’t a link — leave it blank for the grey frame`);
 		if (why.length) return errors.push({ row, message: why.join('; ') + '.' });
-		const card: Card = { column: col, day, date, event, venue, area, start: start.padStart(5, '0'), mood: m!, price, line, poster };
+		const card: Card = { column: col, day, date, event, venue, area, start: start.padStart(5, '0'), mood: m!, price: 'price' in pf ? pf.price : price, line, poster };
 		cards.push(card);
 		rowOf.set(card, row);
 	});
@@ -249,6 +322,8 @@ export function checkCard(c: Pick<Card, 'event' | 'venue' | 'area' | 'start' | '
 	if (!c.start.trim()) why.push('no start time');
 	else if (!TIME.test(c.start.trim())) why.push(`start time “${c.start}” isn’t HH:MM, 24-hour`);
 	if (!MOODS.includes(c.mood)) why.push(`mood “${c.mood}” isn’t Chill, Social or High-Energy`);
+	const pf = formatPrice(c.price);
+	if ('error' in pf) why.push(pf.error);
 	if (!c.line.trim()) why.push('no Line');
 	if (c.poster.trim() && !/^https?:\/\//i.test(c.poster.trim())) why.push('Poster isn’t a link — leave it blank for the grey frame');
 	return why;

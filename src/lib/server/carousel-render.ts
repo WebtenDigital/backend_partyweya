@@ -11,12 +11,13 @@
 import satori from 'satori';
 import { Resvg } from '@resvg/resvg-js';
 import sharp from 'sharp';
-import { columnsOf, cropRect, slideNames, type Card, type Column } from '#lib/build/carousel.js';
+import { columnsOf, cropRect, priceLabel, slideNames, type Card, type Column } from '#lib/build/carousel.js';
 import {
 	CARD,
 	CHILL_PILL,
 	HEIGHT,
 	NAME_MIN,
+	PILL_ROW_W,
 	NAME_W,
 	SANS,
 	SLIDE_W,
@@ -124,7 +125,7 @@ export async function fitCards(cards: Card[], load: Load): Promise<Fit[]> {
 			const nameSize = await nameSizeOf(k, c.event);
 			if (nameSize === null) problems.push(`the event name doesn’t fit on one line of the card, even shrunk to ${Math.round(NAME_MIN * 100)}%`);
 			// One line or not: the whole row's height against its first item's alone.
-			const venueStyle = { alignItems: 'center', fontSize: T.venue, fontWeight: 800, lineHeight: '34px' };
+			const venueStyle = { alignItems: 'center', fontSize: T.venue, fontWeight: 800, lineHeight: `${T.venueLH}px` };
 			const venue1 = await heightOf(k, VENUE_W, venueStyle, [flexText(c.venue)]);
 			const venueH = await heightOf(k, VENUE_W, venueStyle, [
 				flexText(c.venue),
@@ -132,12 +133,12 @@ export async function fitCards(cards: Card[], load: Load): Promise<Fit[]> {
 				flexText(c.area)
 			]);
 			if (venueH > venue1 + 4) problems.push('“Venue • Area” doesn’t fit on one line of the card');
-			const pillW = CARD.textRight - 160 - CARD.textX - 10;
+			const pillW = PILL_ROW_W;
 			const pillStyle = { alignItems: 'center' };
-			const pillText = flexText(c.mood.toUpperCase(), { fontSize: T.pill, fontWeight: 500, padding: '0 11px', letterSpacing: 0.3, lineHeight: `${CARD.pillH}px` });
+			const pillText = flexText(c.mood.toUpperCase(), { fontSize: T.pill, fontWeight: 500, padding: `0 ${CARD.pillPad}px`, letterSpacing: 0.3, lineHeight: `${CARD.pillH}px` });
 			const pill1 = await heightOf(k, pillW, pillStyle, [pillText]);
 			const pillRowH = c.price.trim()
-				? await heightOf(k, pillW, pillStyle, [pillText, flexText(/^free$/i.test(c.price.trim()) ? 'FREE' : c.price.trim(), { fontSize: T.price, fontWeight: 500, marginLeft: CARD.priceGap, lineHeight: `${CARD.pillH}px` })])
+				? await heightOf(k, pillW, pillStyle, [pillText, flexText(priceLabel(c.price), { fontSize: T.price, fontWeight: 700, marginLeft: CARD.priceGap, lineHeight: `${CARD.pillH}px` })])
 				: pill1;
 			if (pillRowH > pill1 + 4) problems.push(`the price “${c.price}” is too long for the pill row`);
 			const lineH = await heightOf(k, CARD.lineW, {}, [block(unbreakable(c.line), { fontSize: T.line, lineHeight: `${T.lineLH}px`, fontWeight: 400 })]);

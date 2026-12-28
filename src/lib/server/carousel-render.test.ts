@@ -16,7 +16,9 @@ const load: Load = async (p) => {
 	return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
 };
 const DEC = readFileSync(new URL('tests/fixtures/carousel/21-dec-2026.tsv', ROOT), 'utf8');
-const cardsOf = () => parseCards(DEC, '2026-12-21').cards;
+/** The 21 Dec list as given has one name too long at the Fix 6 sizes (refused: see below); the render tests use it shortened. */
+const LONG_NAME = 'Christmas Day Friday Night Live';
+const cardsOf = () => parseCards(DEC, '2026-12-21').cards.map((c) => (c.event === LONG_NAME ? { ...c, event: 'Christmas Friday Night Live' } : c));
 /** A smooth photo: a horizontal and vertical gradient, so neighbouring pixels are nearly equal and a seam shows. */
 const gradient = (w: number, h: number) => {
 	const data = Buffer.alloc(w * h * 3);
@@ -41,26 +43,35 @@ test('test 3: a Line too long for 2 lines is refused before rendering', async ()
 	const { errors } = await fitErrors(cards, load);
 	assert.equal(errors.length, 1);
 	assert.equal(errors[0].card, 3);
-	assert.match(errors[0].message, /^Spring Night: the Line needs 3 lines on the card — 2 at most/);
-	await assert.rejects(renderCarousel(base(cards), load, ['ig']), /Line needs 3 lines/);
+	assert.match(errors[0].message, /^Spring Night: the Line needs \d lines on the card — 2 at most/);
+	await assert.rejects(renderCarousel(base(cards), load, ['ig']), /Line needs \d lines/);
 });
 
-test('test 3: a long event name shrinks (to 85% at most) to stay on one line; past that the row is refused', async () => {
+test('test 3: a long event name shrinks (to 36 px at most) to stay on one line; past that the row is refused', async () => {
 	const cards = cardsOf();
-	cards[0].event = 'Christmas Day Friday Night Live'; //                           a little too wide at full size
-	cards[1].event = 'Christmas Day Friday Night Live at Guvnor Kampala With Friends'; // far too wide even at 85%
+	cards[0].event = 'Christmas Eve, Kampala Style'; //                  too wide at 42: shrunk to about 38
+	cards[1].event = 'Christmas Day Friday Night Live at Guvnor'; //     far too wide even at 36
 	const { fits, errors } = await fitErrors(cards, load);
-	assert.ok(fits[0].nameSize < T.name && fits[0].nameSize >= T.name * 0.85, `shrunk to ${fits[0].nameSize}`);
+	assert.ok(fits[0].nameSize < T.name && fits[0].nameSize >= 36, `shrunk to ${fits[0].nameSize}`);
 	assert.equal(fits[0].problems.length, 0);
 	assert.equal(fits[2].nameSize, T.name, 'a name that fits keeps its size');
 	assert.deepEqual(
 		errors.map((e) => e.card),
 		[1]
 	);
-	assert.match(errors[0].message, /the event name doesn’t fit on one line of the card, even shrunk to 85%/);
+	assert.match(errors[0].message, /the event name doesn’t fit on one line of the card, even shrunk to 86%/);
 	cards[1] = cardsOf()[1];
 	const out = await renderCarousel(base(cards), load, ['ig']);
 	assert.ok(out.ig!.layout.cards.every((b) => b.h === CARD.h), 'every card is one height');
+});
+
+test('Fix 6: the 21 Dec list as given — "Christmas Day Friday Night Live" doesn’t fit even at 36 px, and is refused by its card', async () => {
+	const cards = parseCards(DEC, '2026-12-21').cards;
+	const { errors } = await fitErrors(cards, load);
+	assert.deepEqual(
+		errors.map((e) => cards[e.card].event),
+		[LONG_NAME]
+	);
 });
 
 test('test 4 (render): a blank poster draws the grey frame; a poster draws that poster, cropped to the frame', async () => {

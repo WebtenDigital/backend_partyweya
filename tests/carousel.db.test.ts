@@ -61,7 +61,9 @@ const load: Load = async (p) => {
 	const b = readFileSync(new URL(`static${p}`, ROOT));
 	return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
 };
-const DEC = readFileSync(new URL('tests/fixtures/carousel/21-dec-2026.tsv', ROOT), 'utf8');
+// The 21 Dec list as given has one name too long at the Fix 6 sizes (it's refused — src/lib/server/carousel-render.test.ts);
+// these tests use it shortened.
+const DEC = readFileSync(new URL('tests/fixtures/carousel/21-dec-2026.tsv', ROOT), 'utf8').replace('Christmas Day Friday Night Live\t', 'Christmas Friday Night Live\t');
 const WEEK = '2026-12-21';
 
 function memoryFiles() {

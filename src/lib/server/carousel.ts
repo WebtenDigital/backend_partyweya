@@ -20,7 +20,7 @@ import { asDate, isoDate } from './register.js';
 import { fetchImage } from './posters.js';
 import { NOT_AN_IMAGE, sniffImage } from '../posters.js';
 import { addDays } from '../build/week.js';
-import { cardChanges, checkCard, columnsOf, creditOf, driveFileId, parseCards, posterState, type Card, type RowError } from '../build/carousel.js';
+import { cardChanges, checkCard, columnsOf, creditOf, driveFileId, parseCards, posterState, priceLabel, type Card, type RowError } from '../build/carousel.js';
 import { fitErrors, previewOf, renderCarousel, type Load, type PhotoIn } from './carousel-render.js';
 import type { CarouselPhotoKind } from '../../generated/prisma/client';
 
@@ -222,6 +222,7 @@ export async function editCard(week: string, index: number, edit: CardEdit, d: C
 	for (const k of Object.keys(tidy) as (keyof CardEdit)[]) tidy[k] = String(tidy[k] ?? '').trim() as never;
 	const why = checkCard(tidy);
 	if (why.length) throw new Invalid(`Card ${index + 1}: ${why.join('; ')}.`);
+	tidy.price = priceLabel(tidy.price); // as printed: "50,000" is stored as 50K
 	const posterChanged = tidy.poster !== before[index].poster;
 	const after = before.map((c, i) => (i === index ? { ...c, ...tidy, image: posterChanged ? null : c.image } : c));
 	const { errors } = await fitErrors(after, d.load);
