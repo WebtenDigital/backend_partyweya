@@ -17,6 +17,19 @@ export const ROLE_LABEL: Record<ActRole, string> = {
 	OTHER: 'Other'
 };
 
+/** One act's type, as a dropdown or a label shows it. */
+export const ROLE_ONE: Record<ActRole, string> = {
+	BAND: 'Band',
+	DJ: 'DJ',
+	COMEDIAN: 'Comedian',
+	POET: 'Poet',
+	ACOUSTIC_ACT: 'Acoustic act',
+	HOST: 'Host',
+	MCEE: 'MCee',
+	ARTIST: 'Artist',
+	OTHER: 'Other'
+};
+
 export interface ActRef {
 	id: string;
 	name: string;

@@ -6,7 +6,7 @@ import { prisma } from './prisma.js';
 import type { Tx } from './db.js';
 import { NIGHT_INCLUDE, asDate, isoDate, occurrenceIn, residencyIn } from './register.js';
 import { addDays, kampalaToday, type OccurrenceIn, type ResidencyIn } from '#lib/build/week.js';
-import { resolveAct, type ActRef, type ActRole } from '#lib/build/acts.js';
+import { ROLE_ONE, resolveAct, type ActRef, type ActRole } from '#lib/build/acts.js';
 import {
 	BACK_DAYS,
 	LIMIT,
@@ -32,17 +32,6 @@ const ALL_LIMIT = 100;
 /** How far ahead dated rows are read for the next dates: enough for three monthly nights and an act's next three. */
 const AHEAD_DAYS = 200;
 
-const ROLE_ONE: Record<ActRole, string> = {
-	BAND: 'Band',
-	DJ: 'DJ',
-	COMEDIAN: 'Comedian',
-	POET: 'Poet',
-	ACOUSTIC_ACT: 'Acoustic act',
-	HOST: 'Host',
-	MCEE: 'MCee',
-	ARTIST: 'Artist',
-	OTHER: 'Other'
-};
 
 export interface DateHit {
 	date: string;

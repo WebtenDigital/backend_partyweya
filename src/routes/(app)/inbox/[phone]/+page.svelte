@@ -14,6 +14,7 @@
 	import WeekPanel from '#lib/components/WeekPanel.svelte';
 	import { shortDate } from '#lib/build/week.js';
 	import { roleWord, whoLabel } from '#lib/inbox/who.js';
+	import { ROLES, ROLE_ONE } from '#lib/build/acts.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -55,6 +56,16 @@
 	const typeLabel = $derived(
 		m.status === 'matched' && m.candidate.type !== 'booking' ? whoLabel(m.candidate.label, data.person, data.personRole) : m.status === 'matched' ? m.candidate.label : null
 	);
+	// "Add as new" when the search finds nothing: which kind is being added, and its one question.
+	let adding = $state<'' | 'act' | 'venue' | 'organiser'>('');
+	let newRole = $state('');
+	let newLocation = $state('');
+	// "Did you mean …?" comes back as a refusal: keep it on this page (and its ?q=) rather than following the action's address.
+	const inPlace = () => async ({ result, update }: { result: { type: string }; update: (o?: { navigate?: boolean }) => Promise<void> }) => {
+		await update(result.type === 'failure' ? { navigate: false } : undefined);
+	};
+	const pending = $derived(form && 'pending' in form ? (form.pending as { type: string; name: string; role: string; location: string }) : null);
+	const close = $derived(form && 'close' in form ? (form.close as { type: string; id: string; name: string; via: string }[]) : null);
 	const unreviewed = $derived(data.messages.filter((x) => x.row.direction === 'IN' && !x.row.reviewedAt).length);
 	const MEDIA: Record<string, string> = { IMAGE: 'image', VIDEO: 'video', DOCUMENT: 'document', STICKER: 'sticker' };
 </script>
@@ -87,7 +98,8 @@
 	</header>
 
 	<main class="mx-auto max-w-3xl space-y-4 px-4 py-5">
-		{#if form?.error}<p class="text-sm text-energy" role="alert">{form.error}</p>{/if}
+		{#if form?.error && !pending}<p class="text-sm text-energy" role="alert">{form.error}</p>{/if}
+		{#if form && 'added' in form && form.added}<p class="text-sm text-vetted" data-added>Added {form.added.name} as a new {form.added.type}, with this number attached.</p>{/if}
 
 		{#if m.status === 'ambiguous'}
 			<section class="panel space-y-1 text-sm">
@@ -139,7 +151,60 @@
 							</form>
 						{/each}
 					{/each}
-					{#if !data.found.venues.length && !data.found.acts.length && !data.found.organisers.length}<p class="text-xs text-dim">Nothing by that name.</p>{/if}
+					{#if !data.found.venues.length && !data.found.acts.length && !data.found.organisers.length}
+						<p class="text-xs text-dim">Nothing by that name.</p>
+						<!-- Add it as new: the same record /add or the roster makes, then this number attached to it. No night, no zone. -->
+						{#if close && pending && pending.name === data.q}
+							<div class="space-y-1 rounded border border-line p-2" data-close>
+								<p class="text-sm">Did you mean …?</p>
+								{#each close as c (c.type + c.id)}
+									<form method="POST" action="?/attach" use:enhance class="flex items-center justify-between gap-2 border-b border-line/50 py-1 text-sm">
+										<input type="hidden" name="type" value={c.type} /><input type="hidden" name="id" value={c.id} />
+										<input type="hidden" name="person" value={person} /><input type="hidden" name="personRole" value={personRole} />
+										<span>{c.name}{#if c.via !== c.name} <span class="text-xs text-dim">(also “{c.via}”)</span>{/if} <span class="font-mono text-[10px] text-dim uppercase">{c.type}</span></span>
+										<button class="btn h-9 text-xs" data-that-one={c.id}>That one</button>
+									</form>
+								{/each}
+								<form method="POST" action="?/addNew" use:enhance={inPlace} class="pt-1">
+									<input type="hidden" name="type" value={pending.type} /><input type="hidden" name="name" value={pending.name} />
+									<input type="hidden" name="role" value={pending.role} /><input type="hidden" name="location" value={pending.location} />
+									<input type="hidden" name="person" value={person} /><input type="hidden" name="personRole" value={personRole} />
+									<input type="hidden" name="confirmNew" value="yes" />
+									<button class="btn h-9 text-xs" data-add-anyway>No, add new {pending.type}</button>
+								</form>
+							</div>
+						{:else}
+							<div class="space-y-2" data-add-new>
+								<div class="flex flex-wrap items-center gap-2 text-sm">
+									<span>Add “{data.q}” as new:</span>
+									{#each [['act', 'Act'], ['venue', 'Venue'], ['organiser', 'Organiser']] as [t, label] (t)}
+										<button type="button" class="btn h-9 text-xs {adding === t ? 'border-chill' : ''}" onclick={() => (adding = adding === t ? '' : (t as typeof adding))} data-add-type={t}>{label}</button>
+									{/each}
+								</div>
+								{#if adding}
+									<form method="POST" action="?/addNew" use:enhance={inPlace} class="flex flex-wrap items-end gap-2">
+										<input type="hidden" name="type" value={adding} /><input type="hidden" name="name" value={data.q} />
+										<input type="hidden" name="person" value={person} /><input type="hidden" name="personRole" value={personRole} />
+										{#if adding === 'act'}
+											<label class="field"><span>Act type</span>
+												<select name="role" class="input h-10" required bind:value={newRole} data-new-role>
+													<option value="" disabled>Pick one</option>
+													{#each ROLES as r (r)}<option value={r}>{ROLE_ONE[r]}</option>{/each}
+												</select>
+											</label>
+										{:else if adding === 'venue'}
+											<label class="field"><span>Location (optional)</span>
+												<input name="location" class="input h-10" placeholder="Kisementi, off Acacia Ave" bind:value={newLocation} data-new-location />
+											</label>
+										{/if}
+										<button class="btn-primary h-10 text-sm" disabled={adding === 'act' && !newRole} data-create>Add {adding} and attach this number</button>
+									</form>
+									{#if adding === 'venue'}<p class="text-xs text-dim">No zone yet: it joins the venues’ “No pin” list, and its zone comes from a pin.</p>{/if}
+								{/if}
+							</div>
+						{/if}
+						{#if form?.error && pending}<p class="text-sm text-energy" role="alert">{form.error}</p>{/if}
+					{/if}
 				{/if}
 				<div class="flex flex-wrap gap-2 pt-1">
 					<form method="POST" action="?/collector" use:enhance>

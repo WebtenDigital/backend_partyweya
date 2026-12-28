@@ -1,7 +1,7 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { prisma, ActRole } from '#lib/server/prisma.js';
-import { Invalid, failureMessage, oneOf, slug, text } from '#lib/server/forms.js';
-import { billingKey, billings } from '#lib/server/acts.js';
+import { Invalid, failureMessage, oneOf, text } from '#lib/server/forms.js';
+import { billingKey, billings, createAct } from '#lib/server/acts.js';
 import { kampalaDate } from '#lib/server/register.js';
 import { resolveAct, type ActRef } from '#lib/build/acts.js';
 import type { Actions, PageServerLoad } from './$types';
@@ -119,14 +119,7 @@ export const actions: Actions = {
 						.filter((a): a is string => !!a && a.toLowerCase() !== name.toLowerCase())
 				)
 			];
-			const taken = await prisma.$queryRaw<{ name: string }[]>`
-				SELECT "name" FROM "Act" a
-				WHERE lower(a."name") = ANY (${[name, ...aliases].map((x) => x.toLowerCase())}::text[])
-				   OR EXISTS (SELECT 1 FROM unnest(a."aliases") x WHERE lower(x) = ANY (${[name, ...aliases].map((x) => x.toLowerCase())}::text[]))`;
-			if (taken.length) throw new Invalid(`${taken[0].name} already answers to that name — merge into it from its record instead.`);
-			id = slug(name) || `act-${Date.now().toString(36)}`;
-			if (await prisma.act.findUnique({ where: { id } })) id = `${id}-${Date.now().toString(36)}`;
-			await prisma.act.create({ data: { id, name, role, aliases, transfers, transfersNote } });
+			({ id } = await createAct(prisma, { name, role, aliases, transfers, transfersNote }));
 		} catch (e) {
 			const message = failureMessage(e);
 			if (message) return fail(400, { error: message, billed: text(f, 'billed') });

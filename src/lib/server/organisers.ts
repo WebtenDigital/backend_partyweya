@@ -30,23 +30,35 @@ export async function organiserFrom(tx: Tx, f: FormData, p: string, number?: str
 		if (!(await tx.organiser.findUnique({ where: { id }, select: { id: true } }))) throw new Invalid('That organiser is no longer in the roster.');
 		return id;
 	}
-	const name = text(f, `${p}_name`);
+	const made = await createOrganiser(tx, {
+		name: text(f, `${p}_name`) ?? '',
+		contactName: text(f, `${p}_contact`),
+		role: oneOf(ContactRole, text(f, `${p}_role`), 'role'),
+		// A typed number hasn't been answered yet: unverified, and no call is logged.
+		phone: number !== undefined ? number : phone(f, `${p}_phone`),
+		whatsapp: f.get(`${p}_whatsapp`) === 'on'
+	});
+	return made.id;
+}
+
+export interface NewOrganiser {
+	name: string;
+	contactName?: string | null;
+	role?: ContactRole | null;
+	phone?: string | null;
+	whatsapp?: boolean;
+}
+
+/** Make an organiser — the picker's "someone new", the inbox's "add as new". Refused when the name is already in the roster. */
+export async function createOrganiser(tx: Tx, o: NewOrganiser) {
+	const name = o.name.trim();
 	if (!name) throw new Invalid('The new organiser needs a name — the promoter or company, as they call themselves.');
 	const same = await tx.organiser.findFirst({ where: { name: { equals: name, mode: 'insensitive' } }, select: { name: true } });
 	if (same) throw new Invalid(`${same.name} is already in the roster — pick them instead of adding them again.`);
-	let newId = slug(name);
-	if (!newId) throw new Invalid('The organiser needs a name with letters in it.');
-	if (await tx.organiser.findUnique({ where: { id: newId } })) newId = `${newId}-${Date.now().toString(36)}`;
-	await tx.organiser.create({
-		data: {
-			id: newId,
-			name,
-			contactName: text(f, `${p}_contact`),
-			role: oneOf(ContactRole, text(f, `${p}_role`), 'role'),
-			// A typed number hasn't been answered yet: unverified, and no call is logged.
-			phone: number !== undefined ? number : phone(f, `${p}_phone`),
-			whatsapp: f.get(`${p}_whatsapp`) === 'on'
-		}
+	let id = slug(name);
+	if (!id) throw new Invalid('The organiser needs a name with letters in it.');
+	if (await tx.organiser.findUnique({ where: { id } })) id = `${id}-${Date.now().toString(36)}`;
+	return tx.organiser.create({
+		data: { id, name, contactName: o.contactName ?? null, role: o.role ?? null, phone: o.phone ?? null, whatsapp: o.whatsapp ?? false }
 	});
-	return newId;
 }

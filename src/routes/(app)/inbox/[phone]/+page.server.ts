@@ -20,6 +20,11 @@ import { isWeek } from '#lib/server/register.js';
 import { failureMessage } from '#lib/server/forms.js';
 import { flyerContext, flyerFrom, leadFromFlyer, skipFlyer, unskipFlyer } from '#lib/server/flyer.js';
 import { flyerPosterForm } from '#lib/server/poster-form.js';
+import { createAct } from '#lib/server/acts.js';
+import { createVenue } from '#lib/server/venues.js';
+import { createOrganiser } from '#lib/server/organisers.js';
+import { closeNames, type NamedRecord, type RecordType } from '#lib/inbox/closenames.js';
+import { ROLES, type ActRole } from '#lib/build/acts.js';
 import type { Actions, PageServerLoad } from './$types';
 
 const phoneOf = (p: string) => {
@@ -107,6 +112,32 @@ export const load: PageServerLoad = async ({ params, url }) => {
 
 const contactOf = (phone: string) => prisma.inboxContact.findUnique({ where: { phone } });
 
+const TYPES: readonly RecordType[] = ['venue', 'act', 'organiser'];
+
+/** What "This is them" writes on the inbox's own contact: one record, the person on the number. */
+const linkFor = (type: RecordType, id: string, who: { person: string | null; personRole: PersonRole | null }) => ({
+	venueId: type === 'venue' ? id : null,
+	actId: type === 'act' ? id : null,
+	organiserId: type === 'organiser' ? id : null,
+	ignored: false,
+	collector: false,
+	...who
+});
+
+/** Every act (and its aliases), venue and organiser by name, for "Did you mean …?". */
+async function registerNames(): Promise<NamedRecord[]> {
+	const [acts, venues, organisers] = await Promise.all([
+		prisma.act.findMany({ select: { id: true, name: true, aliases: true } }),
+		prisma.venue.findMany({ select: { id: true, name: true } }),
+		prisma.organiser.findMany({ select: { id: true, name: true } })
+	]);
+	return [
+		...acts.map((a) => ({ type: 'act' as const, ...a })),
+		...venues.map((v) => ({ type: 'venue' as const, ...v })),
+		...organisers.map((o) => ({ type: 'organiser' as const, ...o }))
+	];
+}
+
 /** The person fields from a form: a name, and a role from the list or none — never guessed. */
 function personFrom(f: FormData) {
 	const person = String(f.get('person') ?? '').trim() || null;
@@ -162,11 +193,52 @@ export const actions: Actions = {
 		const f = await request.formData();
 		const type = String(f.get('type'));
 		const id = String(f.get('id') ?? '');
-		if (!['venue', 'act', 'organiser'].includes(type) || !id) return fail(400, { error: 'Pick a venue, an act or an organiser.' });
+		if (!(TYPES as readonly string[]).includes(type) || !id) return fail(400, { error: 'Pick a venue, an act or an organiser.' });
 		const who = personFrom(f);
 		if ('error' in who) return fail(400, { error: who.error });
-		const link = { venueId: type === 'venue' ? id : null, actId: type === 'act' ? id : null, organiserId: type === 'organiser' ? id : null, ignored: false, collector: false, ...who };
+		const link = linkFor(type as RecordType, id, who);
 		await prisma.inboxContact.upsert({ where: { phone }, create: { phone, ...link }, update: link });
+	},
+	// Who is this, when the search finds nothing: make the act, venue or organiser — the same
+	// record /add or the roster would make — and attach this number to it, as "This is them" does.
+	// Close names in the register are offered first ("Did you mean …?"); confirmNew adds anyway.
+	// Writes the new record and InboxContact only: no night, no zone (a new venue's comes from a pin).
+	addNew: async ({ params, request }) => {
+		const phone = phoneOf(params.phone);
+		const f = await request.formData();
+		const type = String(f.get('type') ?? '');
+		const name = String(f.get('name') ?? '').trim();
+		const role = String(f.get('role') ?? '');
+		const location = String(f.get('location') ?? '').trim();
+		const pending = { type, name, role, location };
+		if (!(TYPES as readonly string[]).includes(type)) return fail(400, { error: 'Add it as an act, a venue or an organiser.', pending });
+		if (name.length < 2) return fail(400, { error: 'Search for the name first — it’s the name the new record gets.', pending });
+		if (type === 'act' && !(ROLES as readonly string[]).includes(role)) return fail(400, { error: 'Pick the act type: band, DJ, artist, MC …', pending });
+		const who = personFrom(f);
+		if ('error' in who) return fail(400, { error: who.error, pending });
+		if (f.get('confirmNew') !== 'yes') {
+			const close = closeNames(name, await registerNames());
+			if (close.length) return fail(409, { pending, close: close.map((c) => ({ type: c.type, id: c.id, name: c.name, via: c.via })) });
+		}
+		try {
+			const made = await prisma.$transaction(async (tx) => {
+				const id =
+					type === 'act'
+						? (await createAct(tx, { name, role: role as ActRole })).id
+						: type === 'venue'
+							? (await createVenue(tx, { name, location: location || null })).id
+							: (await createOrganiser(tx, { name })).id;
+				const link = linkFor(type as RecordType, id, who);
+				await tx.inboxContact.upsert({ where: { phone }, create: { phone, ...link }, update: link });
+				return id;
+			});
+			return { added: { type, id: made, name } };
+		} catch (e) {
+			const message = failureMessage(e);
+			if (message) return fail(400, { error: message, pending });
+			console.error(e);
+			return fail(500, { error: 'The save failed. Nothing was written.', pending });
+		}
 	},
 	// Who on this number: the person and their role. InboxContact only. A number
 	// matched on a record's own number is attached to it as well, as by hand

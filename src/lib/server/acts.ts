@@ -1,8 +1,37 @@
 // Acts and billed names, read for the lineup input, the roster and the billing.
 
-import { prisma } from './prisma.js';
-import { text } from './forms.js';
+import { prisma, type ActRole as DbActRole } from './prisma.js';
+import { Invalid, slug, text } from './forms.js';
 import { resolveAct, type ActRef, type ActRole } from '#lib/build/acts.js';
+import type { Tx } from './db.js';
+
+export interface NewAct {
+	name: string;
+	role: DbActRole | null;
+	aliases?: string[];
+	transfers?: boolean | null;
+	transfersNote?: string | null;
+}
+
+/**
+ * Make an act: the one way an Act row is made by hand (the roster's "classify",
+ * the inbox's "add as new"). Refused when its name or an alias is already an
+ * act's name or alias. The id is the name's slug.
+ */
+export async function createAct(db: Tx, a: NewAct) {
+	const name = a.name.trim();
+	if (!name) throw new Invalid('The act needs its name, as it bills itself.');
+	const aliases = a.aliases ?? [];
+	const names = [name, ...aliases].map((x) => x.toLowerCase());
+	const taken = await db.$queryRaw<{ name: string }[]>`
+		SELECT "name" FROM "Act" a
+		WHERE lower(a."name") = ANY (${names}::text[])
+		   OR EXISTS (SELECT 1 FROM unnest(a."aliases") x WHERE lower(x) = ANY (${names}::text[]))`;
+	if (taken.length) throw new Invalid(`${taken[0].name} already answers to that name — merge into it from its record instead.`);
+	let id = slug(name) || `act-${Date.now().toString(36)}`;
+	if (await db.act.findUnique({ where: { id } })) id = `${id}-${Date.now().toString(36)}`;
+	return db.act.create({ data: { id, name, role: a.role, aliases, transfers: a.transfers ?? null, transfersNote: a.transfersNote ?? null } });
+}
 
 /** Every act on record, for resolving billed names. */
 export async function loadActs(): Promise<ActRef[]> {
