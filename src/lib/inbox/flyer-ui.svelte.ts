@@ -10,6 +10,7 @@ export interface FlyerMark {
 	line: string;
 	href: string;
 	skipped?: boolean;
+	poster?: { standing: boolean; done: string | null }; // an EVIDENCE flyer: "Use as poster"
 }
 export interface FlyerData {
 	marks: Record<string, FlyerMark>; // by media id
@@ -47,10 +48,10 @@ export class FlyerUi {
 	constructor(readonly data: () => FlyerData) {}
 
 	/**
-	 * Skip / undo, posted to the page's own action. A fetch, not a <form>: the
+	 * Skip / undo / use as poster, posted to the page's own action. A fetch, not a <form>: the
 	 * week review shows flyers inside its apply form, and forms don't nest.
 	 */
-	async post(action: 'skip' | 'unskip', mediaId: string, fields: Record<string, string> = {}) {
+	async post(action: 'skip' | 'unskip' | 'poster', mediaId: string, fields: Record<string, string> = {}) {
 		const body = new FormData();
 		body.set('mediaId', mediaId);
 		for (const [k, v] of Object.entries(fields)) body.set(k, v);
@@ -60,9 +61,9 @@ export class FlyerUi {
 			const result = deserialize(await res.text());
 			if (result.type === 'failure') this.notice = { message: String(result.data?.error ?? 'The save failed. Nothing was written.'), href: '' };
 			else if (result.type === 'success') {
-				const done = result.data?.done as { message?: string } | undefined;
+				const done = result.data?.done as { message?: string; href?: string } | undefined;
 				await invalidateAll(); // the page first, then the line saying so
-				if (done?.message) this.notice = { message: done.message, href: '' };
+				if (done?.message) this.notice = { message: done.message, href: done.href ?? '' };
 			} else this.notice = { message: 'The save failed. Nothing was written.', href: '' };
 		} catch {
 			this.notice = { message: 'No connection — nothing was saved.', href: '' };

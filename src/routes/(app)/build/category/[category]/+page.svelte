@@ -80,6 +80,12 @@
 							{#if r.billing}<p class="text-sm text-dim">{r.billing}</p>{/if}
 							<!-- The one fact (fact.ts): its own line, after the billing. -->
 							{#if oneFact(r)}<p class="text-sm text-chill" data-fact>One fact: {oneFact(r)?.text}</p>{/if}
+							<!-- The poster (posters.ts' rule): this date's, else the standing one, else none. The carousel tab takes the link. -->
+							{#if r.posterUrl}
+								<p class="text-sm" data-poster={r.posterUrl} data-poster-rule={r.posterRule}>Poster: <a href={r.posterUrl} target="_blank" rel="noopener" class="text-chill underline">{r.posterUrl}</a> <span class="text-dim">({r.posterRule === 'date' ? 'this date' : 'standing'})</span></p>
+							{:else}
+								<p class="text-xs text-dim" data-poster="">No poster</p>
+							{/if}
 						</div>
 						<div class="font-mono text-xs sm:text-right">
 							<p>{r.startTime}{r.endTime ? `–${r.endTime}` : ''} · {r.price.entry ?? 'no price'}</p>

@@ -39,6 +39,7 @@ import { kampalaToday, shortDate } from '../build/week.js';
 import { parsePrices as readPrices } from '../build/import.js';
 import { useSuggestion } from './suggest/store.js';
 import { lineupSuggestions } from './acts.js';
+import { flyerPosterMarks } from './posters.js';
 
 const TIME = /^([01]?\d|2[0-3]):([0-5]\d)$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -364,6 +365,8 @@ export interface FlyerMark {
 	line: string; // "→ lead: …" / "→ evidence for: …" / "→ skipped: …"
 	href: string; //  the night; none for a skip
 	skipped?: boolean; // shows an undo
+	/** An EVIDENCE flyer: "Use as poster" — whether standing can be chosen, and what it's poster of already. */
+	poster?: { standing: boolean; done: string | null };
 }
 
 /** What each handled flyer shows under it, by media id. Unhandled flyers aren't in the map. */
@@ -374,6 +377,7 @@ export async function flyerMarks(messageIds: string[], db: Tx = prisma): Promise
 		select: { action: true, value: true, residencyId: true, occurrenceId: true, date: true }
 	});
 	const out: Record<string, FlyerMark> = {};
+	const evidence = new Map<string, { residencyId: string | null; occurrenceId: string | null }>();
 	for (const r of rows) {
 		if (!isFlyerValue(r.value)) continue;
 		const date = r.date.toISOString().slice(0, 10);
@@ -385,6 +389,17 @@ export async function flyerMarks(messageIds: string[], db: Tx = prisma): Promise
 			line: handledLine({ action: r.action as FlyerAction, eventName: r.value.eventName, dateLabel: r.occurrenceId || r.action === 'ADD' ? shortDate(date) : null }),
 			href: nightHref({ residencyId: r.residencyId, occurrenceId: r.occurrenceId })
 		};
+		if (r.action === 'EVIDENCE') evidence.set(r.value.mediaId, { residencyId: r.residencyId, occurrenceId: r.occurrenceId });
+	}
+	// "Use as poster" on EVIDENCE flyers. Standing can be chosen for a standing night or one of its
+	// dates (an override row) — never for a one-date night.
+	if (evidence.size) {
+		const occ = [...evidence.values()].flatMap((e) => (e.occurrenceId ? [e.occurrenceId] : []));
+		const ofStanding = new Set(occ.length ? (await db.occurrence.findMany({ where: { id: { in: occ }, residencyId: { not: null } }, select: { id: true } })).map((o) => o.id) : []);
+		const done = await flyerPosterMarks(messageIds, db);
+		for (const [id, e] of evidence) {
+			if (out[id]) out[id].poster = { standing: !!e.residencyId || (!!e.occurrenceId && ofStanding.has(e.occurrenceId)), done: done[id]?.line ?? null };
+		}
 	}
 	return out;
 }

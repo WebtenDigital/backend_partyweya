@@ -13,6 +13,7 @@
 	import PricesEditor from '#lib/components/PricesEditor.svelte';
 	import NewActsPrompt from '#lib/components/NewActsPrompt.svelte';
 	import DateOffPanel from '#lib/components/DateOffPanel.svelte';
+	import PosterPanel from '#lib/components/PosterPanel.svelte';
 	import { splitLineup } from '#lib/build/acts.js';
 	import { DAYS } from '#lib/build/add.js';
 	import { F5_WINDOW_DAYS, addDays, dayHeading, daysBetween, nextMonday, shortDate } from '#lib/build/week.js';
@@ -121,6 +122,7 @@
 
 <div class="bg-ink px-4 pt-4 text-fg sm:px-6">
 	<DateOffPanel night={r.eventName} today={data.today} dates={data.dateOffs.dates} offs={data.dateOffs.offs} />
+	<div class="mt-4"><PosterPanel poster={data.poster} {form} /></div>
 </div>
 
 <form

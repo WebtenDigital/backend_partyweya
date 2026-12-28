@@ -146,6 +146,8 @@ export interface Row {
 	attendedAt: string | null; // when we were last in the room — what ages a vouch (vouch.ts)
 	attendedBy: string | null;
 	clearsF2: boolean | null; // Rule F2, judged in the room — gates recommendation, not publication
+	posterUrl?: string | null; // its poster's Drive link (lib/server/posters.ts markPosters), filled in for the build pages
+	posterRule?: 'date' | 'standing' | null;
 	state: RowState;
 	missing: string[]; // for gaps: time, cover, register
 }

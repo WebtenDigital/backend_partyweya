@@ -131,6 +131,7 @@
 			<a href="/build/categories?week={data.week}" class="btn">Categories</a>
 			<a href="/venues" class="btn">Venues</a>
 			<a href="/acts" class="btn">Acts</a>
+			<a href="/posters" class="btn">Posters</a>
 			<Visits />
 			<Inbox />
 			<a href="/add" class="btn" title="Add to the register">+ Add</a>

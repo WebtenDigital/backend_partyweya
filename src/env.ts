@@ -64,6 +64,22 @@ export const variables = defineEnvVars({
 		description: 'The Telnyx messaging profile the WhatsApp number is on — sent with each reply when set (Telnyx requires it for a number not bought from Telnyx). Optional.',
 		schema: (value: string | undefined) => value?.trim() ?? ''
 	},
+	GOOGLE_OAUTH_CLIENT_ID: {
+		description: 'Google OAuth client (Web), server only: the Drive grant posters are saved with (scope drive.file). Optional: without it posters are saved, their Drive copies FAILED until it is set.',
+		schema: (value: string | undefined) => value?.trim() ?? ''
+	},
+	GOOGLE_OAUTH_CLIENT_SECRET: {
+		description: 'That OAuth client’s secret, server only.',
+		schema: (value: string | undefined) => value?.trim() ?? ''
+	},
+	POSTER_TOKEN_KEY: {
+		description: 'Encrypts the stored Drive refresh token (AES-256-GCM): 32 random bytes, base64 (openssl rand -base64 32). One per environment; changing it means connecting Drive again.',
+		schema: (value: string | undefined) => value?.trim() ?? ''
+	},
+	DRIVE_OWNER_EMAIL: {
+		description: 'The one Google account posters are saved to: the consent page refuses any other.',
+		schema: (value: string | undefined) => value?.trim() ?? ''
+	},
 	SESSION_SECRET: {
 		description: 'HMAC key for the session cookie; rotate it to log everyone out',
 		schema: required('SESSION_SECRET', 32)

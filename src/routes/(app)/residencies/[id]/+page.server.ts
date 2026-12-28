@@ -14,6 +14,8 @@ import { RULE_ACTS } from '#lib/server/settle.js';
 import { clashesOn, noteClashes } from '#lib/server/clashes.js';
 import { dialNumber } from '#lib/phones.js';
 import { offStandingForm, offsOfStanding, undoForm } from '#lib/server/offs.js';
+import { posterPanel } from '#lib/server/posters.js';
+import { nightPosterForm } from '#lib/server/poster-form.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, url }) => {
@@ -47,6 +49,7 @@ export const load: PageServerLoad = async ({ params, url }) => {
 		organisers,
 		call: callPanel(whoToCall(null, r), venue, r.organiser, r.id),
 		today: kampalaToday(),
+		poster: { ...(await posterPanel({ residencyId: r.id }, next[0] ?? kampalaToday())), dates: next },
 		week: nextMonday(kampalaToday()),
 		justLogged: url.searchParams.get('attended'),
 		reminders: await reminders({ residency: r.id }),
@@ -109,6 +112,18 @@ const run = async (fn: () => Promise<unknown>) => {
 };
 
 export const actions: Actions = {
+	// The night's poster: an upload or a direct image link → savePoster (the posters bucket, then Drive). Evidence, never a confirm.
+	poster: async ({ params, request }) => {
+		try {
+			const r = await nightPosterForm({ residencyId: params.id }, await request.formData());
+			return { poster: r.message };
+		} catch (e) {
+			const message = failureMessage(e);
+			if (message) return fail(400, { posterError: message });
+			console.error(e);
+			return fail(500, { posterError: 'The poster didn’t save. Nothing was written.' });
+		}
+	},
 	// Off one of its dates (settle.ts' cancelDate: the date's row, never the standing night), and its Undo.
 	off: async ({ params, request }) => run(async () => offStandingForm(params.id, await request.formData())),
 	undo: async ({ params, request }) => run(async () => undoForm(await request.formData(), { residencyId: params.id })),

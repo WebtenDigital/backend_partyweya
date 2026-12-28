@@ -53,6 +53,19 @@
 		reason = '';
 	};
 
+	// "Use as poster" on an EVIDENCE flyer: this date only unless standing is chosen.
+	let posting = $state(false);
+	let scope = $state<'date' | 'standing'>('date');
+	let showsDate = $state(false);
+	let showsGuest = $state(false);
+	const generic = $derived(!showsDate && !showsGuest);
+	const usePoster = async () => {
+		if (!ui || !media) return;
+		await ui.post('poster', media.id, { scope, ...(showsDate && { showsDate: 'on' }), ...(showsGuest && { showsGuest: 'on' }) });
+		posting = false;
+		scope = 'date';
+	};
+
 	const WORD: Record<string, string> = { IMAGE: 'image', VIDEO: 'video', DOCUMENT: 'document', STICKER: 'sticker' };
 	const view = $derived(media?.status === 'STORED' ? viewOf(media.mimeType) : null);
 	const href = $derived(media ? `/api/inbox/media/${media.id}` : '');
@@ -100,6 +113,29 @@
 		</p>
 	{:else if mark}
 		<p class="text-xs"><a href={mark.href} class="text-chill underline">{mark.line}</a></p>
+		{#if mark.poster?.done}
+			<p class="text-xs text-dim" data-poster-mark>{mark.poster.done}</p>
+		{:else if mark.poster && view === 'image' && posting}
+			<div class="space-y-2 rounded border border-line px-3 py-2 text-xs" data-poster-form>
+				<div class="flex flex-wrap gap-3">
+					<label class="flex items-center gap-1"><input type="radio" value="date" bind:group={scope} /> this date only</label>
+					{#if mark.poster.standing}
+						<label class="flex items-center gap-1 {generic ? '' : 'text-dim'}"><input type="radio" value="standing" bind:group={scope} disabled={!generic} /> every week (standing)</label>
+					{/if}
+				</div>
+				<div class="flex flex-wrap gap-3">
+					<label class="flex items-center gap-1"><input type="checkbox" bind:checked={showsDate} onchange={() => showsDate && (scope = 'date')} /> shows a date</label>
+					<label class="flex items-center gap-1"><input type="checkbox" bind:checked={showsGuest} onchange={() => showsGuest && (scope = 'date')} /> shows a guest act</label>
+				</div>
+				{#if mark.poster.standing && !generic}<p class="text-dim">A flyer that shows a date or a guest is this date’s poster only.</p>{/if}
+				<p class="flex gap-3">
+					<button type="button" class="btn h-9" disabled={ui.busy === media.id} onclick={usePoster}>{ui.busy === media.id ? 'Saving…' : 'Use as poster'}</button>
+					<button type="button" class="text-dim underline" onclick={() => (posting = false)}>cancel</button>
+				</p>
+			</div>
+		{:else if mark.poster && view === 'image'}
+			<p class="text-xs"><button type="button" class="text-social underline" onclick={() => (posting = true)}>Use as poster</button></p>
+		{/if}
 	{:else if skipping}
 		<div class="flex flex-wrap items-center gap-2 text-xs">
 			<!-- svelte-ignore a11y_autofocus -->

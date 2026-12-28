@@ -11,6 +11,7 @@
 	import PricesEditor from '#lib/components/PricesEditor.svelte';
 	import NewActsPrompt from '#lib/components/NewActsPrompt.svelte';
 	import DateOffPanel from '#lib/components/DateOffPanel.svelte';
+	import PosterPanel from '#lib/components/PosterPanel.svelte';
 	import { mondayOf } from '#lib/build/add.js';
 	import { addDays, dayHeading, shortDate } from '#lib/build/week.js';
 	import type { PageProps } from './$types';
@@ -44,6 +45,7 @@
 
 <div class="bg-ink px-4 pt-4 text-fg sm:px-6">
 	<DateOffPanel night={o.eventName} today={data.today} date={o.date} off={o.status === 'CANCELLED'} offs={data.offs} />
+	<div class="mt-4"><PosterPanel poster={data.poster} {form} /></div>
 </div>
 
 <form

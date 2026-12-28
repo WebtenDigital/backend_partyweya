@@ -3,6 +3,7 @@ import { isWeek, loadWeek } from '#lib/server/register.js';
 import { standingCounts } from '#lib/server/categories.js';
 import { isCategory, listing, type Mode } from '#lib/build/categories.js';
 import { kampalaToday, nextMonday } from '#lib/build/week.js';
+import { markPosters } from '#lib/server/posters.js';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, url }) => {
@@ -14,6 +15,8 @@ export const load: PageServerLoad = async ({ params, url }) => {
 	// The Sunday Build's own expansion — standing nights alone in STANDING ONLY, so an
 	// override never stands in for the rule it overrides.
 	const [{ weekEnd, rows }, standing] = await Promise.all([loadWeek(week, undefined, { standingOnly: mode === 'standing', paid: true }), standingCounts()]);
+	// Each card's poster (the Drive link the carousel tab takes), by the carousel's rule.
+	await markPosters(rows.filter((r) => r.category === params.category));
 	return {
 		category: params.category,
 		week,

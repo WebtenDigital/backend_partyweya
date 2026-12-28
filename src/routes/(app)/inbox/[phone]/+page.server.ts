@@ -19,6 +19,7 @@ import { kampalaToday } from '#lib/build/week.js';
 import { isWeek } from '#lib/server/register.js';
 import { failureMessage } from '#lib/server/forms.js';
 import { flyerContext, flyerFrom, leadFromFlyer, skipFlyer, unskipFlyer } from '#lib/server/flyer.js';
+import { flyerPosterForm } from '#lib/server/poster-form.js';
 import type { Actions, PageServerLoad } from './$types';
 
 const phoneOf = (p: string) => {
@@ -142,6 +143,8 @@ export const actions: Actions = {
 			return skipFlyer(String(f.get('mediaId') ?? ''), String(f.get('reason') ?? '') || null);
 		}),
 	unskip: async ({ request }) => run(async () => unskipFlyer(String((await request.formData()).get('mediaId') ?? ''))),
+	// “Use as poster” on an EVIDENCE flyer: copied to the posters bucket and Drive, recorded as its POSTER settlement.
+	poster: async ({ request }) => run(async () => flyerPosterForm(await request.formData())),
 	reviewAll: async ({ params }) => {
 		const phone = phoneOf(params.phone);
 		await prisma.inboxMessage.updateMany({ where: { contactPhone: phone, reviewedAt: null }, data: { reviewedAt: new Date() } });

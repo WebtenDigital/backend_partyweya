@@ -302,7 +302,8 @@ test('attach + add, a one-off: the act it lacks joins; its start and price stay,
 		assert.equal(v.source, 'SOCIAL_MEDIA');
 		assert.deepEqual(v.added, { acts: ['ZZ Heaven Sam'], startTime: null, price: null, offer: null });
 		assert.match(v.noted, /^Flyer \(social media\) differs: /);
-		assert.deepEqual(await flyerMarks([f.messageId], tx).then((m) => m[f.mediaId]), { line: '→ evidence for: ZZ Saturday Gig', href: `/occurrences/${id}` });
+		// A one-off: “Use as poster” offered, this date only.
+		assert.deepEqual(await flyerMarks([f.messageId], tx).then((m) => m[f.mediaId]), { line: '→ evidence for: ZZ Saturday Gig', href: `/occurrences/${id}`, poster: { standing: false, done: null } });
 	}));
 
 test('attach + add, a standing night from a dated flyer: the act on that date’s row, the start and price it lacked on the night', () =>

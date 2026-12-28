@@ -11,6 +11,8 @@ import { kampalaToday, nextMonday } from '#lib/build/week.js';
 import { reminders } from '#lib/server/reminders.js';
 import { dialNumber } from '#lib/phones.js';
 import { offDateForm, offsOfDate, undoForm } from '#lib/server/offs.js';
+import { posterPanel } from '#lib/server/posters.js';
+import { nightPosterForm } from '#lib/server/poster-form.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, url }) => {
@@ -44,6 +46,7 @@ export const load: PageServerLoad = async ({ params, url }) => {
 		call: callPanel(who, { id: o.venue.id, name: o.venue.name, phone: dialNumber(o.venue), whatsapp: o.venue.whatsapp }, organiser, o.id),
 		suggestions: await lineupSuggestions(),
 		today: kampalaToday(),
+		poster: { ...(await posterPanel({ occurrenceId: o.id }, isoDate(o.date))), dates: [] as string[] },
 		week: nextMonday(kampalaToday()),
 		justLogged: url.searchParams.get('attended'),
 		reminders: await reminders({ occurrence: o.id }),
@@ -93,6 +96,18 @@ const run = async (fn: () => Promise<unknown>) => {
 };
 
 export const actions: Actions = {
+	// The night's poster: an upload or a direct image link → savePoster (the posters bucket, then Drive). Evidence, never a confirm.
+	poster: async ({ params, request }) => {
+		try {
+			const r = await nightPosterForm({ occurrenceId: params.id }, await request.formData());
+			return { poster: r.message };
+		} catch (e) {
+			const message = failureMessage(e);
+			if (message) return fail(400, { posterError: message });
+			console.error(e);
+			return fail(500, { posterError: 'The poster didn’t save. Nothing was written.' });
+		}
+	},
 	// Off this date (settle.ts' cancelDate), and its Undo.
 	off: async ({ params, request }) => run(async () => offDateForm(params.id, await request.formData())),
 	undo: async ({ params, request }) => run(async () => undoForm(await request.formData(), { occurrenceId: params.id })),

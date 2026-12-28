@@ -17,6 +17,7 @@ import { isWeek } from '#lib/server/register.js';
 import { pendingLocations, pinPreview } from '#lib/server/locations.js';
 import { pinFromLocation } from '#lib/server/venues.js';
 import { pinAck } from '#lib/inbox/locations.js';
+import { flyerPosterForm } from '#lib/server/poster-form.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ url }) => {
@@ -81,6 +82,8 @@ export const actions: Actions = {
 			return { pin: r.venueName ? pinAck(r.venueName, r.answer, r.after ?? undefined) : 'Location turned down.' };
 		}),
 	unskip: async ({ request }) => run(async () => unskipFlyer(String((await request.formData()).get('mediaId') ?? ''))),
+	// “Use as poster” on an EVIDENCE flyer: copied to the posters bucket and Drive, recorded as its POSTER settlement.
+	poster: async ({ request }) => run(async () => flyerPosterForm(await request.formData())),
 	// A suggestion set aside, with an optional reason. Writes nothing to the register.
 	dismiss: async ({ request }) =>
 		run(async () => {
