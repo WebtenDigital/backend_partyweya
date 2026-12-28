@@ -509,6 +509,7 @@ model Occurrence {
   visits       Visit[]
   offs         DateOff[]
   posters      Poster[] //  this date's flyer
+  moves        OccurrenceMove[] // the dates it moved from, and the ids it had
 
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
@@ -516,6 +517,26 @@ model Occurrence {
   @@unique([venueId, date, eventName])
   @@index([date, status])
   @@index([lineup], type: Gin)
+}
+
+// A one-off moved to another date ("Move to another date" on its page): the
+// night itself moves — poster, prices, lineup, offers, contact and notes go
+// with it, the old date shows nothing. Its id carries the date, so it gets a
+// new one; this keeps the old one, for the old URL's redirect and for the
+// inbox rows that still name it (never rewritten). occurrenceId follows any
+// later rename (ON UPDATE CASCADE). Kept for good: the move's history.
+model OccurrenceMove {
+  id           String     @id @default(cuid())
+  occurrence   Occurrence @relation(fields: [occurrenceId], references: [id], onDelete: Cascade)
+  occurrenceId String //               the night as it is now
+  fromId       String //               its id before this move (the same when the id carried no date)
+  fromDate     DateTime   @db.Date
+  toDate       DateTime   @db.Date
+  movedAt      DateTime   @default(now())
+  movedBy      String //               CALLER_NAME
+
+  @@index([fromId])
+  @@index([occurrenceId])
 }
 
 // ─────────────────────────────────────────────────────────────────────
