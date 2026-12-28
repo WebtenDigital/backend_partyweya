@@ -6,6 +6,7 @@
 // suggestions as they were. Everything it needs is passed in (ReadDeps), so
 // the tests run it against a fake API; live.ts gives the real ones.
 
+import { currentIds } from '../move.js';
 import type Anthropic from '@anthropic-ai/sdk';
 import type { Db, Tx } from '../db.js';
 import { MEDIA_ROW } from '../../inbox/media.js';
@@ -419,12 +420,13 @@ export async function weekSuggestions(week: string, db: Tx, phones?: string[]) {
 	});
 	const evidence = await db.inboxMessage.findMany({ where: { id: { in: [...new Set(rows.flatMap((r) => r.evidenceMessageIds))] } }, select: { id: true, sentAt: true } });
 	const at = new Map(evidence.map((m) => [m.id, m.sentAt.toISOString()]));
+	const now = await currentIds(rows.map((r) => r.occurrenceId), db); // a one-off moved since: its id now
 	const suggestions: Record<string, SuggestionView[]> = {};
 	for (const r of rows)
 		(suggestions[r.contactPhone] ??= []).push({
 			id: r.id,
 			contactPhone: r.contactPhone,
-			key: keyOf(r) ?? null,
+			key: keyOf({ ...r, occurrenceId: r.occurrenceId && (now.get(r.occurrenceId) ?? r.occurrenceId) }) ?? null,
 			action: r.action,
 			payload: r.payload as SuggestPayload,
 			confidence: r.confidence,

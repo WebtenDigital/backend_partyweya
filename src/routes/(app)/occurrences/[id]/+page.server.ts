@@ -1,4 +1,4 @@
-import { error, fail } from '@sveltejs/kit';
+import { error, fail, redirect } from '@sveltejs/kit';
 import { prisma, Category, Register } from '#lib/server/prisma.js';
 import { Invalid, failureMessage, oneOf, phone, text, time } from '#lib/server/forms.js';
 import { organiserFrom, organiserOptions } from '#lib/server/organisers.js';
@@ -13,6 +13,7 @@ import { dialNumber } from '#lib/phones.js';
 import { offDateForm, offsOfDate, undoForm } from '#lib/server/offs.js';
 import { posterPanel } from '#lib/server/posters.js';
 import { nightPosterForm } from '#lib/server/poster-form.js';
+import { moveOneOff, movedFrom } from '#lib/server/move.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, url }) => {
@@ -37,7 +38,12 @@ export const load: PageServerLoad = async ({ params, url }) => {
 			prices: { orderBy: PRICE_ORDER }
 		}
 	});
-	if (!o) error(404, 'No such dated night');
+	if (!o) {
+		// A one-off moved to another date has a new id: the old URL goes there.
+		const now = await movedFrom(params.id);
+		if (now) redirect(308, `/occurrences/${now}${url.search}`);
+		error(404, 'No such dated night');
+	}
 	// This date's own organiser overrides the standing night's, for this date only.
 	const who = whoToCall(o, o.residency);
 	const organiser = who.kind === 'ORGANISER' ? (who.from === 'occurrence' ? o.organiser : (o.residency?.organiser ?? null)) : null;
@@ -49,6 +55,7 @@ export const load: PageServerLoad = async ({ params, url }) => {
 		poster: { ...(await posterPanel({ occurrenceId: o.id }, isoDate(o.date))), dates: [] as string[] },
 		week: nextMonday(kampalaToday()),
 		justLogged: url.searchParams.get('attended'),
+		justMoved: url.searchParams.has('moved'),
 		reminders: await reminders({ occurrence: o.id }),
 		offs: await offsOfDate(o.id, o.status), // internal: why and who, never public
 		occurrence: {
@@ -114,6 +121,7 @@ export const actions: Actions = {
 	// The record, not a call: status, claim and confirmation stay as they are.
 	save: async ({ params, request }) => {
 		const f = await request.formData();
+		let movedTo: string | null = null;
 		try {
 			const eventName = text(f, 'eventName');
 			if (!eventName) throw new Invalid('The night needs its name.');
@@ -121,7 +129,11 @@ export const actions: Actions = {
 			if (!seen) throw new Invalid('Reload the page and try again.');
 			const lineup = lineupFrom(f);
 			const bookingPhone = phone(f, 'bookingPhone');
-			await prisma.$transaction(async (tx) => {
+			// A new date is a move: asked first on the page ("Move … to …?"), then saved with everything else.
+			const date = text(f, 'date');
+			const moveTo = date && date !== text(f, 'wasDate') ? date : null;
+			if (moveTo && text(f, 'move') !== moveTo) throw new Invalid('Confirm the move first: Save, then Move.');
+			movedTo = await prisma.$transaction(async (tx) => {
 				const organiserId = await organiserFrom(tx, f, 'org');
 				const { count } = await tx.occurrence.updateMany({
 					where: { id: params.id, updatedAt: new Date(seen) },
@@ -140,6 +152,7 @@ export const actions: Actions = {
 				if (count === 0) throw new Invalid('This night changed since you loaded the page — reload to see the latest.');
 				await savePrices(tx, { occurrenceId: params.id }, parsePrices(f));
 				await savePerks(tx, { occurrenceId: params.id }, f);
+				return moveTo ? moveOneOff(tx, params.id, moveTo) : null;
 			});
 		} catch (e) {
 			const message = failureMessage(e);
@@ -147,6 +160,7 @@ export const actions: Actions = {
 			console.error(e);
 			return fail(500, { error: 'The save failed. Nothing was written.' });
 		}
-		return { saved: true, newNames: await unclassified(lineupFrom(f) ?? []) };
+		if (movedTo && movedTo !== params.id) redirect(303, `/occurrences/${movedTo}?moved=1`);
+		return { saved: true, moved: !!movedTo, newNames: await unclassified(lineupFrom(f) ?? []) };
 	}
 };

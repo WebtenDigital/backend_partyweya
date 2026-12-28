@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { enhance } from '$app/forms';
 	import HomeLogo from '#lib/components/HomeLogo.svelte';
 	import ThisWeek from '#lib/components/ThisWeek.svelte';
@@ -14,6 +15,7 @@
 	import PosterPanel from '#lib/components/PosterPanel.svelte';
 	import { mondayOf } from '#lib/build/add.js';
 	import { addDays, dayHeading, shortDate } from '#lib/build/week.js';
+	import { dayLabel, moveQuestion } from '#lib/build/move.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -23,6 +25,20 @@
 	let saving = $state(false);
 	let formEl: HTMLFormElement;
 	let lineupEl = $state<LineupInput>();
+	// A new date is a move: asked first, then saved with the rest.
+	let dateEl = $state<HTMLInputElement>();
+	let asking = $state<string | null>(null); // the new date being asked about
+	let moveTo = $state(''); //                 the date confirmed with Move
+	async function move() {
+		moveTo = asking ?? '';
+		asking = null;
+		await tick();
+		formEl.requestSubmit();
+	}
+	function cancelMove() {
+		asking = null;
+		if (dateEl) dateEl.value = o.date;
+	}
 </script>
 
 <svelte:head><title>{o.eventName} · {shortDate(o.date)}</title></svelte:head>
@@ -53,17 +69,25 @@
 	method="POST"
 	action="?/save"
 	bind:this={formEl}
-	use:enhance={({ cancel }) => {
+	use:enhance={({ cancel, formData }) => {
 		if (!lineupEl?.confirm()) return cancel();
+		const to = String(formData.get('date') ?? '');
+		if (to && to !== o.date && formData.get('move') !== to) {
+			asking = to;
+			return cancel();
+		}
 		saving = true;
 		return async ({ update }) => {
 			await update({ reset: false });
 			saving = false;
+			moveTo = '';
 		};
 	}}
 	class="min-h-screen bg-ink pb-28 text-fg"
 >
 	<input type="hidden" name="updatedAt" value={o.updatedAt} />
+	<input type="hidden" name="wasDate" value={o.date} />
+	<input type="hidden" name="move" value={moveTo} />
 
 	<div class="grid gap-6 px-4 py-5 sm:px-6 lg:grid-cols-[minmax(0,1fr)_300px]">
 		<main class="min-w-0 space-y-4">
@@ -78,6 +102,11 @@
 					</label>
 				</div>
 				<div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+					{#if !o.residency}
+						{#key o.updatedAt}
+							<label class="field"><span>Date</span><input name="date" type="date" class="input h-11" value={o.date} bind:this={dateEl} required /></label>
+						{/key}
+					{/if}
 					<label class="field"><span>Starts</span><input name="startTime" class="input h-11" placeholder="21:00" value={o.startTime ?? ''} /></label>
 					<label class="field"><span>Wraps</span><input name="endTime" class="input h-11" placeholder="02:00" value={o.endTime ?? ''} /></label>
 				</div>
@@ -165,9 +194,17 @@
 	</div>
 
 	<footer class="fixed inset-x-0 bottom-0 border-t border-line bg-panel/95 px-4 py-3 backdrop-blur sm:px-6">
-		{#if form?.error}<p class="mb-2 text-sm text-energy">{form.error}</p>{/if}
+		{#if form?.error && !asking}<p class="mb-2 text-sm text-energy">{form.error}</p>{/if}
+		{#if asking}
+			<div class="mb-2 flex flex-wrap items-center gap-3">
+				<p class="text-sm">{moveQuestion(o.eventName, o.date, asking)}</p>
+				<button type="button" class="btn-primary h-9" onclick={move}>Move</button>
+				<button type="button" class="btn h-9" onclick={cancelMove}>Cancel</button>
+			</div>
+		{/if}
 		<div class="flex items-center gap-3">
-			{#if form?.saved}<p class="text-sm text-vetted">Saved ✓</p>{/if}
+			{#if form?.moved || (data.justMoved && !form)}<p class="text-sm text-vetted">Moved to {dayLabel(o.date)} ✓</p>
+			{:else if form?.saved}<p class="text-sm text-vetted">Saved ✓</p>{/if}
 			<a href="/build?week={mondayOf(o.date)}&highlight={o.id}" class="btn ml-auto h-11 leading-7">Back to its week</a>
 			<button class="btn-primary h-11" disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
 		</div>

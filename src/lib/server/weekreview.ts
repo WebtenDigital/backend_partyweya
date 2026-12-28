@@ -4,6 +4,7 @@
 // The rules (who may settle what, the markers, why a night is still a lead)
 // are lib/inbox/weekreview.ts.
 
+import { currentIds } from './move.js';
 import { MEDIA_ROW } from '#lib/inbox/media.js';
 import { CALLER_NAME } from '$app/env/private';
 import { prisma } from './prisma.js';
@@ -148,10 +149,11 @@ export async function weekNights(week: string, db: Tx = prisma): Promise<NightRo
 async function weekSettlements(week: string, db: Tx): Promise<Settlement[]> {
 	// A flyer's evidence, an added offer and a night put on Wednesday's call aren't a sender's account of a night: none settles nor applies a block.
 	const rows = await db.inboxSettlement.findMany({ where: { week: asDate(week), senderKind: { not: 'flyer' }, action: { notIn: ['EVIDENCE', 'OFFER', 'CALL'] } }, orderBy: { appliedAt: 'asc' } });
+	const now = await currentIds(rows.map((s) => s.occurrenceId), db); // a one-off moved since: its id now
 	return rows.map((s) => ({
 		senderPhone: s.senderPhone,
 		senderKind: s.senderKind as Sender['kind'],
-		key: nightKey({ residencyId: s.residencyId, occurrenceId: s.occurrenceId, date: day(s.date) }),
+		key: nightKey({ residencyId: s.residencyId, occurrenceId: s.occurrenceId && (now.get(s.occurrenceId) ?? s.occurrenceId), date: day(s.date) }),
 		action: s.action as Settlement['action'], // EVIDENCE is a flyer's, excluded above
 		value: s.value as Settlement['value']
 	}));
