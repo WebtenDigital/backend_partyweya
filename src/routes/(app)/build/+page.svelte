@@ -132,6 +132,7 @@
 			<a href="/venues" class="btn">Venues</a>
 			<a href="/acts" class="btn">Acts</a>
 			<a href="/posters" class="btn">Posters</a>
+			<a href="/build/carousel?week={data.week}" class="btn">Carousel</a>
 			<Visits />
 			<Inbox />
 			<a href="/add" class="btn" title="Add to the register">+ Add</a>

@@ -108,7 +108,7 @@ async function readAll(body: ReadableStream<Uint8Array>, max: number) {
 }
 
 /** A direct image URL's bytes: redirects followed by hand (each hop checked again), 10 MB at most, never a page. */
-async function fetchImage(url: string, f: typeof fetch) {
+export async function fetchImage(url: string, f: typeof fetch) {
 	let at = url;
 	for (let hop = 0; hop < 4; hop++) {
 		const no = refuseImageUrl(at);

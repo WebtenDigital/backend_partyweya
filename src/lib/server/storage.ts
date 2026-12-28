@@ -14,6 +14,8 @@ export interface FileStore {
 	sign(path: string, seconds: number): Promise<string>;
 	/** The file itself, streamed; null when it isn't there. */
 	get(path: string, timeoutMs?: number): Promise<{ body: ReadableStream<Uint8Array>; length: number | null } | null>;
+	/** A one-time link the browser PUTs one file to (two hours), straight to Storage — past Vercel's 4.5 MB request limit. */
+	signUpload?(path: string): Promise<string>;
 }
 
 export class StorageError extends Error {}
@@ -82,6 +84,13 @@ export function supabaseStore(o: { url: string; key: string; bucket?: string; fe
 			if (!res.ok || !res.body) await fail('read', res);
 			const length = Number(res.headers.get('content-length'));
 			return { body: res.body!, length: Number.isFinite(length) && length > 0 ? length : null };
+		},
+		async signUpload(path) {
+			await ensureBucket();
+			const res = await f(`${api}/object/upload/sign/${bucket}/${enc(path)}`, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: '{}' });
+			if (!res.ok) await fail('sign upload', res);
+			const { url } = (await res.json()) as { url: string };
+			return `${api}${url.startsWith('/') ? '' : '/'}${url}`;
 		},
 		async sign(path, seconds) {
 			const res = await f(`${api}/object/sign/${bucket}/${enc(path)}`, {
